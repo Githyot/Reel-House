@@ -294,6 +294,61 @@ pub fn fetch_streams(http: &dyn Http, entries: &[AddonEntry], kind: &str, id: &s
     })
 }
 
+/// The streams of every addon, handed to `on_answer` one addon at a time as each one answers, so the list can be
+/// shown while slower addons are still being asked (HP, 2026-11-08: "ta demorando dmais para mostrar os addons").
+/// Gives up on the addons still silent `total` after the start, or `grace` after the first addon that found
+/// something, whichever comes first; their names come back so they can be reported.
+pub fn fetch_streams_progressive(
+    http: &crate::http::HttpRef,
+    entries: &[AddonEntry],
+    kind: &str,
+    id: &str,
+    total: std::time::Duration,
+    grace: std::time::Duration,
+    on_answer: &mut dyn FnMut(Result<Vec<Stream>, String>),
+) -> Vec<String> {
+    use std::time::Instant;
+    let targets: Vec<AddonEntry> = entries
+        .iter()
+        .filter(|e| e.enabled && e.has_manifest() && !e.needs_setup() && supports(&e.manifest, "stream", kind, id))
+        .cloned()
+        .collect();
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<Vec<Stream>, String>)>();
+    let secs = total.as_secs().max(1);
+    for (i, e) in targets.iter().enumerate() {
+        let (tx, http, e) = (tx.clone(), http.clone(), e.clone());
+        let url = resource_url(&e.url, "stream", kind, id, &[]);
+        std::thread::spawn(move || {
+            let name = e.name();
+            let r = get_json(&*http, &url, secs)
+                .map(|j| j.get("streams").items().iter().map(|s| Stream::from_json(s, &name)).filter(|s| s.is_playable()).collect())
+                .map_err(|err| format!("{}: {}", name, err));
+            let _ = tx.send((i, r));
+        });
+    }
+    drop(tx);
+    let start = Instant::now();
+    let mut deadline = start + total;
+    let mut answered = vec![false; targets.len()];
+    while answered.iter().any(|a| !a) {
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        match rx.recv_timeout(deadline - now) {
+            Ok((i, r)) => {
+                answered[i] = true;
+                if matches!(&r, Ok(v) if !v.is_empty()) {
+                    deadline = deadline.min(Instant::now() + grace);
+                }
+                on_answer(r);
+            }
+            Err(_) => break,
+        }
+    }
+    targets.iter().zip(answered).filter(|(_, a)| !a).map(|(e, _)| e.name()).collect()
+}
+
 /// Some addons answer with placeholders ("about:blank", a language like "MAL=FAILED"). Those are not subtitles.
 fn real_sub(s: &SubCand) -> bool {
     let u = s.url.trim();
@@ -481,5 +536,22 @@ mod tests {
         let s = fetch_streams(&http, &e, "movie", "tt1");
         assert!(s.items.is_empty());
         assert!(s.errors[0].starts_with("X: h.com answered 500"));
+    }
+
+    #[test]
+    fn streams_come_one_addon_at_a_time() {
+        let e = [entry("https://h.com/manifest.json", &manifest("")), entry("https://bad.com/manifest.json", &manifest(""))];
+        let http: crate::http::HttpRef = std::sync::Arc::new(
+            Fake::new()
+                .route("GET https://h.com/stream/movie/tt1.json", 200, r#"{"streams":[{"name":"1080p","infoHash":"abc"}]}"#)
+                .route("GET https://bad.com/stream/", 500, "boom"),
+        );
+        let (mut ok, mut bad) = (0, 0);
+        let sec = std::time::Duration::from_secs(5);
+        let late = fetch_streams_progressive(&http, &e, "movie", "tt1", sec, sec, &mut |r| match r {
+            Ok(v) => ok += v.len(),
+            Err(_) => bad += 1,
+        });
+        assert_eq!((ok, bad, late.len()), (1, 1, 0));
     }
 }

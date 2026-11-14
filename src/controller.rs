@@ -26,7 +26,7 @@ use crate::torrent::{self, Rqbit, RqbitProcess};
 use crate::downloads::{self, Download};
 use crate::mal::{self, ListEntry, MalData};
 pub use controller_sub::{Forced, SubSource};
-pub use controller_manga::{MangaList, MangaView, Reader};
+pub use controller_manga::{MangaList, MangaView, Reader, SearchAll, SearchGroup};
 pub use controller_marks::MarkScope;
 pub use controller_xray::track_label;
 pub use controller_audio::{audio_menu, AudioRow};
@@ -155,6 +155,16 @@ impl Resolved {
     }
 }
 
+/// How long the streams of one video are kept (the addons answer the same within minutes).
+const STREAM_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+/// The longest wait for the addons' streams; a slower addon is skipped.
+const STREAMS_TOTAL: std::time::Duration = std::time::Duration::from_secs(15);
+/// Once an addon found streams, how much longer the others are waited for.
+const STREAMS_GRACE: std::time::Duration = std::time::Duration::from_secs(4);
+/// How many torrents of a streams list get their episode file's size read, and how many at once.
+const SIZE_LOOKUP_MAX: usize = 6;
+const SIZE_LOOKUP_WORKERS: usize = 2;
+
 /// Which status line of the settings window a message belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MsgKind {
@@ -261,6 +271,10 @@ pub enum Msg {
     Meta(u64, Option<MetaItem>),
     Art(u64, Art),
     Streams(u64, Vec<Stream>, Vec<String>),
+    /// Some addons answered, others are still being asked: the list so far, ranked (gen, list).
+    StreamsPartial(u64, Vec<Stream>),
+    /// A full answer of every addon for one video, kept for a few minutes (cache key, ranked list).
+    StreamsCached(String, Vec<Stream>),
     /// The episode file's own size inside a pack (gen, info hash, file bytes, whole torrent bytes).
     FileSize(u64, String, u64, u64),
     Info(MsgKind, String),
@@ -339,6 +353,8 @@ pub enum Msg {
     NovelCatalog(Result<Vec<crate::novels::Plugin>, String>),
     NovelInstalled(Result<crate::novels::Plugin, String>),
     NovelList(u64, usize, Result<(Vec<crate::manga::Series>, bool), String>),
+    /// One source's answer to "search every source": (text mode, generation, source id, titles)
+    SearchAll(bool, u64, String, Result<Vec<crate::manga::Series>, String>),
     NovelView(u64, Result<(crate::manga::Series, Vec<crate::manga::Chapter>), String>),
     NovelText(u64, Result<String, String>),
     NovelCounts(Vec<(String, u32)>),
@@ -450,6 +466,10 @@ pub struct Session {
     pub buffer_done_at: Option<Instant>,
     pub upscale_done: bool,
     pub embedded_checked: bool,
+    /// The picture was checked a few seconds into playback (a video track that never shows a frame = no decoder).
+    pub video_checked: bool,
+    /// mpv log lines already written for this video (capped so a broken stream cannot flood the log).
+    pub mpv_log_lines: u32,
     pub start_pos: f64,
     pub cancel: Arc<AtomicBool>,
     pub notes: Vec<String>,
@@ -514,6 +534,12 @@ pub struct Core {
     pub detail: Option<Detail>,
     detail_gen: u64,
     stream_gen: u64,
+    /// The addons' last full answer per video (key from `stream_cache_key`), for STREAM_CACHE_TTL.
+    stream_cache: std::collections::HashMap<String, (std::time::Instant, Vec<Stream>)>,
+    /// The streams list whose episode sizes may still be looked up (0: none, a video is playing).
+    size_lookup_gen: Arc<std::sync::atomic::AtomicU64>,
+    /// The torrent of the last video streamed (engine address, id, info hash): paused when another one starts.
+    last_streamed: Option<(String, u64, String)>,
 
     pub mpv: Option<Arc<Mpv>>,
     pub mpv_error: Option<String>,
@@ -550,6 +576,9 @@ pub struct Core {
     library_filling: bool,
     pub manga: crate::manga::State,
     pub manga_list: MangaList,
+    /// "Search every source" of Explore in Images / in Text
+    pub manga_search: controller_manga::SearchAll,
+    pub novel_search: controller_manga::SearchAll,
     pub manga_view: Option<MangaView>,
     pub manga_reader: Option<Reader>,
     manga_gen: u64,
@@ -834,7 +863,8 @@ fn resolve_stream(
     };
     // A torrent whose file list does not come in 45 s has no live peers (checked on a real network: an addon's
     // source with "71 seeders" sat 150 s): give up on it so the next source is tried (HP: stuck on "Looking for peers").
-    let (_, listed) = rq.list_files_within(&magnet, 45).map_err(|e| {
+    // Added paused: the file list comes once, then only the episode's file is downloaded.
+    let (id, name, files) = rq.add_paused_within(&magnet, 45).map_err(|e| {
         if e.contains("timed out") {
             format!("{} {}", NO_PEERS, e)
         } else {
@@ -842,10 +872,10 @@ fn resolve_stream(
         }
     })?;
     let (season, episode) = parse_episode_id(sid);
-    let idx = torrent::pick_episode(&listed, stream.file_idx, season, episode).ok_or_else(|| "The torrent has no files.".to_string())?;
-    let (fname, flen) = listed.get(idx).cloned().unwrap_or_default();
+    let idx = torrent::pick_episode(&files, stream.file_idx, season, episode).ok_or_else(|| "The torrent has no files.".to_string())?;
+    let (fname, flen) = files.get(idx).cloned().unwrap_or_default();
     status(format!("Downloading only this file: {} ({:.2} GB)", fname.rsplit('/').next().unwrap_or(&fname), flen as f64 / 1_073_741_824.0));
-    let (id, name, files) = rq.add_only(&magnet, &[idx]).map_err(&drop_engine)?;
+    rq.start_only(id, &[idx]).map_err(&drop_engine)?;
     let url = rq.stream_url(id, idx);
     if let Err(e) = rq.wait_stream(id, &url, 150, status, cancelled) {
         return Err(format!("{} {}", e, RqbitProcess::log_tail(dl_dir)).trim().to_string());
@@ -1634,6 +1664,9 @@ impl Core {
             detail: None,
             detail_gen: 0,
             stream_gen: 0,
+            stream_cache: std::collections::HashMap::new(),
+            size_lookup_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            last_streamed: None,
             mpv: None,
             mpv_error: None,
             session: None,
@@ -1666,6 +1699,8 @@ impl Core {
             library_filling: false,
             manga: crate::manga::State::load(&pdir),
             manga_list: MangaList::new(),
+            manga_search: Default::default(),
+            novel_search: Default::default(),
             manga_view: None,
             manga_reader: None,
             manga_gen: 0,
@@ -2220,6 +2255,17 @@ impl Core {
         self.request_streams(&kind, video_id, label, auto);
     }
 
+    /// The video and the enabled addons (their links hold the debrid key and options), so a changed addon setup
+    /// never shows an old answer.
+    fn stream_cache_key(entries: &[crate::settings::AddonEntry], kind: &str, id: &str) -> String {
+        let mut k = format!("{}|{}", kind, id);
+        for e in entries.iter().filter(|e| e.enabled) {
+            k.push('|');
+            k.push_str(&e.url);
+        }
+        k
+    }
+
     pub fn request_streams(&mut self, kind: &str, id: &str, label: &str, autoplay: bool) {
         self.stream_gen += 1;
         let gen = self.stream_gen;
@@ -2242,31 +2288,67 @@ impl Core {
             self.on_streams(gen, local.into_iter().collect(), errors);
             return;
         }
-        self.spawn(move |tx, http| {
-            let found = addons::fetch_streams(&*http, &entries, &kind, &id);
-            let mut seen: Vec<String> = Vec::new();
-            let mut list: Vec<Stream> = found
-                .items
-                .into_iter()
-                .filter(|s| {
-                    let key = s.info_hash.clone().or_else(|| s.url.clone()).unwrap_or_default();
-                    if key.is_empty() || seen.contains(&key) {
-                        false
-                    } else {
-                        seen.push(key);
-                        true
-                    }
-                })
-                .collect();
-            // an episode ("<show>:<season>:<episode>"): a whole-season torrent is marked a pack and goes below
-            if id.contains(':') {
-                streams::mark_big_packs(&mut list);
-            }
-            streams::rank(&mut list, preferred);
+        // the same episode asked again within a few minutes (back and forth between episodes, a reopened page):
+        // the addons' last answer is shown at once instead of asking them all over again
+        let cache_key = Self::stream_cache_key(&entries, &kind, &id);
+        let hit = self.stream_cache.get(&cache_key).filter(|(at, _)| at.elapsed() < STREAM_CACHE_TTL).map(|(_, l)| l.clone());
+        if let Some(mut list) = hit {
             if let Some(l) = local {
                 list.insert(0, l);
             }
-            send(tx, Msg::Streams(gen, list, found.errors));
+            crate::debug::log("streams", &format!("{} streams for {} from the cache", list.len(), id));
+            self.on_streams(gen, list, vec![]);
+            return;
+        }
+        self.spawn(move |tx, http| {
+            let started = std::time::Instant::now();
+            let mut items: Vec<Stream> = Vec::new();
+            let mut errors: Vec<String> = Vec::new();
+            let mut seen: Vec<String> = Vec::new();
+            let ranked = |items: &[Stream]| -> Vec<Stream> {
+                let mut list = items.to_vec();
+                // an episode ("<show>:<season>:<episode>"): a whole-season torrent is marked a pack and goes below
+                if id.contains(':') {
+                    streams::mark_big_packs(&mut list);
+                }
+                streams::rank(&mut list, preferred);
+                if let Some(l) = local.clone() {
+                    list.insert(0, l);
+                }
+                list
+            };
+            // every addon's answer is shown as soon as it comes, ranked with those already in
+            let late = addons::fetch_streams_progressive(&http, &entries, &kind, &id, STREAMS_TOTAL, STREAMS_GRACE, &mut |r| match r {
+                Ok(v) => {
+                    let before = items.len();
+                    for s in v {
+                        let key = s.info_hash.clone().or_else(|| s.url.clone()).unwrap_or_default();
+                        if !key.is_empty() && !seen.contains(&key) {
+                            seen.push(key);
+                            items.push(s);
+                        }
+                    }
+                    if items.len() > before {
+                        send(tx, Msg::StreamsPartial(gen, ranked(&items)));
+                    }
+                }
+                Err(e) => errors.push(e),
+            });
+            crate::debug::log(
+                "streams",
+                &format!("{} streams for {} in {} ms ({} errors, {} addons too slow)", items.len(), id, started.elapsed().as_millis(), errors.len(), late.len()),
+            );
+            // only a full answer is kept: one with a failed or skipped addon is asked again next time
+            if errors.is_empty() && late.is_empty() {
+                let mut plain = items.clone();
+                if id.contains(':') {
+                    streams::mark_big_packs(&mut plain);
+                }
+                streams::rank(&mut plain, preferred);
+                send(tx, Msg::StreamsCached(cache_key, plain));
+            }
+            errors.extend(late.into_iter().map(|n| format!("{}: took too long, skipped", n)));
+            send(tx, Msg::Streams(gen, ranked(&items), errors));
         });
     }
 
@@ -2315,6 +2397,8 @@ impl Core {
 
     /// Plays the stream at `idx` of the streams listed on the title page.
     pub fn play_from_detail(&mut self, idx: usize) {
+        // the episode-size lookups stop: the engine's peers go to the video now
+        self.size_lookup_gen.store(0, std::sync::atomic::Ordering::Relaxed);
         let Some(d) = self.detail.as_ref() else { return };
         let Some(ss) = d.streams.as_ref() else { return };
         if idx >= ss.list.len() {
@@ -2421,6 +2505,23 @@ impl Core {
                 }
             }
             Msg::Streams(g, list, errors) => self.on_streams(g, list, errors),
+            Msg::StreamsPartial(g, list) => {
+                if g == self.stream_gen {
+                    if let Some(ss) = self.detail.as_mut().and_then(|d| d.streams.as_mut()).filter(|ss| ss.loading) {
+                        ss.list = list;
+                        self.events.push(Event::Streams);
+                    }
+                }
+            }
+            Msg::StreamsCached(key, list) => {
+                self.stream_cache.retain(|_, (at, _)| at.elapsed() < STREAM_CACHE_TTL);
+                if self.stream_cache.len() >= 40 {
+                    if let Some(old) = self.stream_cache.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
+                        self.stream_cache.remove(&old);
+                    }
+                }
+                self.stream_cache.insert(key, (std::time::Instant::now(), list));
+            }
             Msg::FileSize(g, hash, file, total) => {
                 if g == self.stream_gen {
                     if let Some(ss) = self.detail.as_mut().and_then(|d| d.streams.as_mut()) {
@@ -2610,6 +2711,7 @@ impl Core {
             Msg::NovelCatalog(r) => self.on_novel_catalog(r),
             Msg::NovelInstalled(r) => self.on_novel_installed(r),
             Msg::NovelList(g, o, r) => self.on_novel_list(g, o, r),
+            Msg::SearchAll(novel, g, src, r) => self.on_search_all(novel, g, src, r),
             Msg::NovelView(g, r) => self.on_novel_view(g, r),
             Msg::NovelText(g, r) => self.on_novel_text(g, r),
             Msg::NovelCounts(c) => self.on_novel_counts(c),
@@ -2745,27 +2847,37 @@ impl Core {
         // every torrent whose size is not the episode's own (the list is ranked, so the first ones), not only those
         // that look like packs: an addon's size text is often the whole torrent's
         let mut packs: Vec<Stream> = Vec::new();
-        for s in ss.list.iter_mut().filter(|s| s.needs_file_size()).take(12) {
+        for s in ss.list.iter_mut().filter(|s| s.needs_file_size()).take(SIZE_LOOKUP_MAX) {
             s.size_lookup = 1;
             packs.push(s.clone());
         }
         if packs.is_empty() {
             return;
         }
+        packs.reverse();
         self.events.push(Event::Streams);
         crate::debug::log("streams", &format!("reading the file list of {} torrents for the episode's size", packs.len()));
-        for stream in packs {
+        // a few at a time, and none once a video starts (or another episode is picked): each one makes the engine
+        // look for peers, which slowed the torrent being played (HP, 2026-11-14: "ta bem lento a leitura dos torrents")
+        self.size_lookup_gen.store(gen, std::sync::atomic::Ordering::Relaxed);
+        let queue = Arc::new(Mutex::new(packs));
+        for _ in 0..SIZE_LOOKUP_WORKERS {
+            let (queue, live) = (queue.clone(), self.size_lookup_gen.clone());
             let engine = self.engine.clone();
             let exe = self.rt.rqbit.clone();
             let rt_dir = self.rt.dir.clone();
             let dl = self.data_dir.join("torrents");
-            self.spawn(move |tx, http| {
+            self.spawn(move |tx, http| loop {
+                if live.load(std::sync::atomic::Ordering::Relaxed) != gen {
+                    return;
+                }
+                let Some(stream) = queue.lock().ok().and_then(|mut q| q.pop()) else { return };
                 let hash = stream.info_hash.clone().unwrap_or_default();
                 let found = (|| -> Result<(u64, u64), String> {
                     let magnet = streams::magnet(&stream).ok_or("no magnet")?;
                     let base = ensure_engine(&*http, &engine, exe.as_deref(), &rt_dir, &dl, &|_| {})?;
                     let rq = Rqbit { http: &*http, base };
-                    let (_, files) = rq.list_files_within(&magnet, 60)?;
+                    let (_, files) = rq.list_files_within(&magnet, 30)?;
                     let i = torrent::pick_episode(&files, stream.file_idx, season, episode).ok_or("no episode file")?;
                     Ok((files[i].1, files.iter().map(|f| f.1).sum()))
                 })();
@@ -2792,6 +2904,8 @@ impl Core {
             Ok(mut m) => match match mode { 1 => m.init_render_sw(on_update), 2 => m.init_render_hidden(on_update), _ => m.init_render(on_update) } {
                 Ok(()) => {
                     let _ = m.set("volume", &format!("{}", self.settings.general.volume));
+                    // mpv's warnings and errors go to reelhouse-qt.log (a black picture, a codec it cannot open...)
+                    m.request_log("warn");
                     self.mpv = Some(Arc::new(m));
                     self.observe_playback();
                     self.apply_sub_style();
@@ -2862,6 +2976,8 @@ impl Core {
             buffer_done_at: None,
             upscale_done: false,
             embedded_checked: false,
+            video_checked: false,
+            mpv_log_lines: 0,
             start_pos: 0.0,
             cancel: Arc::new(AtomicBool::new(false)),
             notes: vec![],
@@ -3047,6 +3163,8 @@ impl Core {
             s.buffer_done_at = None;
             s.upscale_done = false;
             s.embedded_checked = false;
+            s.video_checked = false;
+            s.mpv_log_lines = 0;
             s.segments_fetched = false;
             s.notes.clear();
             s.start_pos = start_pos;
@@ -3151,13 +3269,26 @@ impl Core {
     /// Hands the resolved URL to mpv, once both exist.
     fn load_resolved(&mut self) {
         let Some(mpv) = self.mpv.clone() else { return };
-        let st = &self.settings;
         let Some(s) = self.session.as_mut() else { return };
         if s.stage != Stage::Resolving {
             return;
         }
         let Some(res) = s.resolved.take() else { return };
         s.torrent = res.torrent.clone();
+        // the torrent of the video played before stops downloading (unless kept on disk), so the new one gets
+        // every peer and all the bandwidth (HP, 2026-11-14: torrents slow to start)
+        let old = std::mem::replace(&mut self.last_streamed, res.torrent.clone());
+        if let Some((base, id, hash)) = old {
+            let kept = self.downloads.iter().any(|d| !hash.is_empty() && d.hash.eq_ignore_ascii_case(&hash));
+            let same = res.torrent.as_ref().map(|t| t.0 == base && t.1 == id).unwrap_or(false);
+            if !kept && !same {
+                self.spawn(move |_, http| {
+                    Rqbit { http: &*http, base }.pause(id);
+                });
+            }
+        }
+        let st = &self.settings;
+        let Some(s) = self.session.as_mut() else { return };
         let g = &st.general;
         let _ = mpv.set("hwdec", &g.hwdec);
         if st.upscaling.enabled {
@@ -3234,6 +3365,12 @@ impl Core {
         for ev in mpv.events() {
             match ev {
                 Evt::Prop(name, v) => props.push((name, v)),
+                Evt::Log(line) => {
+                    if s.mpv_log_lines < 300 {
+                        s.mpv_log_lines += 1;
+                        self.events.push(Event::Log(format!("[mpv] {}", line)));
+                    }
+                }
                 Evt::FileLoaded => {
                     s.file_loaded = true;
                     s.loaded_at = Some(Instant::now());
@@ -3363,6 +3500,22 @@ impl Core {
                     if let Some(first) = s.notes.first().cloned() {
                         self.events.push(Event::Toast(first));
                     }
+                }
+            }
+        }
+
+        // Black picture with the time running: the video track has no decoder in this libmpv (Fedora's ffmpeg-free has
+        // no HEVC and no 10-bit H.264, the usual anime encodes), so mpv plays only the sound. Say so, and log what mpv
+        // decodes and draws with, so a report tells a missing codec from a drawing problem.
+        if s.stage == Stage::Playing && !s.video_checked && s.buffer_done_at.map(|t| t.elapsed().as_secs_f64() > 6.0).unwrap_or(false) {
+            s.video_checked = true;
+            if let Some(v) = check_video(&mpv) {
+                crate::debug::log("player", &v.describe());
+                self.events.push(Event::Log(format!("[player] {}", v.describe())));
+                if v.missing_decoder() {
+                    let msg = if cfg!(target_os = "linux") && !cfg!(target_os = "android") { VIDEO_NO_DECODER_LINUX } else { VIDEO_NO_DECODER };
+                    s.notes.push(msg.to_string());
+                    self.events.push(Event::Toast(msg.to_string()));
                 }
             }
         }
@@ -4124,5 +4277,83 @@ impl Core {
         if !todo.is_empty() {
             self.novel_install_many(todo);
         }
+    }
+}
+
+/// Shown when a video plays with sound but its picture cannot be decoded (see `check_video`).
+pub const VIDEO_NO_DECODER: &str = "This video's format (codec) cannot be decoded on this system, so only the sound plays. Try another stream.";
+pub const VIDEO_NO_DECODER_LINUX: &str = "This video's format (codec) is missing from your system's FFmpeg, so only the sound plays. On Fedora, enable RPM Fusion and run: sudo dnf swap ffmpeg-free ffmpeg --allowerasing";
+
+/// What mpv does with the picture of the playing file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoCheck {
+    /// Codec of the first real video track (not cover art).
+    pub codec: String,
+    /// The track mpv has selected for the picture ("no" when none).
+    pub vid: String,
+    /// Height of the decoded picture; None when no frame was decoded.
+    pub height: Option<i64>,
+    pub decoder: String,
+    pub hwdec: String,
+}
+
+impl VideoCheck {
+    /// A video track exists but nothing was decoded from it.
+    pub fn missing_decoder(&self) -> bool {
+        !self.codec.is_empty() && self.height.is_none()
+    }
+
+    pub fn describe(&self) -> String {
+        match self.height {
+            Some(h) => format!(
+                "picture ok: {} {}p, decoder {}, hwdec {}",
+                self.codec,
+                h,
+                if self.decoder.is_empty() { "?" } else { &self.decoder },
+                if self.hwdec.is_empty() { "no" } else { &self.hwdec }
+            ),
+            None => format!("NO PICTURE: video track {} (vid={}) was never decoded; this libmpv/FFmpeg has no decoder for it", self.codec, self.vid),
+        }
+    }
+}
+
+/// None when the file has no video track (music, audio only).
+fn check_video(mpv: &Mpv) -> Option<VideoCheck> {
+    let count = mpv.get_i64("track-list/count").unwrap_or(0);
+    let codec = (0..count).find_map(|i| {
+        if mpv.get_str(&format!("track-list/{}/type", i)).as_deref() != Some("video") || mpv.get_flag(&format!("track-list/{}/albumart", i)).unwrap_or(false) {
+            return None;
+        }
+        Some(mpv.get_str(&format!("track-list/{}/codec", i)).unwrap_or_else(|| "unknown".into()))
+    })?;
+    Some(VideoCheck {
+        codec,
+        vid: mpv.get_str("vid").unwrap_or_default(),
+        height: mpv.get_i64("video-params/h").filter(|h| *h > 0),
+        decoder: mpv.get_str("current-tracks/video/decoder-desc").unwrap_or_default(),
+        hwdec: mpv.get_str("hwdec-current").unwrap_or_default(),
+    })
+}
+
+#[cfg(test)]
+mod video_check_tests {
+    use super::*;
+
+    fn vc(codec: &str, h: Option<i64>) -> VideoCheck {
+        VideoCheck { codec: codec.into(), vid: "1".into(), height: h, decoder: String::new(), hwdec: String::new() }
+    }
+
+    #[test]
+    fn missing_decoder_only_when_no_frame() {
+        assert!(vc("hevc", None).missing_decoder());
+        assert!(!vc("hevc", Some(1080)).missing_decoder());
+        assert!(vc("hevc", None).describe().starts_with("NO PICTURE"));
+        assert!(vc("h264", Some(720)).describe().contains("720p"));
+    }
+
+    #[test]
+    fn messages_are_translated() {
+        assert!(crate::i18n::translate("pt-BR", VIDEO_NO_DECODER_LINUX).is_some());
+        assert!(crate::i18n::translate("pt-BR", VIDEO_NO_DECODER).is_some());
     }
 }

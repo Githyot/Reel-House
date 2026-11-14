@@ -40,6 +40,91 @@ pub struct Reader {
     gen: u64,
 }
 
+/// One source's answer in "search every source" (Explore).
+#[derive(Clone, Debug, Default)]
+pub struct SearchGroup {
+    pub source: String,
+    pub items: Vec<Series>,
+    pub loading: bool,
+    pub error: String,
+}
+
+/// "Search every source" of Explore: the term and one group per source, in the order Explore lists them.
+#[derive(Clone, Debug, Default)]
+pub struct SearchAll {
+    pub query: String,
+    pub groups: Vec<SearchGroup>,
+    pub(super) gen: u64,
+}
+
+impl SearchAll {
+    /// Starts a new search: every source waits for its answer. Returns the sources to ask and the generation.
+    pub(super) fn start(&mut self, text: &str, sources: Vec<String>) -> (String, Vec<String>, u64) {
+        self.gen += 1;
+        self.query = text.trim().to_string();
+        let mut ids: Vec<String> = vec![];
+        for id in sources {
+            if !id.is_empty() && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if self.query.is_empty() {
+            ids.clear();
+        }
+        self.groups = ids.iter().map(|id| SearchGroup { source: id.clone(), loading: true, ..Default::default() }).collect();
+        (self.query.clone(), ids, self.gen)
+    }
+
+    pub(super) fn close(&mut self) {
+        self.gen += 1;
+        self.query.clear();
+        self.groups.clear();
+    }
+
+    /// One source answered. False when the answer belongs to an older search.
+    pub(super) fn answer(&mut self, gen: u64, source: &str, r: Result<Vec<Series>, String>) -> bool {
+        if gen != self.gen {
+            return false;
+        }
+        let Some(g) = self.groups.iter_mut().find(|g| g.source == source) else { return false };
+        g.loading = false;
+        match r {
+            Ok(items) => {
+                g.items.clear();
+                for s in items {
+                    if !g.items.iter().any(|x| x.id == s.id) {
+                        g.items.push(s);
+                    }
+                }
+            }
+            Err(e) => g.error = e,
+        }
+        true
+    }
+}
+
+/// How many sources are asked at the same time: more would only crowd the network (and the Suwayomi server).
+const SEARCH_ALL_WORKERS: usize = 5;
+
+/// Asks `job` for each source on a few threads at once; every answer is sent back as soon as it comes, so the
+/// fast sources show their titles while the slow ones are still working.
+pub(super) fn search_sources<F>(core: &Core, novel: bool, gen: u64, sources: Vec<String>, job: F)
+where
+    F: Fn(&HttpRef, &str) -> Result<Vec<Series>, String> + Send + Sync + 'static,
+{
+    let workers = sources.len().min(SEARCH_ALL_WORKERS);
+    let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(sources)));
+    let job = std::sync::Arc::new(job);
+    for _ in 0..workers {
+        let (queue, job) = (queue.clone(), job.clone());
+        core.spawn(move |tx, http| loop {
+            let Some(source) = queue.lock().ok().and_then(|mut q| q.pop_front()) else { break };
+            let r = job(&http, &source);
+            send(tx, Msg::SearchAll(novel, gen, source, r));
+        });
+    }
+}
+
 /// When the library last looked for new chapters (see `manga_refresh_library_due`).
 static LAST_LIBRARY_REFRESH: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
@@ -146,6 +231,56 @@ impl Core {
             Err(e) => self.manga_list.error = e,
         }
         self.events.push(Event::MangaList);
+    }
+
+    /// "Search every source": `sources` are the ids Explore shows (its language filter applies), in its order.
+    pub fn manga_search_all(&mut self, text: &str, sources: Vec<String>) {
+        let (q, ids, gen) = self.manga_search.start(text, sources);
+        self.events.push(Event::MangaList);
+        if ids.is_empty() {
+            return;
+        }
+        let lang = self.settings.general.manga_lang.clone();
+        let store = self.images_cache();
+        let srv = self.suwayomi_server();
+        let what = Browse::Search(q.clone());
+        search_sources(self, false, gen, ids, move |http, source| {
+            let key = list_key(source, &lang, &what, 0);
+            let cached = store.get(&key);
+            if let Some((l, _)) = cached.as_ref().filter(|h| readcache::fresh(h.age, readcache::LIST_TTL)).and_then(|h| manga::list_from_json(&h.data)) {
+                return Ok(l);
+            }
+            let stale = cached.and_then(|h| manga::list_from_json(&h.data)).map(|(l, _)| l);
+            if !crate::connectivity::online() {
+                return stale.ok_or_else(|| "No internet connection.".to_string());
+            }
+            let r = if source == "mangadex" {
+                manga::browse(&**http, &what, 0, &lang)
+            } else {
+                suwayomi::browse(&**http, &srv, source, suwayomi::Kind::Search, 1, &q)
+            };
+            match r {
+                Ok((items, more)) => {
+                    if !items.is_empty() {
+                        store.put(&key, manga::list_to_json(&items, more));
+                    }
+                    Ok(items)
+                }
+                Err(e) => stale.ok_or(e),
+            }
+        });
+    }
+
+    pub fn manga_search_all_close(&mut self) {
+        self.manga_search.close();
+        self.events.push(Event::MangaList);
+    }
+
+    pub(super) fn on_search_all(&mut self, novel: bool, gen: u64, source: String, r: Result<Vec<Series>, String>) {
+        let st = if novel { &mut self.novel_search } else { &mut self.manga_search };
+        if st.answer(gen, &source, r) {
+            self.events.push(if novel { Event::NovelList } else { Event::MangaList });
+        }
     }
 
     /// The cache of what the Images mode read from its sources (lists, series, chapter pictures).
@@ -1014,6 +1149,25 @@ fn fill_details(shown: &mut Series, cached: &Series) {
 #[cfg(test)]
 mod cache_tests {
     use super::*;
+
+    #[test]
+    fn search_all_keeps_order_and_drops_old_answers() {
+        let mut st = SearchAll::default();
+        let (q, ids, gen) = st.start("  one piece ", vec!["a".into(), "".into(), "b".into(), "a".into()]);
+        assert_eq!((q.as_str(), ids.clone()), ("one piece", vec!["a".to_string(), "b".to_string()]));
+        assert!(st.groups.iter().all(|g| g.loading));
+        let s = Series { id: "x".into(), title: "X".into(), ..Default::default() };
+        assert!(st.answer(gen, "b", Ok(vec![s.clone(), s.clone()])));
+        assert_eq!(st.groups[1].items.len(), 1);
+        assert!(!st.groups[1].loading && st.groups[0].loading);
+        let (_, _, gen2) = st.start("naruto", vec!["a".into()]);
+        assert!(!st.answer(gen, "a", Ok(vec![s])));
+        assert!(st.answer(gen2, "a", Err("down".into())));
+        assert_eq!(st.groups[0].error, "down");
+        assert!(st.start("   ", vec!["a".into()]).1.is_empty());
+        st.close();
+        assert!(st.query.is_empty() && st.groups.is_empty());
+    }
 
     #[test]
     fn list_keys_tell_sources_and_pages_apart() {

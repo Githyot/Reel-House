@@ -507,7 +507,7 @@ Item {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: !page.streams ? (page.isSeries ? Core.tr(Core.uiLang, "Pick an episode to see its streams.") : Core.tr(Core.uiLang, "Loading…"))
-                    : (page.streams.loading ? Core.tr(Core.uiLang, "Asking your addons…")
+                    : (page.streams.loading ? ((page.streams.list || []).length > 0 ? Core.tr(Core.uiLang, "More addons are still answering…") : Core.tr(Core.uiLang, "Asking your addons…"))
                     : ((page.streams.list || []).length === 0 ? Core.tr(Core.uiLang, "No streams found. Add more addons in Preferences, or turn on Real-Debrid.") : Core.tr(Core.uiLang, "Choose the source to play. You can change it from the player later.")))
                 color: Theme.c.textDim
                 font.pixelSize: 15

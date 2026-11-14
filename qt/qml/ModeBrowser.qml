@@ -19,6 +19,37 @@ Item {
     readonly property var categories: st.categories || []
     readonly property var pins: isManga ? (st.pins || []) : []
     readonly property var langs: st.langs || []
+    // ---- "search every source" (HP): one term, asked of every source Explore shows, the answers grouped by source ----
+    readonly property var sa: st.searchAll || ({})
+    readonly property bool searchAllOn: (sa.query || "") !== ""
+    // the ids on screen, in their order (pinned first, then by language; the language filter applies)
+    readonly property var shownSourceIds: {
+        const out = []
+        for (let i = 0; i < groups.length; ++i)
+            for (let k = 0; k < groups[i].items.length; ++k) {
+                const id = groups[i].items[k].id
+                if (out.indexOf(id) < 0) out.push(id)
+            }
+        return out
+    }
+    function sourceOf(id) { return allSources.find(function(x) { return x.id === id }) || ({id: id, name: id, icon: ""}) }
+    function searchAll(text) {
+        const q = (text || "").trim()
+        if (q === "") return
+        Core.cmd({cmd: cmdName("search_all"), text: q, sources: shownSourceIds})
+    }
+    function closeSearchAll() { allEntry.text = ""; Core.cmd({cmd: cmdName("search_all_close")}) }
+    // the sources that found something first (in Explore's order), then the ones still looking, then the rest
+    readonly property var saFound: (sa.groups || []).filter(function(g) { return (g.items || []).length > 0 })
+    readonly property var saWaiting: (sa.groups || []).filter(function(g) { return g.loading && (g.items || []).length === 0 })
+    readonly property var saEmpty: (sa.groups || []).filter(function(g) { return !g.loading && (g.items || []).length === 0 })
+    // "See more" on a group: the source opens with the same search, as if it was typed there
+    function openSourceSearch(id) {
+        const q = sa.query || ""
+        openSource(sourceOf(id))
+        exEntry.text = q
+        browse("search", q)
+    }
     property bool browsing: false
     property string what: "popular"
     property string category: ""
@@ -143,6 +174,7 @@ Item {
     function doSearch() {
         if (tab === "library") { searchOn = !searchOn; if (searchOn) libSearch.forceActiveFocus(); else libSearch.text = "" }
         else if (tab === "explore" && browsing) exEntry.forceActiveFocus()
+        else if (tab === "explore") allEntry.forceActiveFocus()
         else if (tab === "history") { hisSearchOn = !hisSearchOn; if (hisSearchOn) hisSearch.forceActiveFocus(); else hisSearch.text = "" }
     }
 
@@ -414,7 +446,7 @@ Item {
         // --- the list of sources ---
         Flickable {
             id: srcFlick
-            visible: !root.browsing
+            visible: !root.browsing && !root.searchAllOn
             anchors.fill: parent
             contentWidth: width
             contentHeight: srcCol.height + 48
@@ -427,6 +459,13 @@ Item {
                 y: 16
                 width: Math.min(720, srcFlick.width - 32)
                 spacing: 18
+                SearchEntry {
+                    id: allEntry
+                    visible: root.shownSourceIds.length > 0
+                    width: parent.width
+                    placeholderText: root.tr("Search every source")
+                    onAccepted: root.searchAll(text)
+                }
                 Row {
                     spacing: 8
                     LangButton {
@@ -495,6 +534,127 @@ Item {
                     wrapMode: Text.Wrap
                     dim: true
                     text: root.isManga ? (root.st.status ? root.tr(root.st.status) : root.tr("The other servers appear when the Suwayomi server is ready.")) : root.tr("No text source installed yet. Use Text sources to install one.")
+                }
+            }
+        }
+
+        // --- "search every source": the answers, one row of covers per source ---
+        Item {
+            id: allPage
+            visible: !root.browsing && root.searchAllOn
+            anchors.fill: parent
+            Item {
+                id: allBar
+                anchors { left: parent.left; right: parent.right; top: parent.top }
+                height: 56
+                FlatButton {
+                    id: allBack
+                    anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                    kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40
+                    ToolTip.visible: hovered
+                    ToolTip.text: root.tr("Back to the sources")
+                    onClicked: root.closeSearchAll()
+                }
+                SearchEntry {
+                    id: allAgain
+                    anchors { left: allBack.right; leftMargin: 8; right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                    text: root.sa.query || ""
+                    placeholderText: root.tr("Search every source")
+                    onAccepted: root.searchAll(text)
+                    Keys.onEscapePressed: root.closeSearchAll()
+                }
+            }
+            Flickable {
+                id: allFlick
+                anchors { left: parent.left; right: parent.right; top: allBar.bottom; bottom: parent.bottom }
+                contentWidth: width
+                contentHeight: allCol.height + 40
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                Column {
+                    id: allCol
+                    x: Theme.mobile ? 16 : Theme.spacing.page
+                    y: 4
+                    width: allFlick.width - 2 * x
+                    spacing: 14
+                    Lbl {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        dim: true
+                        size: 13
+                        text: root.sa.loading
+                              ? root.tr("Searching…") + " " + ((root.sa.groups || []).length - root.saWaiting.length) + "/" + (root.sa.groups || []).length
+                              : root.saFound.length + "/" + (root.sa.groups || []).length + " " + root.tr("sources found something")
+                    }
+                    Repeater {
+                        model: root.saFound.length
+                        delegate: Column {
+                            id: grpCol
+                            required property int index
+                            readonly property var grp: root.saFound[index] || ({items: []})
+                            readonly property var src: root.sourceOf(grp.source)
+                            width: allCol.width
+                            spacing: 2
+                            Item {
+                                width: parent.width
+                                height: 40
+                                SourceIcon { id: gIc; anchors.verticalCenter: parent.verticalCenter; size: 28; url: grpCol.src.icon || ""; name: grpCol.src.name || "" }
+                                Column {
+                                    anchors { left: gIc.right; leftMargin: 10; right: gMore.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                    Lbl { width: parent.width; elide: Text.ElideRight; text: grpCol.src.name || ""; bold: true; size: 15 }
+                                    Lbl { width: parent.width; elide: Text.ElideRight; text: (grpCol.src.lang ? (grpCol.src.langName || grpCol.src.lang) + " · " : "") + grpCol.grp.items.length + " " + root.tr("titles"); dim: true; size: 12 }
+                                }
+                                FlatButton {
+                                    id: gMore
+                                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                                    kind: "plain"; pill: true; implicitHeight: 32
+                                    text: root.tr("See more")
+                                    onClicked: root.openSourceSearch(grpCol.grp.source)
+                                }
+                            }
+                            HScrollList {
+                                x: -focusRoom
+                                width: grpCol.width + 2 * focusRoom
+                                height: (Theme.mobile ? 150 : 172) + 34 + barRoom + focusRoom
+                                model: grpCol.grp.items.length
+                                delegate: ShelfCard {
+                                    required property int index
+                                    readonly property var item: grpCol.grp.items[index] || ({})
+                                    coverW: Theme.mobile ? 104 : 120
+                                    coverH: Theme.mobile ? 150 : 172
+                                    title: item.title || ""
+                                    cover: item.cover || ""
+                                    inLibrary: !!item.inLibrary || !!root.libraryIds[item.id]
+                                    onClicked: root.openSeries(item)
+                                }
+                            }
+                        }
+                    }
+                    // still looking: the names, so the person knows more can come
+                    Lbl {
+                        visible: root.saWaiting.length > 0
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        dim: true
+                        size: 13
+                        text: root.tr("Still searching in") + ": " + root.saWaiting.map(function(g) { return root.sourceOf(g.source).name }).join(", ")
+                    }
+                    Lbl {
+                        visible: !root.sa.loading && root.saFound.length === 0
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        dim: true
+                        text: root.tr("No results. Try another spelling or fewer words.")
+                    }
+                    Lbl {
+                        visible: !root.sa.loading && root.saEmpty.length > 0 && root.saFound.length > 0
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        dim: true
+                        size: 13
+                        text: root.tr("Nothing found in") + ": " + root.saEmpty.map(function(g) { return root.sourceOf(g.source).name }).join(", ")
+                    }
                 }
             }
         }

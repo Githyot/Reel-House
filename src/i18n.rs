@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const TABLE: &[(&str, &str, &str)] = &[
+    ("This video's format (codec) cannot be decoded on this system, so only the sound plays. Try another stream.", "O formato (codec) deste vídeo não pode ser decodificado neste sistema, então só o som toca. Tente outra fonte.", "El formato (códec) de este vídeo no se puede decodificar en este sistema, así que solo suena el audio. Prueba otra fuente."),
+    ("This video's format (codec) is missing from your system's FFmpeg, so only the sound plays. On Fedora, enable RPM Fusion and run: sudo dnf swap ffmpeg-free ffmpeg --allowerasing", "O FFmpeg do seu sistema não tem o formato (codec) deste vídeo, então só o som toca. No Fedora, ative o RPM Fusion e rode: sudo dnf swap ffmpeg-free ffmpeg --allowerasing", "El FFmpeg de tu sistema no tiene el formato (códec) de este vídeo, así que solo suena el audio. En Fedora, activa RPM Fusion y ejecuta: sudo dnf swap ffmpeg-free ffmpeg --allowerasing"),
     ("Send feedback (drag to move)", "Enviar feedback (arraste para mover)", "Enviar comentarios (arrastra para mover)"),
     ("Send feedback", "Enviar feedback", "Enviar comentarios"),
     ("Feedback", "Feedback", "Comentarios"),
@@ -257,6 +259,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Appearance", "Aparência", "Apariencia"),
     ("Artwork and ratings", "Capas e avaliações", "Carátulas y valoraciones"),
     ("Asking your addons…", "Consultando seus addons…", "Consultando tus addons…"),
+    ("More addons are still answering…", "Mais addons ainda estão respondendo…", "Más addons aún están respondiendo…"),
     ("Audio track", "Faixa de áudio", "Pista de audio"),
     ("Audio", "Áudio", "Audio"),
     ("Automatic subtitles", "Legendas automáticas", "Subtítulos automáticos"),
@@ -1270,6 +1273,12 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Sat", "Sáb", "Sáb"),
     ("Save backup", "Salvar backup", "Guardar copia"),
     ("Searching…", "Buscando…", "Buscando…"),
+    ("Search every source", "Buscar em todas as fontes", "Buscar en todas las fuentes"),
+    ("sources found something", "fontes encontraram algo", "fuentes encontraron algo"),
+    ("Still searching in", "Ainda buscando em", "Todavía buscando en"),
+    ("Nothing found in", "Nada encontrado em", "Nada encontrado en"),
+    ("titles", "títulos", "títulos"),
+    ("See more", "Ver mais", "Ver más"),
     ("September", "Setembro", "Septiembre"),
     ("Show", "Mostrar", "Mostrar"),
     ("Size unknown until the picture has loaded", "Tamanho desconhecido até a imagem carregar", "Tamaño desconocido hasta que cargue la imagen"),

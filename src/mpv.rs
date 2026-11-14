@@ -50,6 +50,15 @@ struct Event {
     data: *mut c_void,
 }
 
+/// mpv_event_log_message
+#[repr(C)]
+struct LogMessage {
+    prefix: *const c_char,
+    level: *const c_char,
+    text: *const c_char,
+    log_level: c_int,
+}
+
 #[repr(C)]
 struct EndFile {
     reason: c_int,
@@ -88,6 +97,7 @@ struct Api {
     render_create: unsafe extern "C" fn(*mut *mut c_void, Handle, *mut RenderParam) -> c_int,
     render_render: unsafe extern "C" fn(*mut c_void, *mut RenderParam) -> c_int,
     render_set_update_callback: unsafe extern "C" fn(*mut c_void, Option<UpdateCb>, *mut c_void),
+    request_log_messages: Option<unsafe extern "C" fn(Handle, *const c_char) -> c_int>,
 }
 
 unsafe fn sym<T: Copy>(lib: &Library, name: &[u8]) -> Result<T, String> {
@@ -149,6 +159,7 @@ impl Api {
                 render_create: sym(&lib, b"mpv_render_context_create\0")?,
                 render_render: sym(&lib, b"mpv_render_context_render\0")?,
                 render_set_update_callback: sym(&lib, b"mpv_render_context_set_update_callback\0")?,
+                request_log_messages: sym(&lib, b"mpv_request_log_messages\0").ok(),
                 _lib: lib,
             })
         }
@@ -186,6 +197,8 @@ pub enum Evt {
     /// reason 0 = end of file, 2 = stopped, 3 = quit, 4 = error
     EndFile { reason: i32, error: String },
     Shutdown,
+    /// A message of mpv's own log ("[vd] error: ..."), after `request_log`.
+    Log(String),
     /// An observed property changed (`Mpv::observe`): its name and value (None when it has no value now).
     Prop(String, Option<PropValue>),
 }
@@ -639,6 +652,13 @@ impl Mpv {
         }
     }
 
+    /// mpv's own log messages from `level` up ("warn", "error"...) come as `Evt::Log`.
+    pub fn request_log(&self, level: &str) {
+        if let (Some(f), Ok(l)) = (self.api.request_log_messages, CString::new(level)) {
+            unsafe { f(self.h, l.as_ptr()) };
+        }
+    }
+
     pub fn events(&self) -> Vec<Evt> {
         let mut out = Vec::new();
         loop {
@@ -658,6 +678,11 @@ impl Mpv {
                         (d.reason, d.error)
                     };
                     out.push(Evt::EndFile { reason, error: if error < 0 { self.err(error) } else { String::new() } });
+                }
+                2 if !e.data.is_null() => {
+                    let m = unsafe { &*(e.data as *const LogMessage) };
+                    let s = |p: *const c_char| if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() };
+                    out.push(Evt::Log(format!("[{}] {}: {}", s(m.prefix), s(m.level), s(m.text).trim_end())));
                 }
                 8 => out.push(Evt::FileLoaded),
                 21 => out.push(Evt::PlaybackRestart),

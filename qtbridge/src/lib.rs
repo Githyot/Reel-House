@@ -636,10 +636,28 @@ fn state_manga(c: &Core) -> Json {
                 ("error", s(&list.error)),
             ]),
         ),
+        ("searchAll", search_all_json(&c.manga_search, &series)),
         ("view", view),
         ("reader", reader),
     ]);
     Json::obj(top)
+}
+
+/// "Search every source" of Explore: the term and, per source, its titles (or that it is still looking / failed).
+fn search_all_json(st: &reelhouse::controller::SearchAll, series: &dyn Fn(&reelhouse::manga::Series) -> Json) -> Json {
+    Json::obj(vec![
+        ("query", s(&st.query)),
+        ("loading", Json::Bool(st.groups.iter().any(|g| g.loading))),
+        (
+            "groups",
+            Json::Arr(
+                st.groups
+                    .iter()
+                    .map(|g| Json::obj(vec![("source", s(&g.source)), ("items", Json::Arr(g.items.iter().map(|m| series(m)).collect())), ("loading", Json::Bool(g.loading)), ("error", s(&g.error))]))
+                    .collect(),
+            ),
+        ),
+    ])
 }
 
 /// A book made from a file (or written in the app) rather than a site: its text can be edited and chapters added.
@@ -831,6 +849,7 @@ fn state_novels(c: &Core) -> Json {
                 ("error", s(&list.error)),
             ]),
         ),
+        ("searchAll", search_all_json(&c.novel_search, &series)),
         ("view", view),
         ("reader", reader),
     ]);
@@ -1901,6 +1920,8 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
                 c.novel_browse(what)
             }
             "novel_more" => c.novel_more(),
+            "novel_search_all" => c.novel_search_all(&j.get("text").str(), j.get("sources").strings()),
+            "novel_search_all_close" => c.novel_search_all_close(),
             "novel_set_source" => c.novel_set_source(&j.get("id").str()),
             "novel_load_catalog" => c.novel_load_catalog(),
             "novel_install" => {
@@ -2147,6 +2168,9 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
                 c.manga_browse(what)
             }
             "manga_more" => c.manga_more(),
+            // "search every source" of Explore (`sources` = the ids on screen, in their order); "" closes it
+            "manga_search_all" => c.manga_search_all(&j.get("text").str(), j.get("sources").strings()),
+            "manga_search_all_close" => c.manga_search_all_close(),
             "manga_set_source" => c.manga_set_source(&j.get("id").str()),
             "manga_open" => {
                 if let Some(sr) = reelhouse::manga::series_from(j.get("series")) {
