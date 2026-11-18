@@ -113,12 +113,25 @@ impl<'a> Rqbit<'a> {
         Ok((id, name, files))
     }
 
-    /// Downloads only these files of a torrent added with `add_paused_within`, and starts it.
-    pub fn start_only(&self, id: u64, only: &[usize]) -> Result<(), String> {
+    /// Downloads only these files of a torrent added with `add_paused_within`, and starts it. A torrent still
+    /// "initializing" (the engine checks the pieces already on disk, e.g. an episode watched before) refuses a new
+    /// file choice, so it is asked again until it is ready, for at most `secs` (HP, 2026-11-14: "can't update
+    /// initializing torrent").
+    pub fn start_only(&self, id: u64, only: &[usize], secs: u64, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
         let body = format!("{{\"only_files\":[{}]}}", only.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
-        let r = self.http.send(&Request::post(&format!("{}/torrents/{}/update_only_files", self.base, id)).json_body(body).timeout(20))?;
-        if !r.ok() {
-            return Err(format!("The torrent engine could not pick the file ({}): {}", r.status, r.text().chars().take(160).collect::<String>()));
+        let started = Instant::now();
+        let mut wait = Duration::from_millis(300);
+        loop {
+            let r = self.http.send(&Request::post(&format!("{}/torrents/{}/update_only_files", self.base, id)).json_body(body.clone()).timeout(20))?;
+            if r.ok() {
+                break;
+            }
+            let text: String = r.text().chars().take(160).collect();
+            if !text.contains("initializing") || started.elapsed().as_secs() >= secs || cancelled() {
+                return Err(format!("The torrent engine could not pick the file ({}): {}", r.status, text));
+            }
+            std::thread::sleep(wait);
+            wait = (wait * 2).min(Duration::from_secs(2));
         }
         // a torrent the engine already had running answers an error here: it is already started
         let _ = self.http.send(&Request::post(&format!("{}/torrents/{}/start", self.base, id)).timeout(20));
@@ -544,11 +557,24 @@ mod tests {
         let rq = Rqbit { http: &http, base: "http://e".into() };
         let (id, name, files) = rq.add_paused_within("magnet:?xt=urn:btih:abc", 45).unwrap();
         assert_eq!((id, name.as_str(), files.len()), (9, "Pack", 2));
-        rq.start_only(9, &[1]).unwrap();
+        rq.start_only(9, &[1], 5, &|| false).unwrap();
         let reqs = http.requests();
         assert_eq!(reqs.len(), 3);
         assert_eq!(String::from_utf8_lossy(&reqs[1].body.as_ref().unwrap().1), r#"{"only_files":[1]}"#);
         assert!(reqs[2].url.ends_with("/torrents/9/start"));
+    }
+
+    #[test]
+    fn waits_for_an_initializing_torrent_before_picking_the_file() {
+        let http = Fake::new()
+            .route("POST http://e/torrents/9/update_only_files", 500, "error updating only_files: can't update initializing torrent")
+            .route("POST http://e/torrents/9/update_only_files", 200, "{}")
+            .route("POST http://e/torrents/9/start", 200, "{}");
+        let rq = Rqbit { http: &http, base: "http://e".into() };
+        rq.start_only(9, &[0], 5, &|| false).unwrap();
+        assert_eq!(http.requests().iter().filter(|r| r.url.ends_with("update_only_files")).count(), 2);
+        let other = Fake::new().route("POST http://e/torrents/9/update_only_files", 500, "boom");
+        assert!(Rqbit { http: &other, base: "http://e".into() }.start_only(9, &[0], 5, &|| false).is_err());
     }
 
     #[test]

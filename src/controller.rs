@@ -875,7 +875,8 @@ fn resolve_stream(
     let idx = torrent::pick_episode(&files, stream.file_idx, season, episode).ok_or_else(|| "The torrent has no files.".to_string())?;
     let (fname, flen) = files.get(idx).cloned().unwrap_or_default();
     status(format!("Downloading only this file: {} ({:.2} GB)", fname.rsplit('/').next().unwrap_or(&fname), flen as f64 / 1_073_741_824.0));
-    rq.start_only(id, &[idx]).map_err(&drop_engine)?;
+    // the engine stays running: the torrent was only still checking the pieces it already had
+    rq.start_only(id, &[idx], 90, cancelled).map_err(|e| format!("{} {}", e, RqbitProcess::log_tail(dl_dir)).trim().to_string())?;
     let url = rq.stream_url(id, idx);
     if let Err(e) = rq.wait_stream(id, &url, 150, status, cancelled) {
         return Err(format!("{} {}", e, RqbitProcess::log_tail(dl_dir)).trim().to_string());
