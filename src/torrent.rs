@@ -138,6 +138,12 @@ impl<'a> Rqbit<'a> {
         Ok(())
     }
 
+    /// Changes which files of a running torrent are downloaded (by id or info hash).
+    pub fn update_only(&self, id_or_hash: &str, only: &[usize]) -> bool {
+        let body = format!("{{\"only_files\":[{}]}}", only.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
+        self.http.send(&Request::post(&format!("{}/torrents/{}/update_only_files", self.base, id_or_hash)).json_body(body).timeout(20)).map(|r| r.ok()).unwrap_or(false)
+    }
+
     /// Stops downloading a torrent (its files stay; it can be started again).
     pub fn pause(&self, id: u64) -> bool {
         self.http.send(&Request::post(&format!("{}/torrents/{}/pause", self.base, id)).timeout(20)).map(|r| r.ok()).unwrap_or(false)

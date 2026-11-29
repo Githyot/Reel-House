@@ -337,7 +337,7 @@ impl Core {
         let engine = self.engine.clone();
         let exe = self.rt.rqbit.clone();
         let rt_dir = self.rt.dir.clone();
-        let dl = self.data_dir.join("torrents");
+        let dl = self.torrents_dir();
         self.audio_sync.dub_gen += 1;
         let gen = self.audio_sync.dub_gen;
         self.audio_sync.dub_busy = true;

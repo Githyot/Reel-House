@@ -351,8 +351,8 @@ QVariantMap CoreBridge::cmd(const QVariantMap &c) {
                                          "play", "play_best", "resume", "close_player", "toggle_watched", "mark", "open_notice",
                                          "retry_mal", "set_my_status", "remove_my_status", "go_forward", "play_episode", "set_art"};
     static const QStringList genreCmds = {"open_genre", "genre_more", "close_genre"};
-    static const QStringList dlCmds = {"dl_open", "dl_load_streams", "dl_start", "dl_close"};
-    static const QStringList torrentCmds = {"remove_torrent", "clear_torrent_cache"};
+    static const QStringList dlCmds = {"dl_open", "dl_load_streams", "dl_start", "dl_close", "dl_add_season"};
+    static const QStringList torrentCmds = {"remove_torrent", "clear_torrent_cache", "set_torrent_dir"};
     static const QStringList prefCmds = {"set_shortcut", "reset_shortcuts", "test_translator", "set_setting", "toggle_addon", "install_addon", "remove_addon", "anime_skip_logout",
                                          "mal_logout", "download_shaders", "backup_now", "restore_backup", "save_settings"};
     // Player settings first: "upscale_mode" would otherwise be taken for a manga command ("upscale_").

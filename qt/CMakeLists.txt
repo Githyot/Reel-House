@@ -298,6 +298,7 @@ qt_add_resources(reelhouse-qt "app" PREFIX "/" FILES
     qml/SubsMenu.qml
     qml/SwatchGrid.qml
     qml/TaskPanel.qml
+    qml/DownloadsDock.qml
     qml/TextLookSheet.qml
     qml/TextPage.qml
     qml/ThemeCard.qml

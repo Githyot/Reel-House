@@ -900,16 +900,62 @@ fn state_library_cards(c: &Core) -> Json {
 }
 
 fn state_tasks(c: &Core) -> Json {
-    Json::obj(vec![(
+    Json::obj(vec![
+        (
         "items",
         Json::Arr(
             c.tasks()
                 .iter()
                 .take(4)
-                .map(|t| Json::obj(vec![("key", s(&t.key)), ("title", s(&t.title)), ("what", s(t.what)), ("detail", s(&t.detail)), ("fraction", t.fraction.map(n).unwrap_or(Json::Null))]))
+                .map(|t| {
+                    Json::obj(vec![
+                        ("key", s(&t.key)),
+                        ("title", s(&t.title)),
+                        ("what", s(t.what)),
+                        ("detail", s(&t.detail)),
+                        ("fraction", t.fraction.map(n).unwrap_or(Json::Null)),
+                        (
+                            "files",
+                            Json::Arr(
+                                t.files
+                                    .iter()
+                                    .map(|f| {
+                                        Json::obj(vec![
+                                            ("key", s(&f.key)),
+                                            ("season", f.season.map(|x| n(x as f64)).unwrap_or(Json::Null)),
+                                            ("episode", f.episode.map(|x| n(x as f64)).unwrap_or(Json::Null)),
+                                            ("name", s(&f.name)),
+                                            ("done", Json::Bool(f.done)),
+                                        ])
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                    ])
+                })
                 .collect(),
         ),
-    )])
+        ),
+        // titles kept on disk before (the downloads button of the sidebar)
+        (
+            "history",
+            Json::Arr(
+                c.download_history()
+                    .iter()
+                    .map(|h| {
+                        Json::obj(vec![
+                            ("id", s(&h.meta_id)),
+                            ("kind", s(&h.kind)),
+                            ("name", s(&h.title)),
+                            ("poster", h.poster.as_deref().map(s).unwrap_or(Json::Null)),
+                            ("episodes", n(h.episodes as f64)),
+                            ("complete", Json::Bool(h.complete)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
 }
 
 fn state_dlpick(c: &Core) -> Json {
@@ -920,6 +966,8 @@ fn state_dlpick(c: &Core) -> Json {
             ("season", n(p.season as f64)),
             ("seasons", Json::Arr(p.seasons.iter().map(|x| n(*x as f64)).collect())),
             ("loading", Json::Bool(p.loading)),
+            // a torrent of this title is already kept: ticking a season adds it at once
+            ("keeping", Json::Bool(c.detail.as_ref().and_then(|d| c.dl_keeping(&d.meta.id)).is_some())),
             ("list", Json::Arr(p.list.iter().map(stream_json).collect())),
             ("errors", Json::Arr(p.errors.iter().map(|e| s(e)).collect())),
         ]),
@@ -933,6 +981,9 @@ fn state_torrents(c: &mut Core) -> Json {
         ("total", s(&hb(ov.total))),
         ("saved", s(&hb(ov.saved))),
         ("cache", s(&hb(ov.cache))),
+        // where torrents are saved (Preferences > Torrents > Download folder)
+        ("folder", s(&c.torrents_dir().to_string_lossy())),
+        ("folderCustom", Json::Bool(!c.settings.general.torrent_dir.trim().is_empty())),
         (
             "groups",
             Json::Arr(
@@ -2353,11 +2404,17 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
             "dl_load_streams" => c.dl_load_streams(j.get("season").as_i64().unwrap_or(1)),
             "dl_start" => {
                 let seasons: Vec<i64> = j.get("seasons").items().iter().filter_map(|x| x.as_i64()).collect();
-                c.dl_start(j.get("index").as_u64().unwrap_or(0) as usize, seasons);
+                // "all": every episode; otherwise only the ones after the last watched (HP, 2026-11-29)
+                let next_only = j.get("episodes").str() != "all";
+                c.dl_start(j.get("index").as_u64().unwrap_or(0) as usize, seasons, next_only);
                 c.dl_close();
                 c.toast("Downloading in the background. Progress is in Preferences, Torrents.");
             }
             "dl_close" => c.dl_close(),
+            // "Also season N" ticked while the title is already downloading: add it right away
+            "dl_add_season" => c.dl_add_season(j.get("season").as_i64().unwrap_or(0), j.get("episodes").str() != "all"),
+            // Preferences > Torrents: the folder downloads are saved in ("" = the default one)
+            "set_torrent_dir" => c.set_torrent_dir(&j.get("path").str()),
             "remove_torrent" => c.remove_torrent(&j.get("key").str()),
             "clear_torrent_cache" => {
                 let m = c.clear_torrent_cache();

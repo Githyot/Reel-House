@@ -723,7 +723,8 @@ ApplicationWindow {
     TaskPanel {
         anchors { left: parent.left; bottom: parent.bottom; margins: 14; bottomMargin: 14 + (win.bottomBar ? bottomNav.height : 0) }
         z: 8
-        visible: items.length > 0 && !win.inPlayer
+        // the fixed sidebar has the downloads docked in it (DownloadsDock in SidebarNav)
+        visible: items.length > 0 && !win.inPlayer && !sidebar.visible
     }
 
     PrefsDialog { id: prefs }

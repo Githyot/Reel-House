@@ -390,6 +390,10 @@ pub enum Msg {
     DlRemoved(String, bool),
     /// A watched episode's file was deleted (info hash of its torrent).
     DlPurged(String),
+    /// The torrents folder was moved to a new place: the message for the user.
+    DlMoved(String),
+    /// More episodes (another season) added to a torrent being kept.
+    DlExtended(String, Vec<downloads::DlFile>),
     /// The cache limit freed this many bytes.
     DlEvicted(u64),
 }
@@ -1461,7 +1465,7 @@ impl Core {
         let p2p_ok = self.settings.general.p2p_ok || (self.settings.debrid.enabled && !self.settings.debrid.api_key.trim().is_empty());
         self.prefetch = Some(Prefetch { video_id: video_id.to_string(), ready: None });
         let (entries, preferred, st) = (self.settings.addons.clone(), self.settings.general.preferred_height, self.settings.clone());
-        let (engine, exe, rt_dir, dl) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.data_dir.join("torrents"));
+        let (engine, exe, rt_dir, dl) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.torrents_dir());
         let vid = video_id.to_string();
         let local = self.local_stream_for(&vid);
         self.spawn(move |tx, http| {
@@ -2748,6 +2752,8 @@ impl Core {
             Msg::DlAdded(r, h) => self.on_dl_added(r, h),
             Msg::DlProgress(h, p, d, c) => self.on_dl_progress(h, p, d, c),
             Msg::DlPurged(hash) => self.on_dl_purged(hash),
+            Msg::DlMoved(text) => self.on_dl_moved(text),
+            Msg::DlExtended(hash, files) => self.on_dl_extended(hash, files),
             Msg::DlEvicted(freed) => {
                 if freed > 0 {
                     self.toast(&format!("Cache limit: freed {}.", torrent::human_bytes(freed)));
@@ -2867,7 +2873,7 @@ impl Core {
             let engine = self.engine.clone();
             let exe = self.rt.rqbit.clone();
             let rt_dir = self.rt.dir.clone();
-            let dl = self.data_dir.join("torrents");
+            let dl = self.torrents_dir();
             self.spawn(move |tx, http| loop {
                 if live.load(std::sync::atomic::Ordering::Relaxed) != gen {
                     return;
@@ -3184,7 +3190,7 @@ impl Core {
         let engine = self.engine.clone();
         let exe = self.rt.rqbit.clone();
         let rt_dir = self.rt.dir.clone();
-        let dl = self.data_dir.join("torrents");
+        let dl = self.torrents_dir();
         let cancel2 = cancel.clone();
         let stream_for_subs = stream.clone();
         let sid_for_resolve = sid.clone();
@@ -3857,7 +3863,7 @@ impl Core {
             g.take();
         }
         self.dl_running.clear();
-        let dir = self.data_dir.join("torrents");
+        let dir = self.torrents_dir();
         let mut keep: Vec<String> = Vec::new();
         for d in self.downloads.iter().filter(|d| d.saved) {
             keep.push(d.root());
@@ -3891,7 +3897,7 @@ impl Core {
     }
 
     pub fn torrent_cache_bytes(&self) -> u64 {
-        dir_size(&self.data_dir.join("torrents"))
+        dir_size(&self.torrents_dir())
     }
 
     pub fn anime_skip_login(&mut self, email: &str, password: &str) {
