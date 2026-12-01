@@ -32,9 +32,13 @@ jobs:
           - kind: ipa
             triple: aarch64-apple-ios
             sdk: iphoneos
+            arch: arm64
+          # Qt's iOS binaries carry the simulator as x86_64 only (no arm64 simulator slice), so the simulator app is
+          # x86_64 and runs under Rosetta on GitHub's Apple silicon Macs.
           - kind: simulator
-            triple: aarch64-apple-ios-sim
+            triple: x86_64-apple-ios
             sdk: iphonesimulator
+            arch: x86_64
     name: ${{ matrix.kind }}
     runs-on: macos-latest
     timeout-minutes: 120
@@ -90,9 +94,9 @@ jobs:
           # bindgen (QuickJS) parses the iOS SDK headers: tell libclang where they are
           export SDKROOT="$(xcrun --sdk ${{ matrix.sdk }} --show-sdk-path)"
           T="$(echo '${{ matrix.triple }}' | tr '-' '_')"
-          # libclang does not know Rust's "aarch64-apple-ios-sim" triple: give it Apple's own spelling
+          # tell libclang it is the simulator (Apple's own spelling of the target)
           EXTRA="-isysroot $SDKROOT"
-          if [ "${{ matrix.kind }}" = simulator ]; then EXTRA="$EXTRA --target=arm64-apple-ios15.0-simulator"; fi
+          if [ "${{ matrix.kind }}" = simulator ]; then EXTRA="$EXTRA --target=x86_64-apple-ios15.0-simulator"; fi
           export "BINDGEN_EXTRA_CLANG_ARGS_${T}=$EXTRA"
           cargo build --release --target ${{ matrix.triple }} \
             --manifest-path qtbridge/Cargo.toml --target-dir target-ios \
@@ -103,7 +107,7 @@ jobs:
           "${{ runner.temp }}/qt/Qt/${{ env.QT_VERSION }}/ios/bin/qt-cmake" -S qt -B build-ios -G Xcode \
             -DQT_HOST_PATH="${{ runner.temp }}/qt/Qt/${{ env.QT_VERSION }}/macos" \
             -DCMAKE_OSX_SYSROOT=${{ matrix.sdk }} \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DREELHOUSE_IOS_SIMULATOR=${{ matrix.kind == 'simulator' && 'ON' || 'OFF' }} \
             -DREELHOUSE_BUILD_RUST=OFF \
@@ -111,7 +115,7 @@ jobs:
       - name: Build (unsigned)
         run: |
           set -o pipefail
-          cmake --build build-ios --config Release -- -sdk ${{ matrix.sdk }} -arch arm64 \
+          cmake --build build-ios --config Release -- -sdk ${{ matrix.sdk }} -arch ${{ matrix.arch }} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             -quiet 2>&1 | tee build-ios.log | grep -E "error:|Undefined symbol|\*\* BUILD" || true
           if grep -q "BUILD FAILED" build-ios.log; then
@@ -130,7 +134,9 @@ jobs:
           cd dist && zip -qr ReelHouse-ios-unsigned.ipa Payload && ls -la ReelHouse-ios-unsigned.ipa
       - name: Test in the simulator
         if: matrix.kind == 'simulator'
-        run: python3 ci/ios-sim-test.py "$APP" org.reelhouse.app sim-report
+        run: |
+          softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
+          python3 ci/ios-sim-test.py "$APP" org.reelhouse.app sim-report
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         if: always()
