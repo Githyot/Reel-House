@@ -1,0 +1,119 @@
+# Builds the iOS app (arm64 device build, UNSIGNED) on a macOS runner: the Rust core for aarch64-apple-ios, then Qt
+# for iOS through Xcode. The result is a ReelHouse.app inside an unsigned .ipa (a zip with Payload/), uploaded as an
+# artifact: it does NOT install on a phone as it is. Signing needs HP's Apple Developer account (team id and a
+# provisioning profile): pass -DREELHOUSE_IOS_TEAM=<team id> to CMake on a Mac with the certificate, or sign the .ipa
+# afterwards (sideload tools such as AltStore / Sideloadly sign with a free Apple ID for 7 days).
+# Not in the bundle yet: MPVKit (qt/third_party/mpvkit, prebuilt xcframeworks): no video until it is added.
+# Runs by hand and on version tags (macOS minutes count 10x on private repositories; free on the public one).
+name: Build iOS
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Attach the unsigned .ipa to the Release with this version (e.g. v0.4.0); leave empty for a plain build"
+        required: false
+        default: ""
+  push:
+    branches: ["ci/ios-ipa"]
+permissions:
+  contents: write
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  QT_VERSION: 6.8.3
+  RUST_TRIPLE: aarch64-apple-ios
+  # the version the app reports and compares with the Releases (src/updater.rs): v0.5.1 on a release build, else Cargo.toml
+  REELHOUSE_RELEASE: ${{ inputs.release || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+jobs:
+  ios:
+    # GitHub's machines by default; the owner's own PC when the repository variable RUNNER_MACOS names its runner label
+    # (rh-macos, the iMac: Settings > Secrets and variables > Actions > Variables). Self-hosted runners cost no Actions minutes.
+    runs-on: ${{ vars.RUNNER_MACOS || 'macos-latest' }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qt for the host (tools of the iOS build)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: desktop
+          arch: clang_64
+          dir: ${{ runner.temp }}/qt
+          cache: true
+      - name: Qt for iOS
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: ios
+          arch: ios
+          dir: ${{ runner.temp }}/qt
+          cache: true
+      - name: Rust for iOS
+        run: rustup target add ${{ env.RUST_TRIPLE }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target-ios
+          key: ios-${{ hashFiles('qtbridge/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: ios-
+      - name: Fetch the Anime4K shaders into assets/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash fetch-assets.sh shaders
+      - name: Rust core (aarch64-apple-ios)
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "14.0"
+        run: |
+          # bindgen (QuickJS) parses the iOS SDK headers: tell libclang where they are
+          export SDKROOT="$(xcrun --sdk iphoneos --show-sdk-path)"
+          export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios="-isysroot $SDKROOT -miphoneos-version-min=14.0"
+          cargo build --release --target ${{ env.RUST_TRIPLE }} \
+            --manifest-path qtbridge/Cargo.toml --target-dir target-ios \
+            --no-default-features --features "mobile,js-bindgen,torrent-embed"
+          ls -la target-ios/${{ env.RUST_TRIPLE }}/release/libreelhouse_qtbridge.a
+      - name: Configure (Xcode project)
+        run: |
+          "${{ runner.temp }}/qt/Qt/${{ env.QT_VERSION }}/ios/bin/qt-cmake" -S qt -B build-ios -G Xcode \
+            -DQT_HOST_PATH="${{ runner.temp }}/qt/Qt/${{ env.QT_VERSION }}/macos" \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DREELHOUSE_BUILD_RUST=OFF \
+            -DREELHOUSE_RUST_LIB="$PWD/target-ios/${{ env.RUST_TRIPLE }}/release/libreelhouse_qtbridge.a"
+      - name: Build (unsigned)
+        run: |
+          cmake --build build-ios --config Release -- -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -quiet 2>&1 | tee build-ios.log | grep -E "error:|warning: .*(icon|Icon)|\*\* BUILD" || true
+          test -d build-ios/Release-iphoneos/reelhouse-qt.app
+      - name: Package (unsigned .ipa)
+        run: |
+          mkdir -p dist/Payload
+          cp -R build-ios/Release-iphoneos/reelhouse-qt.app dist/Payload/ReelHouse.app
+          cd dist && zip -qr ReelHouse-ios-unsigned.ipa Payload && ls -la ReelHouse-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: always()
+        with:
+          name: ios-build-log
+          path: build-ios.log
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: ReelHouse-ios-unsigned
+          path: dist/ReelHouse-ios-unsigned.ipa
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release, 'v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          files: dist/ReelHouse-ios-unsigned.ipa
+          # every workflow of a version adds its paragraph to the Release text
+          append_body: true
+          body: |
+            **iOS:** `ReelHouse-ios-unsigned.ipa` não vem assinado: assine com a sua conta Apple (AltStore, Sideloadly
+            ou Xcode) antes de instalar. Versão de teste, sem vídeo até o MPVKit entrar no pacote.
