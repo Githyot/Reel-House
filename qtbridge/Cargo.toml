@@ -53,4 +53,6 @@ hidapi = { version = "2.6", default-features = false }
 
 # The torrent engine with one streaming fix (see third_party/librqbit/REELHOUSE.md).
 [patch.crates-io]
+# iOS: bind_device.rs treated only macOS as Apple (socket2 has no bind_device on iOS)
+librqbit-dualstack-sockets = { path = "../third_party/librqbit-dualstack-sockets" }
 librqbit = { path = "../third_party/librqbit" }
