@@ -65,6 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash fetch-assets.sh shaders
+      # libc is pinned at 0.2.189 in the Cargo.lock files: 0.2.190 declares mach_*/proc_* only for macOS, which breaks
+      # rand_jitter and sysinfo (both under arti) on iOS. Keep it there until libc fixes that.
       - name: Rust core (aarch64-apple-ios)
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "14.0"
