@@ -114,8 +114,12 @@ jobs:
           cmake --build build-ios --config Release -- -sdk ${{ matrix.sdk }} -arch arm64 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             -quiet 2>&1 | tee build-ios.log | grep -E "error:|Undefined symbol|\*\* BUILD" || true
+          if grep -q "BUILD FAILED" build-ios.log; then
+            grep -E -B3 -A25 "^ld: |Undefined symbols|ld: warning: ignoring|building for" build-ios.log | cut -c1-400 | head -n 150
+            exit 1
+          fi
           app="$(find build-ios -type d -name 'reelhouse-qt.app' -path '*Release-${{ matrix.sdk }}*' | head -n1)"
-          test -n "$app" || { tail -n 80 build-ios.log; exit 1; }
+          test -n "$app" -a -f "$app/reelhouse-qt" || { tail -n 80 build-ios.log; exit 1; }
           echo "APP=$app" >> "$GITHUB_ENV"
           du -sh "$app"; nm -gU "$app/reelhouse-qt" 2>/dev/null | grep -c " _mpv_" || true
       - name: Package (unsigned .ipa)
