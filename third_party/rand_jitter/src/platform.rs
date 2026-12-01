@@ -30,7 +30,7 @@ pub fn get_nstime() -> u64 {
     // But we are not interested in the exact nanoseconds, just entropy. So
     // we use the raw result.
     // ReelHouse: libc declares mach_absolute_time only for macOS, so the iOS build failed; declare it here
-    extern "C" {
+    unsafe extern "C" {
         fn mach_absolute_time() -> u64;
     }
     unsafe { mach_absolute_time() }
