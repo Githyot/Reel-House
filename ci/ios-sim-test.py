@@ -57,15 +57,6 @@ def alive():
 
 
 TOKEN = None
-for _ in range(120):
-    if not alive():
-        break
-    hits = glob.glob(os.path.join(data_dir, "**", "mcp-token.txt"), recursive=True)
-    if hits:
-        TOKEN = open(hits[0]).read().strip()
-        if TOKEN:
-            break
-    time.sleep(1)
 
 _id = 0
 
@@ -129,17 +120,38 @@ def save(name, text):
         f.write(text)
 
 
-ok_server = False
-if TOKEN:
-    for _ in range(60):
-        try:
-            rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}, 5)
-            ok_server = True
-            break
-        except Exception:
-            if not alive():
-                break
-            time.sleep(1)
+def connect():
+    global TOKEN
+    t0 = time.time()
+    while time.time() - t0 < 150 and alive():
+        hits = glob.glob(os.path.join(data_dir, "**", "mcp-token.txt"), recursive=True)
+        if hits:
+            TOKEN = open(hits[0]).read().strip() or TOKEN
+        if TOKEN:
+            try:
+                rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}, 5)
+                return True
+            except Exception:
+                pass
+        time.sleep(1)
+    return False
+
+
+ok_server = connect()
+if not ok_server and alive():
+    log(f"no answer at start (token found: {bool(TOKEN)}); where the app is stuck:")
+    stack_dump("startup")
+    problems.append("the app did not answer within 2.5 min of the first launch (stack above)")
+    # launch once more: was it a one-off on a cold simulator?
+    proc.kill()
+    sh("xcrun", "simctl", "terminate", UDID, BUNDLE, check=False)
+    TOKEN = None
+    for f in glob.glob(os.path.join(data_dir, "**", "mcp-token.txt"), recursive=True):
+        os.remove(f)
+    proc = subprocess.Popen(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", UDID, BUNDLE],
+                            stdout=console, stderr=subprocess.STDOUT, env=env)
+    ok_server = connect()
+    log("second launch answered:", ok_server)
 
 if not ok_server:
     problems.append("the app never answered on the test server (crash at start?)")
