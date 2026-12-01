@@ -33,14 +33,16 @@ jobs:
             triple: aarch64-apple-ios
             sdk: iphoneos
             arch: arm64
+            runner: macos-latest
           # Qt's iOS binaries carry the simulator as x86_64 only (no arm64 simulator slice), so the simulator app is
-          # x86_64 and runs under Rosetta on GitHub's Apple silicon Macs.
+          # x86_64: built and run on GitHub's Intel Mac (also spares the often full Apple silicon pool).
           - kind: simulator
             triple: x86_64-apple-ios
             sdk: iphonesimulator
             arch: x86_64
+            runner: macos-15-intel
     name: ${{ matrix.kind }}
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
