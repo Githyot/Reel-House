@@ -81,7 +81,8 @@ const PARAM_SW_STRIDE: c_int = 19;
 const PARAM_SW_POINTER: c_int = 20;
 
 struct Api {
-    _lib: Library,
+    /// None when libmpv is linked into the program (`mpv-static`, iOS with MPVKit).
+    _lib: Option<Library>,
     create: unsafe extern "C" fn() -> Handle,
     initialize: unsafe extern "C" fn(Handle) -> c_int,
     set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
@@ -141,6 +142,12 @@ fn load_library(candidates: &[PathBuf]) -> Result<Library, String> {
 
 impl Api {
     fn load(candidates: &[PathBuf]) -> Result<Api, String> {
+        #[cfg(feature = "mpv-static")]
+        {
+            let _ = candidates;
+            return Ok(Api::linked());
+        }
+        #[allow(unreachable_code)]
         let lib = load_library(candidates)?;
         unsafe {
             Ok(Api {
@@ -160,8 +167,59 @@ impl Api {
                 render_render: sym(&lib, b"mpv_render_context_render\0")?,
                 render_set_update_callback: sym(&lib, b"mpv_render_context_set_update_callback\0")?,
                 request_log_messages: sym(&lib, b"mpv_request_log_messages\0").ok(),
-                _lib: lib,
+                _lib: Some(lib),
             })
+        }
+    }
+}
+
+// iOS: MPVKit ships static frameworks, linked into the app (qt/CMakeLists.txt), so the functions are taken from the
+// program itself instead of a library opened at run time.
+#[cfg(feature = "mpv-static")]
+mod linked {
+    use super::*;
+    unsafe extern "C" {
+        pub fn mpv_create() -> Handle;
+        pub fn mpv_initialize(h: Handle) -> c_int;
+        pub fn mpv_set_option_string(h: Handle, n: *const c_char, v: *const c_char) -> c_int;
+        pub fn mpv_set_property_string(h: Handle, n: *const c_char, v: *const c_char) -> c_int;
+        pub fn mpv_command(h: Handle, a: *const *const c_char) -> c_int;
+        pub fn mpv_get_property_string(h: Handle, n: *const c_char) -> *mut c_char;
+        pub fn mpv_get_property(h: Handle, n: *const c_char, f: c_int, d: *mut c_void) -> c_int;
+        pub fn mpv_free(d: *mut c_void);
+        pub fn mpv_wait_event(h: Handle, t: f64) -> *mut Event;
+        pub fn mpv_observe_property(h: Handle, id: u64, n: *const c_char, f: c_int) -> c_int;
+        pub fn mpv_error_string(e: c_int) -> *const c_char;
+        pub fn mpv_terminate_destroy(h: Handle);
+        pub fn mpv_render_context_create(r: *mut *mut c_void, h: Handle, p: *mut RenderParam) -> c_int;
+        pub fn mpv_render_context_render(r: *mut c_void, p: *mut RenderParam) -> c_int;
+        pub fn mpv_render_context_set_update_callback(r: *mut c_void, cb: Option<UpdateCb>, ctx: *mut c_void);
+        pub fn mpv_request_log_messages(h: Handle, l: *const c_char) -> c_int;
+    }
+}
+
+#[cfg(feature = "mpv-static")]
+impl Api {
+    fn linked() -> Api {
+        use linked::*;
+        Api {
+            _lib: None,
+            create: mpv_create,
+            initialize: mpv_initialize,
+            set_option_string: mpv_set_option_string,
+            set_property_string: mpv_set_property_string,
+            command: mpv_command,
+            get_property_string: mpv_get_property_string,
+            get_property: mpv_get_property,
+            free: mpv_free,
+            wait_event: mpv_wait_event,
+            observe_property: mpv_observe_property,
+            error_string: mpv_error_string,
+            terminate_destroy: mpv_terminate_destroy,
+            render_create: mpv_render_context_create,
+            render_render: mpv_render_context_render,
+            render_set_update_callback: mpv_render_context_set_update_callback,
+            request_log_messages: Some(mpv_request_log_messages),
         }
     }
 }

@@ -108,7 +108,8 @@ endif()
 qt_add_executable(reelhouse-qt
     src/main.cpp src/corebridge.cpp src/corebridge.h src/thememanager.cpp src/thememanager.h
     src/videoitem.cpp src/videoitem.h src/bridge.h src/imageprovider.cpp src/imageprovider.h src/editedpage.cpp src/editedpage.h src/richtext.cpp src/themevideo.cpp src/themevideo.h src/webpane.cpp src/webpane.h
-    src/platform.cpp src/platform.h src/orbsitem.cpp src/orbsitem.h src/orbspaint.cpp src/orbspaint.h)
+    src/platform.cpp src/platform.h src/orbsitem.cpp src/orbsitem.h src/orbspaint.cpp src/orbspaint.h
+    src/mcpserver.cpp src/mcpserver.h)
 if(REELHOUSE_BUILD_RUST)
     add_dependencies(reelhouse-qt rust_core)
 endif()
@@ -446,6 +447,15 @@ qt_add_resources(reelhouse-qt "mascot" PREFIX "/" FILES
 target_include_directories(reelhouse-qt PRIVATE src)
 target_link_libraries(reelhouse-qt PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Gui Qt6::OpenGL Qt6::Network Qt6::Concurrent
     "${RUST_LIB}")
+# Testing by Claude (src/mcpserver.cpp): with Qt's private Gui module the clicks and keys go the way real input goes
+# (QML Shortcuts, double clicks, hover), like QTest; without it they are sent straight to the window.
+if(NOT REELHOUSE_MOBILE)
+    find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+    if(TARGET Qt6::GuiPrivate)
+        target_link_libraries(reelhouse-qt PRIVATE Qt6::GuiPrivate)
+        target_compile_definitions(reelhouse-qt PRIVATE REELHOUSE_QPA)
+    endif()
+endif()
 if(NOT REELHOUSE_MOBILE AND TARGET Qt6::Multimedia)
     target_link_libraries(reelhouse-qt PRIVATE Qt6::Multimedia)
     # the microphone with the learner's turns (QML type VoiceInput)
@@ -528,7 +538,7 @@ endif()
 # ---- iOS: the app bundle ----
 # Info.plist, the launch screen and the icon live in ios/. The build is unsigned unless REELHOUSE_IOS_TEAM (the Apple
 # Developer team id) is given; libmpv comes as MPVKit's xcframeworks (third_party/mpvkit/*.xcframework, see
-# docs/mobile-build.md), embedded in the bundle and loaded by the core at run time ("@rpath/Libmpv.framework/Libmpv").
+# fetch-mpvkit.sh), linked into the app (static libraries; the core is built with the mpv-static feature).
 if(IOS)
     set(REELHOUSE_BUNDLE_ID "org.reelhouse.app" CACHE STRING "Bundle identifier of the iOS app")
     set(REELHOUSE_IOS_TEAM "" CACHE STRING "Apple Developer team id for signing (empty = unsigned build)")
@@ -544,7 +554,7 @@ if(IOS)
         QT_IOS_LAUNCH_SCREEN "${CMAKE_SOURCE_DIR}/ios/LaunchScreen.storyboard"
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${REELHOUSE_BUNDLE_ID}"
         XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
-        XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "14.0"
+        XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "15.0"
         XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME "AppIcon"
         XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks")
     if(REELHOUSE_IOS_TEAM)
@@ -557,19 +567,59 @@ if(IOS)
             XCODE_ATTRIBUTE_CODE_SIGNING_REQUIRED "NO"
             XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "")
     endif()
+    # MPVKit (fetch-mpvkit.sh): xcframeworks of STATIC libraries (libmpv, FFmpeg, libass, libplacebo, MoltenVK...).
+    # Each one's slice for the device or the simulator is linked into the app; the core then calls mpv_* directly
+    # (Rust feature mpv-static, src/mpv.rs). A dynamic framework, if MPVKit ever ships one, is embedded instead.
     file(GLOB _reelhouse_mpvkit "${CMAKE_SOURCE_DIR}/third_party/mpvkit/*.xcframework")
     if(_reelhouse_mpvkit)
-        if(CMAKE_VERSION VERSION_LESS 3.28)
-            message(WARNING "embedding .xcframework bundles needs CMake 3.28 or newer: no libmpv in the app")
+        if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator" OR REELHOUSE_IOS_SIMULATOR)
+            set(_mpvkit_slice_re "^ios-.*-simulator$")
         else()
+            set(_mpvkit_slice_re "^ios-arm64$")
+        endif()
+        set(_mpvkit_static "")
+        set(_mpvkit_dynamic "")
+        foreach(_xcf IN LISTS _reelhouse_mpvkit)
+            get_filename_component(_name "${_xcf}" NAME_WE)
+            file(GLOB _slices LIST_DIRECTORIES true RELATIVE "${_xcf}" "${_xcf}/ios-*")
+            set(_bin "")
+            foreach(_slice IN LISTS _slices)
+                if(_slice MATCHES "${_mpvkit_slice_re}")
+                    if(EXISTS "${_xcf}/${_slice}/${_name}.framework/${_name}")
+                        set(_bin "${_xcf}/${_slice}/${_name}.framework/${_name}")
+                    else()
+                        file(GLOB _a "${_xcf}/${_slice}/*.a")
+                        if(_a)
+                            list(GET _a 0 _bin)
+                        endif()
+                    endif()
+                endif()
+            endforeach()
+            if(NOT _bin)
+                message(STATUS "MPVKit: ${_name} has no slice for this target, skipped")
+                continue()
+            endif()
+            execute_process(COMMAND file -b "${_bin}" OUTPUT_VARIABLE _kind OUTPUT_STRIP_TRAILING_WHITESPACE)
+            if(_kind MATCHES "ar archive|random library")
+                list(APPEND _mpvkit_static "${_bin}")
+            else()
+                list(APPEND _mpvkit_dynamic "${_xcf}")
+            endif()
+        endforeach()
+        message(STATUS "MPVKit for iOS: static ${_mpvkit_static}; dynamic ${_mpvkit_dynamic}")
+        target_link_libraries(reelhouse-qt PRIVATE ${_mpvkit_static}
+            "-framework AVFoundation" "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreVideo"
+            "-framework CoreMedia" "-framework VideoToolbox" "-framework Metal" "-framework IOSurface"
+            "-framework QuartzCore" "-framework CoreText" "-framework CoreGraphics" "-framework Security"
+            bz2 iconv expat resolv xml2 z c++)
+        if(_mpvkit_dynamic)
             set_target_properties(reelhouse-qt PROPERTIES
-                XCODE_EMBED_FRAMEWORKS "${_reelhouse_mpvkit}"
+                XCODE_EMBED_FRAMEWORKS "${_mpvkit_dynamic}"
                 XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY ON
                 XCODE_EMBED_FRAMEWORKS_REMOVE_HEADERS_ON_COPY ON)
-            message(STATUS "MPVKit for iOS: ${_reelhouse_mpvkit}")
         endif()
     else()
-        message(WARNING "no MPVKit in third_party/mpvkit/: the iOS app will play no video (docs/mobile-build.md)")
+        message(WARNING "no MPVKit in third_party/mpvkit/ (run fetch-mpvkit.sh): the iOS app will play no video")
     endif()
 endif()
 

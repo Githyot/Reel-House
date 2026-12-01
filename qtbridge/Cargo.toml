@@ -19,6 +19,8 @@ mobile = ["reelhouse/mobile"]
 js-bindgen = ["reelhouse/js-bindgen"]
 # the torrent engine inside the app (Android): `--features "mobile,js-bindgen,torrent-embed"`
 torrent-embed = ["reelhouse/torrent-embed"]
+# iOS: libmpv (MPVKit) linked into the app
+mpv-static = ["reelhouse/mpv-static"]
 
 [dependencies]
 image-webp = "0.2"

@@ -33,6 +33,8 @@ app = ["dep:ureq", "dep:libloading", "dep:ruzstd", "dep:tungstenite", "dep:flate
 webp = ["dep:png", "dep:jpeg-decoder", "dep:libwebp"]
 # The JavaScript engine (QuickJS) that runs the Text mode plugins. Needs a C compiler.
 js = ["dep:rquickjs"]
+# libmpv linked into the program instead of opened at run time (iOS: MPVKit is static). See src/mpv.rs.
+mpv-static = []
 # Only for testing inside a sandbox that reaches the internet through a proxy: proxy from the environment, system certificates.
 devproxy = ["app", "ureq/native-certs"]
 

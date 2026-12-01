@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Smoke test of the iOS app in the simulator (CI): installs the .app, starts it with the test server on
+(REELHOUSE_MCP=1, qt/src/mcpserver.cpp; the simulator shares the Mac's 127.0.0.1), walks the main pages, plays a short
+video and writes a report. Exit code 1 when the app crashed, never answered, or the video did not play.
+Usage: ios-sim-test.py <path to .app> <bundle id> <report dir>"""
+import json, os, subprocess, sys, time, urllib.request, glob
+
+APP, BUNDLE, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
+os.makedirs(OUT, exist_ok=True)
+PORT = 47615
+report, problems = [], []
+
+
+def log(*a):
+    line = " ".join(str(x) for x in a)
+    print(line, flush=True)
+    report.append(line)
+
+
+def sh(*cmd, check=True, env=None):
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"{' '.join(cmd)} -> {r.returncode}: {r.stderr.strip()[:400]}")
+    return r.stdout
+
+
+def pick_device():
+    data = json.loads(sh("xcrun", "simctl", "list", "devices", "available", "-j"))
+    best = None
+    for runtime, devs in data["devices"].items():
+        if "iOS" not in runtime:
+            continue
+        for d in devs:
+            if d["name"].startswith("iPhone"):
+                best = (runtime, d)
+    if not best:
+        raise SystemExit("no iPhone simulator available")
+    log("simulator:", best[1]["name"], best[0].split(".")[-1])
+    return best[1]["udid"]
+
+
+UDID = pick_device()
+sh("xcrun", "simctl", "boot", UDID, check=False)
+sh("xcrun", "simctl", "bootstatus", UDID, "-b")
+sh("xcrun", "simctl", "install", UDID, APP)
+env = dict(os.environ, SIMCTL_CHILD_REELHOUSE_MCP="1", SIMCTL_CHILD_REELHOUSE_MCP_PORT=str(PORT))
+console = open(os.path.join(OUT, "console.txt"), "w")
+proc = subprocess.Popen(["xcrun", "simctl", "launch", "--console-pty", "--terminate-running-process", UDID, BUNDLE],
+                        stdout=console, stderr=subprocess.STDOUT, env=env)
+data_dir = sh("xcrun", "simctl", "get_app_container", UDID, BUNDLE, "data").strip()
+log("data container:", data_dir)
+
+
+def alive():
+    return proc.poll() is None
+
+
+TOKEN = None
+for _ in range(120):
+    if not alive():
+        break
+    hits = glob.glob(os.path.join(data_dir, "**", "mcp-token.txt"), recursive=True)
+    if hits:
+        TOKEN = open(hits[0]).read().strip()
+        if TOKEN:
+            break
+    time.sleep(1)
+
+_id = 0
+
+
+def rpc(method, params=None, timeout=60):
+    global _id
+    _id += 1
+    body = json.dumps({"jsonrpc": "2.0", "id": _id, "method": method, "params": params or {}}).encode()
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/mcp", data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "Accept": "application/json",
+                                          "Authorization": f"Bearer {TOKEN}"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def tool(name, **args):
+    r = rpc("tools/call", {"name": name, "arguments": args})
+    if "error" in r:
+        return "ERROR " + json.dumps(r["error"])
+    res = r.get("result", {})
+    text = "\n".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
+    return ("ERROR " if res.get("isError") else "") + text
+
+
+def save(name, text):
+    with open(os.path.join(OUT, name), "w") as f:
+        f.write(text)
+
+
+ok_server = False
+if TOKEN:
+    for _ in range(60):
+        try:
+            rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "ci", "version": "1"}}, 5)
+            ok_server = True
+            break
+        except Exception:
+            if not alive():
+                break
+            time.sleep(1)
+
+if not ok_server:
+    problems.append("the app never answered on the test server (crash at start?)")
+    log("app alive:", alive())
+else:
+    log("test server answered")
+    save("01-app_info.txt", tool("app_info"))
+    tool("wait", ms=4000)
+    save("02-ui_tree-home.txt", tool("ui_tree"))
+    for mode in ["video", "images", "text", "study", "research"]:
+        r = tool("run_command", command={"cmd": "set_mode", "mode": mode})
+        tool("wait", ms=2500)
+        save(f"03-mode-{mode}.txt", r + "\n\n" + tool("app_info") + "\n\n" + tool("ui_tree", max_items=150))
+        log(f"mode {mode}:", r[:160].replace("\n", " "), "| alive:", alive())
+        if not alive():
+            problems.append(f"crashed opening mode {mode}")
+            break
+    for st in ["home", "library", "manga", "study", "learn", "prefs", "net", "torrents"]:
+        if not alive():
+            break
+        r = tool("get_state", name=st, max_chars=4000)
+        save(f"04-state-{st}.txt", r)
+        if r.startswith("ERROR"):
+            problems.append(f"state {st}: {r[:200]}")
+    # the video: an mpv test pattern made inside the app (no file needed), then a public sample over HTTP
+    if alive():
+        tool("run_command", command={"cmd": "set_mode", "mode": "video"})
+        played = False
+        for title, url in [("lavfi test", "av://lavfi:testsrc2=size=640x360:rate=25:duration=60"),
+                           ("Big Buck Bunny 320x180", "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4")]:
+            r = tool("run_command", command={"cmd": "play_url", "url": url, "title": title})
+            log(f"play {title}:", r[:200].replace("\n", " "))
+            best = 0.0
+            for i in range(45):
+                time.sleep(1)
+                if not alive():
+                    problems.append(f"crashed playing {title}")
+                    break
+                st = tool("get_state", name="player", max_chars=3000)
+                try:
+                    js = json.loads(st)
+                    pos = float(js.get("pos") or 0)
+                    best = max(best, pos)
+                    if i % 5 == 0:
+                        log(f"  t={i}s stage={js.get('stage')} pos={pos:.1f} error={js.get('error') or js.get('message') or ''}"[:220])
+                except Exception:
+                    if i % 5 == 0:
+                        log("  player state:", st[:200].replace("\n", " "))
+                if best >= 5:
+                    break
+            save(f"05-player-{'lavfi' if 'lavfi' in url else 'http'}.txt", st + "\n\n" + tool("app_info") + "\n\n" + tool("read_log", lines=200, contains="player"))
+            if best >= 5:
+                log(f"video plays ({title}): position {best:.1f} s")
+                played = True
+                break
+            log(f"video did NOT advance ({title}), best position {best:.1f} s")
+            tool("run_command", command={"cmd": "close_player"})
+            tool("wait", ms=1500)
+        if not played and alive():
+            problems.append("no video advanced past 5 s")
+        tool("run_command", command={"cmd": "close_player"})
+    if alive():
+        save("06-log-tail.txt", tool("read_log", lines=3000))
+        save("07-log-qml-warnings.txt", tool("read_log", lines=3000, contains="qml"))
+
+# the app's own log files and any crash report
+for f in glob.glob(os.path.join(data_dir, "**", "*.log"), recursive=True) + glob.glob(os.path.join(data_dir, "**", "crash.txt"), recursive=True):
+    try:
+        save("file-" + os.path.basename(f), open(f, errors="replace").read()[-400000:])
+    except Exception:
+        pass
+for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*reelhouse*")):
+    problems.append("crash report: " + os.path.basename(f))
+    save("crash-" + os.path.basename(f), open(f, errors="replace").read())
+
+log("app alive at the end:", alive())
+if alive():
+    sh("xcrun", "simctl", "terminate", UDID, BUNDLE, check=False)
+log("PROBLEMS:" if problems else "no problems found", *(["\n - " + p for p in problems]))
+save("00-report.txt", "\n".join(report))
+sys.exit(1 if problems else 0)
