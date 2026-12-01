@@ -9,6 +9,7 @@ APP, BUNDLE, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 os.makedirs(OUT, exist_ok=True)
 PORT = 47615
 report, problems = [], []
+START = time.time()
 
 
 def log(*a):
@@ -213,6 +214,13 @@ else:
         if not played and alive():
             problems.append("no video advanced past 5 s")
         tool("run_command", command={"cmd": "close_player"})
+        for _ in range(8):
+            time.sleep(1)
+            if not alive():
+                problems.append("crashed when closing the player")
+                log("app DIED after close_player")
+                break
+        log("after close_player, alive:", alive())
     if alive() and len(HUNG) <= 2:
         full = tool("read_log", lines=3000)
         save("06-log-tail.txt", full)
@@ -235,9 +243,30 @@ for f in glob.glob(os.path.join(data_dir, "**", "*.log"), recursive=True) + glob
         save("file-" + os.path.basename(f), open(f, errors="replace").read()[-400000:])
     except Exception:
         pass
-for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*reelhouse*")):
+if not alive():
+    time.sleep(20)  # the crash reporter takes a moment
+    for f in glob.glob(os.path.join(data_dir, "**", "*.log"), recursive=True):
+        tail = open(f, errors="replace").read().splitlines()[-40:]
+        log(f"app log {os.path.basename(f)}, last {len(tail)} lines:")
+        for l in tail:
+            log("  APPLOG", l[:240])
+for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")):
+    if os.path.getmtime(f) < START or "reelhouse" not in os.path.basename(f).lower():
+        continue
     problems.append("crash report: " + os.path.basename(f))
-    save("crash-" + os.path.basename(f), open(f, errors="replace").read())
+    raw = open(f, errors="replace").read()
+    save("crash-" + os.path.basename(f), raw)
+    try:
+        body = json.loads(raw[raw.index("\n") + 1:])
+        imgs = body.get("usedImages", [])
+        log("CRASH", json.dumps(body.get("exception", {}))[:300], json.dumps(body.get("termination", {}))[:300])
+        for th in body.get("threads", []):
+            if th.get("triggered"):
+                for fr in th.get("frames", [])[:45]:
+                    im = imgs[fr["imageIndex"]].get("name", "?") if fr.get("imageIndex", -1) < len(imgs) else "?"
+                    log("  FRAME", im, fr.get("symbol", hex(fr.get("imageOffset", 0))), fr.get("sourceFile", ""), fr.get("sourceLine", ""))
+    except Exception as e:
+        log("crash report parse failed:", e, raw[:1500])
 
 # what the app printed (Qt/QML warnings land here too)
 try:
