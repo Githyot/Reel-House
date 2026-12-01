@@ -582,7 +582,17 @@ impl Mpv {
         }
         let m = Mpv { api, h, render: null_mut(), update_data: null_mut() };
         for (k, v) in opts.iter().copied() {
-            m.set_option(k, v)?;
+            let (n, val) = (Self::cstr(k)?, Self::cstr(v)?);
+            let rc = unsafe { (m.api.set_option_string)(m.h, n.as_ptr(), val.as_ptr()) };
+            // MPV_ERROR_OPTION_NOT_FOUND (-5): this libmpv was built without that part (the iOS MPVKit has no
+            // Lua, so no "osc"/"ytdl"); skip it instead of refusing to play
+            if rc == -5 {
+                eprintln!("mpv: option {} not in this libmpv, skipped", k);
+                continue;
+            }
+            if rc < 0 {
+                return Err(format!("mpv option {}={}: {}", k, v, m.err(rc)));
+            }
         }
         let rc = unsafe { (m.api.initialize)(m.h) };
         if rc < 0 {
