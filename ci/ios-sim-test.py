@@ -80,8 +80,8 @@ def rpc(method, params=None, timeout=60):
         return json.loads(r.read())
 
 
-def tool(name, **args):
-    r = rpc("tools/call", {"name": name, "arguments": args})
+def tool(_tool, **args):
+    r = rpc("tools/call", {"name": _tool, "arguments": args})
     if "error" in r:
         return "ERROR " + json.dumps(r["error"])
     res = r.get("result", {})
@@ -167,8 +167,20 @@ else:
             problems.append("no video advanced past 5 s")
         tool("run_command", command={"cmd": "close_player"})
     if alive():
-        save("06-log-tail.txt", tool("read_log", lines=3000))
-        save("07-log-qml-warnings.txt", tool("read_log", lines=3000, contains="qml"))
+        full = tool("read_log", lines=3000)
+        save("06-log-tail.txt", full)
+        # print the suspicious lines here too (the artifact is not always at hand)
+        seen, bad = set(), []
+        for line in full.splitlines():
+            low = line.lower()
+            if any(k in low for k in ("error", "warning", "typeerror", "referenceerror", "failed", "cannot", "could not", "panic")):
+                key = line[line.find("]") + 1:][:160] if "]" in line else line[:160]
+                if key not in seen:
+                    seen.add(key)
+                    bad.append(line[:300])
+        log(f"log: {len(full.splitlines())} lines, {len(bad)} distinct error/warning lines")
+        for line in bad[:120]:
+            log("  LOG", line)
 
 # the app's own log files and any crash report
 for f in glob.glob(os.path.join(data_dir, "**", "*.log"), recursive=True) + glob.glob(os.path.join(data_dir, "**", "crash.txt"), recursive=True):
