@@ -53,4 +53,6 @@ hidapi = { version = "2.6", default-features = false }
 
 # The torrent engine with one streaming fix (see third_party/librqbit/REELHOUSE.md).
 [patch.crates-io]
+# iOS: libc has no mach_absolute_time for iOS (see third_party/rand_jitter/src/platform.rs)
+rand_jitter = { path = "../third_party/rand_jitter" }
 librqbit = { path = "../third_party/librqbit" }
