@@ -3307,7 +3307,7 @@ impl Core {
         let _ = mpv.set("demuxer-readahead-secs", &format!("{}", (g.buffer_seconds * 3).max(30)));
         // What mpv reads ahead is kept in a file on the disk, not in memory (it was up to 512 MB + 50 MB behind in
         // RAM). A phone keeps a smaller buffer in memory (its libmpv and storage vary too much for the disk cache).
-        if cfg!(target_os = "android") {
+        if cfg!(any(target_os = "android", target_os = "ios")) {
             let _ = mpv.set("demuxer-max-bytes", "96MiB");
             let _ = mpv.set("demuxer-max-back-bytes", "24MiB");
         } else {
