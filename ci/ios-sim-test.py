@@ -170,8 +170,18 @@ else:
     if alive() and len(HUNG) <= 2:
         tool("run_command", command={"cmd": "set_mode", "mode": "video"})
         played = False
-        for title, url in [("lavfi test", "av://lavfi:testsrc2=size=640x360:rate=25:duration=60"),
-                           ("Big Buck Bunny 320x180", "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4")]:
+        sources = []
+        # a local H.264 file made on the runner (MPVKit's FFmpeg has no lavfi test sources)
+        local = os.path.join(data_dir, "Documents", "ci-sample.mp4")
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        if subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=40",
+                           "-f", "lavfi", "-i", "sine=frequency=440:duration=40", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                           "-c:a", "aac", "-shortest", local], capture_output=True).returncode == 0:
+            sources.append(("local mp4", local))
+        else:
+            log("ffmpeg not on the runner, skipping the local file")
+        sources.append(("HTTP sample", "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"))
+        for title, url in sources:
             r = tool("run_command", command={"cmd": "play_url", "url": url, "title": title})
             log(f"play {title}:", r[:200].replace("\n", " "))
             best = 0.0
@@ -180,7 +190,7 @@ else:
                 if not alive():
                     problems.append(f"crashed playing {title}")
                     break
-                st = tool("get_state", name="player", max_chars=3000)
+                st = tool("get_state", name="player", max_chars=60000)
                 try:
                     js = json.loads(st)
                     pos = float(js.get("pos") or 0)
@@ -192,7 +202,7 @@ else:
                         log("  player state:", st[:200].replace("\n", " "))
                 if best >= 5:
                     break
-            save(f"05-player-{'lavfi' if 'lavfi' in url else 'http'}.txt", st + "\n\n" + tool("app_info") + "\n\n" + tool("read_log", lines=200, contains="player"))
+            save(f"05-player-{'local' if url == local else 'http'}.txt", st + "\n\n" + tool("app_info") + "\n\n" + tool("read_log", lines=200, contains="player"))
             if best >= 5:
                 log(f"video plays ({title}): position {best:.1f} s")
                 played = True

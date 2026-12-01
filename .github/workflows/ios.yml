@@ -138,6 +138,7 @@ jobs:
         if: matrix.kind == 'simulator'
         run: |
           softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
+          command -v ffmpeg >/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1 || true
           python3 ci/ios-sim-test.py "$APP" org.reelhouse.app sim-report
       - uses: actions/upload-artifact@v4
         continue-on-error: true
