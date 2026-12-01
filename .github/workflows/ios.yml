@@ -90,7 +90,10 @@ jobs:
           # bindgen (QuickJS) parses the iOS SDK headers: tell libclang where they are
           export SDKROOT="$(xcrun --sdk ${{ matrix.sdk }} --show-sdk-path)"
           T="$(echo '${{ matrix.triple }}' | tr '-' '_')"
-          export "BINDGEN_EXTRA_CLANG_ARGS_${T}=-isysroot $SDKROOT"
+          # libclang does not know Rust's "aarch64-apple-ios-sim" triple: give it Apple's own spelling
+          EXTRA="-isysroot $SDKROOT"
+          if [ "${{ matrix.kind }}" = simulator ]; then EXTRA="$EXTRA --target=arm64-apple-ios15.0-simulator"; fi
+          export "BINDGEN_EXTRA_CLANG_ARGS_${T}=$EXTRA"
           cargo build --release --target ${{ matrix.triple }} \
             --manifest-path qtbridge/Cargo.toml --target-dir target-ios \
             --no-default-features --features "mobile,js-bindgen,torrent-embed,mpv-static"
