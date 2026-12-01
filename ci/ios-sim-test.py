@@ -80,8 +80,42 @@ def rpc(method, params=None, timeout=60):
         return json.loads(r.read())
 
 
+HUNG = []
+
+
+def stack_dump(why):
+    """The app froze: print where its main thread is stuck (simulator apps are plain Mac processes, so `sample` works)."""
+    pid = sh("pgrep", "-f", "reelhouse-qt.app/reelhouse-qt", check=False).split()
+    if not pid:
+        log("stack dump: no pid")
+        return
+    out = sh("sample", pid[0], "3", check=False)
+    save(f"hang-{len(HUNG)}.txt", out)
+    log(f"=== main thread while frozen ({why}) ===")
+    lines = out.splitlines()
+    try:
+        a = next(i for i, l in enumerate(lines) if "Thread_" in l and ("main-thread" in l or "DispatchQueue_1" in l))
+    except StopIteration:
+        a = 0
+    for l in lines[a:a + 90]:
+        log("  STACK", l[:220])
+
+
 def tool(_tool, **args):
-    r = rpc("tools/call", {"name": _tool, "arguments": args})
+    t0 = time.time()
+    try:
+        r = rpc("tools/call", {"name": _tool, "arguments": args}, timeout=40)
+    except Exception as e:
+        what = f"{_tool} {json.dumps(args)[:120]}"
+        log(f"TIMEOUT/ERROR after {time.time() - t0:.0f}s: {what}: {e}")
+        if not HUNG:
+            stack_dump(what)
+        HUNG.append(what)
+        problems.append(f"app froze or dropped the call: {what}")
+        return "ERROR " + str(e)
+    dt = time.time() - t0
+    if dt > 5:
+        log(f"slow call ({dt:.1f}s): {_tool} {json.dumps(args)[:120]}")
     if "error" in r:
         return "ERROR " + json.dumps(r["error"])
     res = r.get("result", {})
@@ -127,10 +161,13 @@ else:
             break
         r = tool("get_state", name=st, max_chars=4000)
         save(f"04-state-{st}.txt", r)
+        log(f"state {st}: {len(r)} chars", "ERROR " + r[:200] if r.startswith("ERROR") else "")
         if r.startswith("ERROR"):
             problems.append(f"state {st}: {r[:200]}")
+        if len(HUNG) > 2:
+            break
     # the video: an mpv test pattern made inside the app (no file needed), then a public sample over HTTP
-    if alive():
+    if alive() and len(HUNG) <= 2:
         tool("run_command", command={"cmd": "set_mode", "mode": "video"})
         played = False
         for title, url in [("lavfi test", "av://lavfi:testsrc2=size=640x360:rate=25:duration=60"),
@@ -166,7 +203,7 @@ else:
         if not played and alive():
             problems.append("no video advanced past 5 s")
         tool("run_command", command={"cmd": "close_player"})
-    if alive():
+    if alive() and len(HUNG) <= 2:
         full = tool("read_log", lines=3000)
         save("06-log-tail.txt", full)
         # print the suspicious lines here too (the artifact is not always at hand)
@@ -192,6 +229,15 @@ for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*reelhou
     problems.append("crash report: " + os.path.basename(f))
     save("crash-" + os.path.basename(f), open(f, errors="replace").read())
 
+# what the app printed (Qt/QML warnings land here too)
+try:
+    console.flush()
+    con = open(os.path.join(OUT, "console.txt"), errors="replace").read().splitlines()
+    log(f"console: {len(con)} lines; last 60:")
+    for l in con[-60:]:
+        log("  CON", l[:240])
+except Exception as e:
+    log("console read failed:", e)
 log("app alive at the end:", alive())
 if alive():
     sh("xcrun", "simctl", "terminate", UDID, BUNDLE, check=False)
