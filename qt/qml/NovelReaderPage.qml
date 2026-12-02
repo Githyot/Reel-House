@@ -92,6 +92,7 @@ Rectangle {
     readonly property bool heavy: !!g.text_bold || (look ? look.heavy : false)
     // The "Themes & Settings" panel is docked on the left: the text moves right by its width instead of being covered.
     readonly property real sideInset: lookSheet.inset
+    readonly property real safeBottom: Theme.mobile && Theme.safe !== undefined && Theme.safe.bottom !== undefined ? Theme.safe.bottom : 0
     readonly property int colW: Math.min(g.text_width || 760, width - 32 - sideInset)
     readonly property int indentChars: Math.round((g.text_indent || 0) / Math.max(8, size))
     readonly property bool dimBar: look ? RT.isLight(look.bg) : (bgName === "white" || bgName === "sepia" || bgName === "gray")
@@ -99,6 +100,10 @@ Rectangle {
     // ---- pages instead of scrolling: the view moves a screen at a time, cut between two lines ----
     // a phone reads in pages (a swipe or a tap on a side turns them) unless scrolling was chosen on this device
     Settings { id: mobStore; category: "mobileReader"; property string textPages: "" }
+    // Line guide (Apple Books): a band on the line being read, the rest of the page dimmed (none / low / medium / high)
+    Settings { id: guideStore; category: "readerLineGuide"; property bool on: false; property string dim: "medium"; property real y: 0 }
+    property alias lineGuide: guideStore.on
+    property alias lineDim: guideStore.dim
     readonly property bool paged: Theme.mobile ? (mobStore.textPages !== "" ? mobStore.textPages === "1" : true) : !!g.text_pages
     readonly property real linePx: size * (g.text_line || 170) / 100
     readonly property real pageStep: Math.max(100, Math.floor((flick.height - 56) / Math.max(8, linePx)) * linePx)
@@ -127,6 +132,15 @@ Rectangle {
         if (delta < 0 && flick.contentY <= 2) { if (r.hasPrev) Core.cmd({cmd: "novel_next", delta: -1}); return }
         const to = Math.max(0, Math.min(maxY, Math.round(flick.contentY / pageStep + delta) * pageStep))
         turner.turn(function() { flick.contentY = to }, delta > 0)
+    }
+    // a swipe that the page follows (Books): false at the ends of the chapter (the swipe then changes the chapter)
+    function beginTurn(delta) {
+        const maxY = Math.max(0, flick.contentHeight - flick.height)
+        if (delta > 0 && flick.contentY >= maxY - 2) return false
+        if (delta < 0 && flick.contentY <= 2) return false
+        const from = flick.contentY
+        const to = Math.max(0, Math.min(maxY, Math.round(flick.contentY / pageStep + delta) * pageStep))
+        return turner.begin(function() { flick.contentY = to }, function() { flick.contentY = from }, delta > 0)
     }
 
     // ---- the translation of the chapter ----
@@ -228,6 +242,9 @@ Rectangle {
         id: flick
         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.leftMargin: rp.sideInset
+        // with pages, the page counter has its own strip under the text (it covered the last line on a phone), clear of
+        // the home indicator
+        anchors.bottomMargin: rp.paged ? 30 + rp.safeBottom : rp.safeBottom
         contentWidth: width
         // with pages, the last page is filled out so it can sit at the top like the others
         contentHeight: rp.paged ? Math.ceil((body.height + 120) / Math.max(1, rp.pageStep)) * rp.pageStep + Math.max(0, height - rp.pageStep) : body.height + 120
@@ -260,6 +277,7 @@ Rectangle {
                 const x = ev.position.x
                 if (x < flick.width * 0.3) rp.turnPage(-1)
                 else if (x > flick.width * 0.7) rp.turnPage(1)
+                else if (rp.lineGuide) guide.moveTo(ev.position.y - flick.contentY)
             }
         }
         WheelHandler {
@@ -267,12 +285,34 @@ Rectangle {
             onWheel: function(e) { if (!turner.busy && e.angleDelta.y !== 0) rp.turnPage(e.angleDelta.y < 0 ? 1 : -1) }
         }
         // a phone: a swipe sideways (or up / down) turns the page
+        // sideways, the page follows the finger and turns (or springs back) when it is let go, like Apple Books
         DragHandler {
+            id: swipe
             enabled: rp.paged && Theme.touch
             target: null
-            onActiveChanged: {
-                if (active || turner.busy) return
+            property int dir: 0          // 1 forward, -1 back, 0 not following
+            property bool following: false
+            onTranslationChanged: {
+                if (!active) return
                 const dx = translation.x, dy = translation.y
+                if (dir === 0 && !turner.busy && Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                    dir = dx < 0 ? 1 : -1
+                    following = rp.beginTurn(dir)
+                }
+                if (following) turner.follow((dir > 0 ? -dx : dx) / Math.max(1, flick.width))
+            }
+            onActiveChanged: {
+                if (active) { dir = 0; following = false; return }
+                const dx = translation.x, dy = translation.y
+                if (following) {
+                    const frac = (dir > 0 ? -dx : dx) / Math.max(1, flick.width)
+                    const v = (dir > 0 ? -1 : 1) * centroid.velocity.x
+                    turner.end(frac > 0.28 || (frac > 0.04 && v > 350))
+                    following = false; dir = 0
+                    return
+                }
+                dir = 0
+                if (turner.busy) return
                 if (Math.abs(dx) < 40 && Math.abs(dy) < 40) return
                 if (Math.abs(dx) >= Math.abs(dy)) rp.turnPage(dx < 0 ? 1 : -1); else rp.turnPage(dy < 0 ? 1 : -1)
             }
@@ -358,11 +398,81 @@ Rectangle {
         backColor: rp.color
         style: rp.g.text_turn || "slide"
     }
+    // ---- the line guide ----
+    Item {
+        id: guide
+        anchors.fill: flick
+        z: 0.6
+        visible: rp.lineGuide && rp.paras.length > 0 && !rp.editing
+        readonly property real dimOp: ({high: 0.78, medium: 0.58, low: 0.34, none: 0})[rp.lineDim] || 0
+        readonly property real bandH: Math.round(rp.linePx * 1.08)
+        // the first line of the page sits at the column's top padding; the band snaps to the lines from there
+        readonly property real top0: body.y - (flick.contentY % Math.max(1, rp.linePx))
+        property real bandY: Math.max(0, Math.min(height - bandH, guideStore.y > 0 ? guideStore.y : body.y))
+        function moveTo(y) {
+            const k = Math.round((y - bandH / 2 - top0) / Math.max(1, rp.linePx))
+            guideStore.y = Math.max(0, Math.min(height - bandH, top0 + k * rp.linePx - (bandH - rp.linePx) / 2))
+        }
+        Behavior on bandY { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        // above and below the band, the page is veiled in its own colour, fading softly into the band
+        Rectangle {
+            width: parent.width; y: 0; height: guide.bandY
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(rp.color.r, rp.color.g, rp.color.b, guide.dimOp) }
+                GradientStop { position: Math.max(0, 1 - 24 / Math.max(24, guide.bandY)); color: Qt.rgba(rp.color.r, rp.color.g, rp.color.b, guide.dimOp) }
+                GradientStop { position: 1; color: Qt.rgba(rp.color.r, rp.color.g, rp.color.b, guide.dimOp * 0.35) }
+            }
+        }
+        Rectangle {
+            width: parent.width; y: guide.bandY + guide.bandH; height: Math.max(0, parent.height - y)
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(rp.color.r, rp.color.g, rp.color.b, guide.dimOp * 0.35) }
+                GradientStop { position: Math.min(1, 24 / Math.max(24, guide.height - guide.bandY - guide.bandH)); color: Qt.rgba(rp.color.r, rp.color.g, rp.color.b, guide.dimOp) }
+                GradientStop { position: 1; color: Qt.rgba(rp.color.r, rp.color.g, rp.color.b, guide.dimOp) }
+            }
+        }
+        // the band itself: a faint tint with hairlines, across the column of text
+        Rectangle {
+            x: flick.width > rp.colW ? body.x - 10 : 0
+            width: Math.min(flick.width, rp.colW + 20)
+            y: guide.bandY
+            height: guide.bandH
+            radius: 6
+            color: Qt.rgba(rp.fg.r, rp.fg.g, rp.fg.b, 0.06)
+            border.width: 1
+            border.color: Qt.rgba(rp.fg.r, rp.fg.g, rp.fg.b, 0.16)
+            // drag the band up and down (Books)
+            DragHandler {
+                target: null
+                yAxis.enabled: true; xAxis.enabled: false
+                property real startY: 0
+                onActiveChanged: if (active) startY = guide.bandY; else guide.moveTo(guide.bandY + guide.bandH / 2)
+                onTranslationChanged: if (active) guideStore.y = Math.max(0, Math.min(guide.height - guide.bandH, startY + translation.y))
+            }
+        }
+    }
+    // "Line guide: on / off" for a moment when it is switched (Books)
+    Rectangle {
+        id: guideChip
+        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 10 }
+        z: 4
+        width: guideChipText.implicitWidth + 28; height: 30; radius: 15
+        color: Qt.rgba(rp.fg.r, rp.fg.g, rp.fg.b, 0.85)
+        opacity: 0
+        Text { id: guideChipText; anchors.centerIn: parent; color: rp.color; font.pixelSize: 13; font.weight: Font.DemiBold; font.family: Theme.type.family
+               text: rp.lineGuide ? rp.tr("Line guide: on") : rp.tr("Line guide: off") }
+        SequentialAnimation { id: chipAnim
+            NumberAnimation { target: guideChip; property: "opacity"; to: 1; duration: 150 }
+            PauseAnimation { duration: 1300 }
+            NumberAnimation { target: guideChip; property: "opacity"; to: 0; duration: 300 } }
+    }
+    onLineGuideChanged: chipAnim.restart()
+
     // which page of the chapter, at the bottom (pages only): the same bar as the Images reader; a click or a drag on
     // it goes to a page
     ReaderProgress {
         visible: rp.paged && rp.paras.length > 0
-        anchors { bottom: parent.bottom; bottomMargin: 6 }
+        anchors { bottom: parent.bottom; bottomMargin: Math.max(0, rp.safeBottom - 12) }
         x: flick.x + body.x + (body.width - width) / 2          // under the column of text
         z: 2
         width: Math.max(120, Math.min(rp.colW, 640))
@@ -381,7 +491,9 @@ Rectangle {
 
     // the arrows that move the page
     Column {
-        anchors.right: parent.right; anchors.rightMargin: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+        anchors.right: parent.right; anchors.rightMargin: 16; anchors.bottom: parent.bottom; anchors.bottomMargin: 20 + rp.safeBottom
+        // a phone turns pages with a swipe or a tap on the side: the arrows only covered the text there
+        visible: !Theme.touch || !rp.paged
         z: 3
         spacing: 10
         Repeater {
@@ -421,6 +533,22 @@ Rectangle {
             columns: 99
             rowSpacing: 2
             columnSpacing: 2
+            // which chapter, before the pen (HP: a phone's bar had no room for the title, so it said nowhere)
+            Text {
+                visible: Theme.mobile && !rp.inSide && text !== ""
+                height: 40
+                width: Math.min(implicitWidth, Math.max(60, (rp.width || 360) * 0.34))
+                verticalAlignment: Text.AlignVCenter
+                rightPadding: 6
+                elide: Text.ElideRight
+                text: {
+                    const n = rp.r.chapter ? rp.tr("Chapter") + " " + rp.r.chapter : ""
+                    const t = rp.r.chapterTitle || ""
+                    return n !== "" && t !== "" && t.indexOf(String(rp.r.chapter)) < 0 ? n + " · " + t : (t || n)
+                }
+                color: Theme.c.text
+                font.pixelSize: 14; font.weight: Font.DemiBold; font.family: Theme.type.family
+            }
             ActBtn { kind: "flat"; glyph: "edit"; label: rp.tr("Edit the text of this chapter"); onClicked: rp.editing = true }
             ActBtn {
                 id: trBtn

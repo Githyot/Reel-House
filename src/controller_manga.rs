@@ -291,12 +291,18 @@ impl Core {
 
     // ----- Suwayomi -----
 
+    /// The app runs the extensions itself (its own Suwayomi on a computer, its extension host on Android). An iPhone
+    /// cannot (no Java, no Android runtime): there the sources always come from a Suwayomi server the user names.
+    pub(super) fn su_managed(&self) -> bool {
+        self.settings.general.suwayomi_managed && !cfg!(target_os = "ios")
+    }
+
     pub fn suwayomi_server(&self) -> suwayomi::Server {
         let g = &self.settings.general;
-        if let Some(port) = self.ext_host_port.filter(|_| g.suwayomi_managed) {
+        if let Some(port) = self.ext_host_port.filter(|_| self.su_managed()) {
             return suwayomi::Server::local_host(port, self.suwayomi_repos(), self.ext_host_dir.clone());
         }
-        if g.suwayomi_managed {
+        if self.su_managed() {
             return suwayomi::Server::new(&format!("http://127.0.0.1:{}", self.suwayomi_port), "", "");
         }
         suwayomi::Server::new(&g.suwayomi_url, &g.suwayomi_user, &g.suwayomi_pass)
@@ -304,12 +310,12 @@ impl Core {
 
     /// True when the server (ours or the user's) can be asked things.
     pub fn suwayomi_ready(&self) -> bool {
-        !self.settings.general.suwayomi_managed || self.suwayomi_host.is_some() || self.ext_host_port.is_some()
+        !self.su_managed() || self.suwayomi_host.is_some() || self.ext_host_port.is_some()
     }
 
     /// Android runs the extensions itself (no Suwayomi there): the host started by the app is used at once.
     fn uses_ext_host(&self) -> bool {
-        cfg!(target_os = "android") && self.settings.general.suwayomi_managed
+        cfg!(target_os = "android") && self.su_managed()
     }
 
     /// Called once the Android app's extension host listens (bridge command "ext_host").
@@ -329,7 +335,7 @@ impl Core {
 
     /// Starts the server of the app when the Images mode wants it: downloaded once, then started hidden.
     pub fn suwayomi_boot(&mut self) {
-        if !self.settings.general.suwayomi_managed || self.suwayomi_host.is_some() || self.suwayomi_booting {
+        if !self.su_managed() || self.suwayomi_host.is_some() || self.suwayomi_booting {
             return;
         }
         if self.uses_ext_host() {
@@ -390,7 +396,7 @@ impl Core {
 
     /// Called every tick: the server runs only while the Images mode is in use (a few minutes of grace when leaving it).
     pub fn suwayomi_tick(&mut self) {
-        if !self.settings.general.suwayomi_managed || self.uses_ext_host() {
+        if !self.su_managed() || self.uses_ext_host() {
             return;
         }
         if self.mode() == "images" {
@@ -414,7 +420,7 @@ impl Core {
     /// Reads the sources the server has (starting the server of the app first when needed).
     pub fn suwayomi_connect(&mut self) {
         self.suwayomi_boot_wanted = true;
-        if self.settings.general.suwayomi_managed && self.suwayomi_host.is_none() && self.ext_host_port.is_none() {
+        if self.su_managed() && self.suwayomi_host.is_none() && self.ext_host_port.is_none() {
             self.suwayomi_boot();
             return;
         }

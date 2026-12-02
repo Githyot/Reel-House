@@ -578,14 +578,29 @@ Item {
                     y: 4
                     width: allFlick.width - 2 * x
                     spacing: 14
-                    Lbl {
+                    // right under the search field, one small line: a spinner and the source being searched now
+                    // (HP: not the list of every source still searching, and not at the bottom)
+                    Row {
                         width: parent.width
-                        wrapMode: Text.Wrap
-                        dim: true
-                        size: 13
-                        text: root.sa.loading
-                              ? root.tr("Searching…") + " " + ((root.sa.groups || []).length - root.saWaiting.length) + "/" + (root.sa.groups || []).length
-                              : root.saFound.length + "/" + (root.sa.groups || []).length + " " + root.tr("sources found something")
+                        height: 20
+                        spacing: 8
+                        BusyIndicator {
+                            visible: root.sa.loading === true
+                            running: visible
+                            width: 16; height: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Lbl {
+                            width: parent.width - (root.sa.loading ? 24 : 0)
+                            anchors.verticalCenter: parent.verticalCenter
+                            elide: Text.ElideRight
+                            dim: true
+                            size: 12
+                            text: root.sa.loading
+                                  ? (root.saWaiting.length > 0 ? root.tr("Searching in") + " " + root.sourceOf(root.saWaiting[0].source).name : root.tr("Searching…"))
+                                    + "  ·  " + ((root.sa.groups || []).length - root.saWaiting.length) + "/" + (root.sa.groups || []).length
+                                  : root.saFound.length + "/" + (root.sa.groups || []).length + " " + root.tr("sources found something")
+                        }
                     }
                     Repeater {
                         model: root.saFound.length
@@ -630,15 +645,6 @@ Item {
                                 }
                             }
                         }
-                    }
-                    // still looking: the names, so the person knows more can come
-                    Lbl {
-                        visible: root.saWaiting.length > 0
-                        width: parent.width
-                        wrapMode: Text.Wrap
-                        dim: true
-                        size: 13
-                        text: root.tr("Still searching in") + ": " + root.saWaiting.map(function(g) { return root.sourceOf(g.source).name }).join(", ")
                     }
                     Lbl {
                         visible: !root.sa.loading && root.saFound.length === 0
