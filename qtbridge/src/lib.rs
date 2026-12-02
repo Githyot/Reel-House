@@ -2524,6 +2524,16 @@ unsafe fn text<'a>(p: *const c_char) -> &'a str {
     CStr::from_ptr(p).to_str().unwrap_or("")
 }
 
+/// iPhone: boots the Java VM with the manga extension host (app resources under `bundle`/jvm, files in `dir`) and
+/// serves it on 127.0.0.1 like the Android host. Returns the port, 0 if it did not start. Slow (about a second): call
+/// it off the GUI thread. See src/exthost_ios.rs.
+#[cfg(all(target_os = "ios", feature = "ios-jvm"))]
+#[no_mangle]
+pub unsafe extern "C" fn rh_ios_ext_host_start(bundle: *const c_char, dir: *const c_char) -> u16 {
+    let (bundle, dir) = (text(bundle).to_string(), text(dir).to_string());
+    std::panic::catch_unwind(move || reelhouse::exthost_ios::start(&bundle, &dir)).unwrap_or(0)
+}
+
 #[no_mangle]
 pub extern "C" fn rh_new() -> *mut Bridge {
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

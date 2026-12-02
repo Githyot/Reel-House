@@ -25,6 +25,8 @@ class Platform : public QObject {
     Q_PROPERTY(bool isMobile READ isMobile CONSTANT)
     Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
     Q_PROPERTY(bool isIOS READ isIOS CONSTANT)
+    // the manga extensions run inside the app (Android always; iPhone builds that carry the Java VM, REELHOUSE_IOS_JVM)
+    Q_PROPERTY(bool extensionsInApp READ extensionsInApp CONSTANT)
     Q_PROPERTY(bool isDesktop READ isDesktop CONSTANT)
     Q_PROPERTY(bool isWindows READ isWindows CONSTANT)
     Q_PROPERTY(bool isLinux READ isLinux CONSTANT)
@@ -56,6 +58,13 @@ public:
 #endif
     }
     static constexpr bool isMobile() { return isAndroid() || isIOS(); }
+    static constexpr bool extensionsInApp() {
+#if defined(Q_OS_ANDROID) || defined(REELHOUSE_IOS_JVM)
+        return true;
+#else
+        return false;
+#endif
+    }
     static constexpr bool isDesktop() { return !isMobile(); }
     static constexpr bool isWindows() {
 #ifdef Q_OS_WIN

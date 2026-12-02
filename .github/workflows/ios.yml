@@ -1,5 +1,6 @@
 # Builds the iOS app on GitHub's macOS machines, in two jobs that run side by side:
-#  * ipa: arm64 device build, UNSIGNED: ReelHouse-ios-unsigned.ipa (a zip with Payload/). It does not install as it is:
+#  * ipa: arm64 device build, UNSIGNED, with the Java VM that runs manga extensions inside the app when
+#    ios-jvm.yml has built it (cache or its latest artifact; see src/exthost_ios.rs),: ReelHouse-ios-unsigned.ipa (a zip with Payload/). It does not install as it is:
 #    sign it on install with AltStore / Sideloadly (free Apple ID, 7 days) or with an Apple Developer account.
 #  * simulator: the same app for the iOS simulator, started there with the test server on (ci/ios-sim-test.py): it
 #    walks the main pages and plays a video; the report and logs are uploaded as "ios-simulator-test".
@@ -13,9 +14,10 @@ on:
         required: false
         default: ""
   push:
-    branches: ["ci/ios-ipa"]
+    branches: ["ci/ios-ipa", "ci/ios-extensions"]
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
@@ -83,6 +85,37 @@ jobs:
           bash fetch-mpvkit.sh
           ls qt/third_party/mpvkit
           f=qt/third_party/mpvkit/Libmpv.xcframework; ls "$f"; file "$(find "$f" -path '*ios-arm64/*' -type f -name Libmpv | head -n1)"
+      # The Java VM for the manga extensions (ios-jvm.yml takes hours, so it is reused): the cache first, else the
+      # artifact of its latest good run. Without either the app is built as before (sources from a Suwayomi server).
+      - name: iOS Java runtime (cache)
+        if: matrix.kind == 'ipa'
+        id: jvmcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ios-jvm
+          key: ios-jvm-none
+          restore-keys: ios-jvm-
+      - name: iOS Java runtime (artifact of the last build)
+        if: matrix.kind == 'ipa'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f ios-jvm/libopenj9.a ]; then
+            for br in "${{ github.ref_name }}" ci/ios-extensions; do
+              id="$(gh run list -R "${{ github.repository }}" --workflow ios-jvm.yml --branch "$br" --status success -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
+              if [ -n "$id" ]; then gh run download "$id" -R "${{ github.repository }}" -n ios-jvm -D ios-jvm && break; fi
+            done
+          fi
+          if [ -f ios-jvm/libopenj9.a ] && [ -f ios-jvm/jre/lib/modules ]; then
+            echo "JVM=1" >> "$GITHUB_ENV"; du -sh ios-jvm/libopenj9.a ios-jvm/jre ios-jvm/host; cat ios-jvm/oneechan-runtime.commit || true
+          else
+            echo "::warning::No iOS Java runtime yet (run ios-jvm.yml): this .ipa has no extensions inside the app"
+          fi
+      - uses: actions/setup-java@v4
+        if: matrix.kind == 'ipa' && env.JVM == '1'
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Fetch the Anime4K shaders into assets/
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,9 +133,11 @@ jobs:
           EXTRA="-isysroot $SDKROOT"
           if [ "${{ matrix.kind }}" = simulator ]; then EXTRA="$EXTRA --target=x86_64-apple-ios15.0-simulator"; fi
           export "BINDGEN_EXTRA_CLANG_ARGS_${T}=$EXTRA"
+          FEATURES="mobile,js-bindgen,torrent-embed,mpv-static"
+          if [ "$JVM" = 1 ]; then FEATURES="$FEATURES,ios-jvm"; fi
           cargo build --release --target ${{ matrix.triple }} \
             --manifest-path qtbridge/Cargo.toml --target-dir target-ios \
-            --no-default-features --features "mobile,js-bindgen,torrent-embed,mpv-static"
+            --no-default-features --features "$FEATURES"
           ls -la target-ios/${{ matrix.triple }}/release/libreelhouse_qtbridge.a
       - name: Configure (Xcode project)
         run: |
@@ -113,6 +148,7 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DREELHOUSE_IOS_SIMULATOR=${{ matrix.kind == 'simulator' && 'ON' || 'OFF' }} \
             -DREELHOUSE_BUILD_RUST=OFF \
+            ${JVM:+-DREELHOUSE_IOS_JVM_DIR="$PWD/ios-jvm" -DREELHOUSE_JNI_INCLUDE="$JAVA_HOME/include"} \
             -DREELHOUSE_RUST_LIB="$PWD/target-ios/${{ matrix.triple }}/release/libreelhouse_qtbridge.a" 2>&1 | tee configure-ios.log
       - name: Build (unsigned)
         run: |
@@ -128,6 +164,10 @@ jobs:
           test -n "$app" -a -f "$app/reelhouse-qt" || { tail -n 80 build-ios.log; exit 1; }
           echo "APP=$app" >> "$GITHUB_ENV"
           du -sh "$app"; nm -gU "$app/reelhouse-qt" 2>/dev/null | grep -c " _mpv_" || true
+          if [ "$JVM" = 1 ]; then
+            nm -gU "$app/reelhouse-qt" | grep -E " _(JNI_CreateJavaVM|JNI_OnLoad_java|rh_extjvm_reply)$" || { echo "::error::the Java VM is not in the app"; exit 1; }
+            du -sh "$app/jvm"
+          fi
       - name: Package (unsigned .ipa)
         if: matrix.kind == 'ipa'
         run: |

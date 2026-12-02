@@ -291,10 +291,11 @@ impl Core {
 
     // ----- Suwayomi -----
 
-    /// The app runs the extensions itself (its own Suwayomi on a computer, its extension host on Android). An iPhone
-    /// cannot (no Java, no Android runtime): there the sources always come from a Suwayomi server the user names.
+    /// The app runs the extensions itself (its own Suwayomi on a computer, its extension host on Android, the same
+    /// host protocol on a Java VM inside the app on iPhone builds made with `ios-jvm`). An iPhone build without it
+    /// cannot: there the sources always come from a Suwayomi server the user names.
     pub(super) fn su_managed(&self) -> bool {
-        self.settings.general.suwayomi_managed && !cfg!(target_os = "ios")
+        self.settings.general.suwayomi_managed && (!cfg!(target_os = "ios") || cfg!(feature = "ios-jvm"))
     }
 
     pub fn suwayomi_server(&self) -> suwayomi::Server {
@@ -313,9 +314,9 @@ impl Core {
         !self.su_managed() || self.suwayomi_host.is_some() || self.ext_host_port.is_some()
     }
 
-    /// Android runs the extensions itself (no Suwayomi there): the host started by the app is used at once.
+    /// Android and the iPhone run the extensions themselves (no Suwayomi there): the host started by the app is used.
     fn uses_ext_host(&self) -> bool {
-        cfg!(target_os = "android") && self.su_managed()
+        (cfg!(target_os = "android") || cfg!(target_os = "ios")) && self.su_managed()
     }
 
     /// Called once the Android app's extension host listens (bridge command "ext_host").

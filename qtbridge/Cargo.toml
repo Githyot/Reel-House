@@ -21,6 +21,8 @@ js-bindgen = ["reelhouse/js-bindgen"]
 torrent-embed = ["reelhouse/torrent-embed"]
 # iOS: libmpv (MPVKit) linked into the app
 mpv-static = ["reelhouse/mpv-static"]
+# iOS: manga extensions on the embedded Java VM (src/exthost_ios.rs)
+ios-jvm = ["reelhouse/ios-jvm"]
 
 [dependencies]
 image-webp = "0.2"

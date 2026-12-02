@@ -544,6 +544,36 @@ if(IOS)
     set(REELHOUSE_IOS_TEAM "" CACHE STRING "Apple Developer team id for signing (empty = unsigned build)")
     target_sources(reelhouse-qt PRIVATE src/platform_ios.mm ios/Assets.xcassets)
     set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    # Manga extensions inside the app (src/exthost_ios.rs, src/extjvm_ios.mm): Eclipse OpenJ9 (interpreter only) and
+    # the Oneechan extension host, built by .github/workflows/ios-jvm.yml into one folder: libopenj9.a (the VM and the
+    # JDK's native libraries, linked into the app), jre/ (java.home) and host/oneechan-host.jar (app resources under
+    # jvm/), licences. Needs jni.h (REELHOUSE_JNI_INCLUDE: a JDK's include/ folder). The core must be built with the
+    # ios-jvm feature. Device builds only: the VM has no x86_64 simulator slice.
+    set(REELHOUSE_IOS_JVM_DIR "" CACHE PATH "Folder made by ios-jvm.yml; empty = no extensions inside the iPhone app")
+    set(REELHOUSE_JNI_INCLUDE "" CACHE PATH "A JDK's include/ folder (jni.h, darwin/jni_md.h)")
+    if(REELHOUSE_IOS_JVM_DIR)
+        if(NOT EXISTS "${REELHOUSE_IOS_JVM_DIR}/libopenj9.a" OR NOT EXISTS "${REELHOUSE_IOS_JVM_DIR}/jre/lib/modules"
+           OR NOT EXISTS "${REELHOUSE_JNI_INCLUDE}/jni.h")
+            message(FATAL_ERROR "REELHOUSE_IOS_JVM_DIR needs libopenj9.a and jre/, REELHOUSE_JNI_INCLUDE needs jni.h")
+        endif()
+        target_sources(reelhouse-qt PRIVATE src/extjvm_ios.mm)
+        target_compile_definitions(reelhouse-qt PRIVATE REELHOUSE_IOS_JVM)
+        target_include_directories(reelhouse-qt PRIVATE "${REELHOUSE_JNI_INCLUDE}" "${REELHOUSE_JNI_INCLUDE}/darwin")
+        target_link_options(reelhouse-qt PRIVATE "-Wl,-force_load,${REELHOUSE_IOS_JVM_DIR}/libopenj9.a")
+        target_link_libraries(reelhouse-qt PRIVATE z c++ iconv "-framework CFNetwork" "-framework MobileCoreServices")
+        # the VM finds its JDK libraries (JNI_OnLoad_<lib>) and entry points by name in the executable: keep them
+        set_target_properties(reelhouse-qt PROPERTIES
+            XCODE_ATTRIBUTE_DEAD_CODE_STRIPPING "NO"
+            XCODE_ATTRIBUTE_STRIP_STYLE "non-global")
+        add_custom_command(TARGET reelhouse-qt POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_BUNDLE_DIR:reelhouse-qt>/jvm"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_DIR:reelhouse-qt>/jvm"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${REELHOUSE_IOS_JVM_DIR}/jre" "$<TARGET_BUNDLE_DIR:reelhouse-qt>/jvm/jre"
+            COMMAND ${CMAKE_COMMAND} -E copy "${REELHOUSE_IOS_JVM_DIR}/host/oneechan-host.jar" "$<TARGET_BUNDLE_DIR:reelhouse-qt>/jvm/oneechan-host.jar"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${REELHOUSE_IOS_JVM_DIR}/licenses" "$<TARGET_BUNDLE_DIR:reelhouse-qt>/jvm/licenses"
+            COMMENT "Java VM resources for the manga extensions")
+        message(STATUS "iOS: manga extensions on the Java VM from ${REELHOUSE_IOS_JVM_DIR}")
+    endif()
     set_target_properties(reelhouse-qt PROPERTIES
         MACOSX_BUNDLE ON
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/ios/Info.plist"

@@ -35,6 +35,9 @@ webp = ["dep:png", "dep:jpeg-decoder", "dep:libwebp"]
 js = ["dep:rquickjs"]
 # libmpv linked into the program instead of opened at run time (iOS: MPVKit is static). See src/mpv.rs.
 mpv-static = []
+# iOS: Mihon extensions on an embedded Java VM (OpenJ9 interpreter + Oneechan extension host, built by
+# .github/workflows/ios-jvm.yml) served like the Android host; see src/exthost_ios.rs.
+ios-jvm = []
 # Only for testing inside a sandbox that reaches the internet through a proxy: proxy from the environment, system certificates.
 devproxy = ["app", "ureq/native-certs"]
 

@@ -105,6 +105,18 @@ CoreBridge::CoreBridge(QObject *parent) : QObject(parent) {
             QMetaObject::invokeMethod(this, [this, port, dir] { cmd({{"cmd", "ext_host"}, {"port", int(port)}, {"dir", dir}}); }, Qt::QueuedConnection);
         }).detach();
 #endif
+#ifdef REELHOUSE_IOS_JVM
+        // iPhone: the same extension host protocol, answered by the Oneechan host on the Java VM linked into the app
+        // (src/exthost_ios.rs, src/extjvm_ios.mm). Booting the VM takes about a second: off the main thread.
+        std::thread([this] {
+            const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/extensions";
+            QDir().mkpath(dir);
+            const QByteArray bundle = QCoreApplication::applicationDirPath().toUtf8();
+            const unsigned short port = rh_ios_ext_host_start(bundle.constData(), dir.toUtf8().constData());
+            qInfo() << "extension host (Java VM) port" << port;
+            QMetaObject::invokeMethod(this, [this, port, dir] { cmd({{"cmd", "ext_host"}, {"port", int(port)}, {"dir", dir}}); }, Qt::QueuedConnection);
+        }).detach();
+#endif
         // Testing aid: REELHOUSE_TEST_PLAY=<file or address> plays it a moment after start.
         const QString testPlay = qEnvironmentVariable("REELHOUSE_TEST_PLAY");
         if (!testPlay.isEmpty())
