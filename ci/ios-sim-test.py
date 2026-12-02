@@ -253,7 +253,7 @@ else:
             chk = tool("layout_check", safe_top=st, safe_bottom=sb, max=25)
             if label in want_shot or label.startswith("prefs app/"):
                 shot(label)
-            save(f"07-layout-{label.replace(' ', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
+            save(f"07-layout-{label.replace(' ', '-').replace('/', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
             lines = chk.splitlines()
             bad = [l for l in lines if l.split(":")[0] in ("OVERLAP (texts drawn over each other)", "NO ROOM (text with zero or tiny size)",
                                                        "OFF EDGE (text cut by the window edge)", "UNSAFE (text under the notch / home indicator band)")]

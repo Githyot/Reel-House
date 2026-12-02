@@ -702,7 +702,20 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
         QList<QQuickItem *> kids = it->childItems();
         for (QQuickItem *c : kids) walk(c, clipR, op);
     };
-    walk(w->contentItem(), winRect, 1.0);
+    // a dialog that fills the window (Preferences on a phone) hides the pages under it: only it is checked then
+    bool covered = false;
+    if (QQuickItem *ov = w->contentItem()->parentItem()) {
+        for (QQuickItem *k : ov->childItems()) {
+            if (k == w->contentItem()) continue;
+            for (QQuickItem *p : k->childItems()) {
+                if (!p->isVisible() || p->opacity() < 0.95) continue;
+                if (!QString::fromLatin1(p->metaObject()->className()).contains("Popup")) continue;   // not the dimmed scrim
+                const QRectF r = p->mapRectToScene(QRectF(0, 0, p->width(), p->height())).intersected(winRect);
+                if (r.width() * r.height() >= winRect.width() * winRect.height() * 0.9) covered = true;
+            }
+        }
+    }
+    if (!covered) walk(w->contentItem(), winRect, 1.0);
     if (QQuickItem *ov = w->contentItem()->parentItem()) {  // the Overlay (dialogs, menus) is a sibling of contentItem
         for (QQuickItem *k : ov->childItems())
             if (k != w->contentItem()) walk(k, winRect, 1.0);
