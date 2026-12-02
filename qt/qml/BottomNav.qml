@@ -30,6 +30,7 @@ Rectangle {
     signal prefsRequested()
     signal aboutRequested()
     // Another profile is in use: back to the start page of the mode (its lists now are the other person's).
+    function openMore() { morePop.openAbove(moreDest, true, bn.liquid ? 14 : 6) }   // also the test server (testOpen "more")
     function afterSwitch() {
         if (bn.study) bn.modeTabSelected("decks")
         else if (!bn.modal) bn.tabSelected(bn.tab === "search" ? "discover" : bn.tab)

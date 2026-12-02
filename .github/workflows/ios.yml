@@ -156,6 +156,12 @@ jobs:
           path: sim-report
       - uses: actions/upload-artifact@v4
         continue-on-error: true
+        if: always() && matrix.kind == 'simulator'
+        with:
+          name: iPhone-14-Pro-telas
+          path: sim-report/screens
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
         if: matrix.kind == 'ipa'
         with:
           name: ReelHouse-ios-unsigned

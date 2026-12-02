@@ -61,6 +61,7 @@ Rectangle {
     // buttons; only the window buttons stay at the top right. `floatBack` is false when the back button lives
     // elsewhere (the Text reader has it in the sidebar). `paneW`: the Windows pane under the left end of this bar.
     property bool floating: false
+    function openCatalog() { if (catBtn.visible) catPop.openBelow(catBtn) }   // also the test server (testOpen "catalog")
     property bool floatBack: true
     property real paneW: 0
     // the name of the page in the bar itself (GNOME's Study mode: no large titles there)
@@ -318,7 +319,7 @@ Rectangle {
         PomodoroButton { visible: hb.chrome && !hb.side && !hb.mobile; anchors.verticalCenter: parent.verticalCenter }
         FlatButton {
             id: bellBtn
-            visible: hb.chrome && !hb.side && !hb.mobile   // a phone: Notifications are in Preferences > General
+            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))   // HP: the bell stays at the top right on the iPhone too
             kind: "flat"
             readonly property int count: Core.notices.items !== undefined ? Core.notices.items.length : 0
             implicitWidth: bellRow.implicitWidth + 20

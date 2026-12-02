@@ -226,6 +226,17 @@ else:
             for pg in m.get("pages", []):
                 screens.append((f"prefs {m['id']}/{pg}", f"prefs.go('{m['id']}', '{pg}')"))
         screens.append(("prefs closed", "prefs.close()"))
+        # pictures of the main screens for the owner to look at (HP asked for them; they go in their own artifact)
+        shots = os.path.join(OUT, "screens")
+        os.makedirs(shots, exist_ok=True)
+        sh("xcrun", "simctl", "status_bar", UDID, "override", "--time", "9:41", "--batteryLevel", "100", "--cellularBars", "4", check=False)
+        shot_n = [0]
+        def shot(label):
+            shot_n[0] += 1
+            sh("xcrun", "simctl", "io", UDID, "screenshot", "--type=png",
+               os.path.join(shots, f"{shot_n[0]:02d}-{label.replace(' ', '-').replace('/', '-')}.png"), check=False)
+        want_shot = {"video discover", "video library", "video calendar", "video search", "images", "images explore",
+                     "text", "text explore", "study", "research", "prefs"}
         faults = 0
         for label, expr in screens:
             r = ev(expr)
@@ -234,6 +245,8 @@ else:
                 log(f"layout {label}: could not open ({r[:160]})")
                 continue
             chk = tool("layout_check", safe_top=st, safe_bottom=sb, max=25)
+            if label in want_shot or label.startswith("prefs app/"):
+                shot(label)
             save(f"07-layout-{label.replace(' ', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
             lines = chk.splitlines()
             bad = [l for l in lines if l.split(":")[0] in ("OVERLAP (texts drawn over each other)", "NO ROOM (text with zero or tiny size)",
@@ -248,6 +261,14 @@ else:
                 problems.append(f"crashed on layout screen {label}")
                 break
         log(f"layout: {faults} screens with faults")
+        # the menus: More over the tab bar, the Catalog in the header
+        for what in ("more", "catalog"):
+            ev("Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"); tool("wait", ms=1200)
+            r = ev(f"win.testOpen('{what}'); 'ok'"); tool("wait", ms=1200)
+            log(f"menu {what}:", r[:120])
+            shot(f"menu {what}")
+            ev("for (var i = 0; i < Overlay.overlay.children.length; ++i) { var c = Overlay.overlay.children[i]; if (c.close) c.close() } 'ok'")
+            tool("wait", ms=600)
         # the back button at the top left goes to the screen seen before, like a browser
         ev("win.tab = 'discover'"); tool("wait", ms=500)
         ev("win.tab = 'calendar'"); tool("wait", ms=500)
