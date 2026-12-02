@@ -116,6 +116,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      # Libdovi (Rust, inside MPVKit) carries its own copy of the Rust std's rust_eh_personality; with the Java VM
+      # linked in, ld loads it next to the core's and stops on a duplicate symbol. Made weak, the core's copy wins.
+      - name: MPVKit: weaken Libdovi's rust_eh_personality
+        run: |
+          OC="$(ls /opt/homebrew/opt/llvm*/bin/llvm-objcopy 2>/dev/null | head -n1 || true)"
+          if [ -z "$OC" ]; then brew install --quiet llvm >/dev/null 2>&1 || true; OC="$(ls /opt/homebrew/opt/llvm*/bin/llvm-objcopy | head -n1)"; fi
+          for f in $(find qt/third_party/mpvkit/Libdovi.xcframework -type f -name Libdovi); do
+            "$OC" --weaken-symbol=_rust_eh_personality "$f" "$f.tmp" && mv "$f.tmp" "$f"
+            nm -m "$f" 2>/dev/null | grep " _rust_eh_personality" || true
+          done
       - name: Fetch the Anime4K shaders into assets/
         env:
           GH_TOKEN: ${{ github.token }}
