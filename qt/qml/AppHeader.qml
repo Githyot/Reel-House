@@ -117,7 +117,7 @@ Rectangle {
         FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !hb.mobile; kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
         MenuLabel {
             id: modeBtn
-            visible: hb.chrome && !hb.deep && !hb.side && !(hb.floating && hb.mobile)
+            visible: hb.chrome && !hb.deep && !hb.side && !hb.mobile   // a phone switches modes in More
             label: ({video: Core.tr(Core.uiLang, "Video"), images: Core.tr(Core.uiLang, "Images"), text: Core.tr(Core.uiLang, "Text"), study: Core.tr(Core.uiLang, "Study"), research: Core.tr(Core.uiLang, "Research")})[Core.manga.mode || "video"] || Core.tr(Core.uiLang, "Mode")
             ToolTip.visible: hovered && !modePop.visible
             ToolTip.text: Core.tr(Core.uiLang, "Video, Images (manga and comics) or Text (novels)")
@@ -345,7 +345,7 @@ Rectangle {
         }
         FlatButton {
             id: menuBtn
-            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))
+            visible: hb.chrome && !hb.side && !hb.mobile   // a phone has Preferences and About in More
             kind: "flat"
             glyph: "menu"
             iconSize: 22

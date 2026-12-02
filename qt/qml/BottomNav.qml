@@ -165,7 +165,7 @@ Rectangle {
                             m.push({key: "reload", label: Core.tr(Core.uiLang, "Reload the covers and pictures"), icon: "refresh", on: false})
                             m.push({key: "prefs", label: Core.tr(Core.uiLang, "Preferences"), icon: "settings", on: false})
                             m.push({key: "about", label: Core.tr(Core.uiLang, "About Reelhouse"), icon: "info", on: false})
-                            m.push({key: "quit", label: Core.tr(Core.uiLang, "Quit"), icon: "close", on: false})
+                            if (Qt.platform.os !== "ios") m.push({key: "quit", label: Core.tr(Core.uiLang, "Quit"), icon: "close", on: false})   // iOS apps never quit themselves (HIG)
                             return m
                         }
                         delegate: Rectangle {
