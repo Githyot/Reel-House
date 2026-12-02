@@ -130,7 +130,7 @@ Item {
             anchors { left: slimNav.right; leftMargin: 6; right: slimTabs.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
             height: 36
             color: Theme.c.text
-            placeholderText: rp.tr("Search or type an address")
+            placeholderText: Theme.mobile ? rp.tr("Search or address") : rp.tr("Search or type an address")
             placeholderTextColor: Theme.c.textDim
             font.pixelSize: 14
             font.family: Theme.type.family
