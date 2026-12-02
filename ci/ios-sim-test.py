@@ -248,6 +248,15 @@ else:
                 problems.append(f"crashed on layout screen {label}")
                 break
         log(f"layout: {faults} screens with faults")
+        # the back button at the top left goes to the screen seen before, like a browser
+        ev("win.tab = 'discover'"); tool("wait", ms=500)
+        ev("win.tab = 'calendar'"); tool("wait", ms=500)
+        ev("win.tab = 'library'"); tool("wait", ms=500)
+        b1 = ev("win.navBack(); win.tab"); tool("wait", ms=900)
+        b2 = ev("win.navBack(); win.tab"); tool("wait", ms=900)
+        log("back like a browser: library ->", b1, "->", b2)
+        if "calendar" not in b1 or "discover" not in b2:
+            problems.append(f"back did not return to the screens seen before (got {b1}, {b2})")
 
     # the video: an mpv test pattern made inside the app (no file needed), then a public sample over HTTP
     if alive() and len(HUNG) <= 2:

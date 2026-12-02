@@ -126,6 +126,45 @@ ApplicationWindow {
         const cur = (Core.prefs.general && Core.prefs.general.ui_scale) || 120
         Core.cmd({cmd: "set_setting", path: "general.ui_scale", value: Math.max(50, Math.min(200, step === 0 ? 120 : cur + step))})
     }
+    // ---- the way back between screens, like a browser (the phone's back button at the top left) ----
+    // Every change of mode, tab or search is remembered; back returns to the one before. Inner pages (a title, a
+    // series, the reader) keep their own back.
+    property var navHist: []
+    property var navCur: null
+    property bool navRestoring: false
+    readonly property string navMode: Core.manga.mode || "video"
+    function navKey() { return {mode: win.navMode, tab: win.tab, mtab: win.mtab, search: win.searchOpen} }
+    function navNote() {
+        const n = navKey()
+        if (navCur && JSON.stringify(n) === JSON.stringify(navCur)) return
+        if (navCur && !navRestoring) {
+            var h = navHist.slice()
+            h.push(navCur)
+            if (h.length > 50) h.shift()
+            navHist = h
+        }
+        navCur = n
+    }
+    function navBack() {
+        if (navHist.length === 0) return
+        var h = navHist.slice()
+        const p = h.pop()
+        navHist = h
+        navRestoring = true
+        navRestoreEnd.restart()
+        if (p.mode !== win.navMode) Core.cmd({cmd: "set_mode", mode: p.mode})
+        win.tab = p.tab
+        win.mtab = p.mtab
+        win.searchOpen = p.search
+        navCur = p
+    }
+    // the mode changes a moment later (the core answers): what changes until then is part of going back
+    Timer { id: navRestoreEnd; interval: 700; onTriggered: { win.navRestoring = false; win.navCur = win.navKey() } }
+    onNavModeChanged: Qt.callLater(navNote)
+    onTabChanged: Qt.callLater(navNote)
+    onMtabChanged: Qt.callLater(navNote)
+    onSearchOpenChanged: Qt.callLater(navNote)
+
     function back() {
         if (top === "info") { var s = stack.slice(); s.pop(); stack = s }
         else if (top === "detail") Core.cmd({cmd: "close_detail"})
@@ -397,7 +436,7 @@ ApplicationWindow {
             }
         }
     }
-    Component.onCompleted: { Core.refreshPrefs(); applyTheme(); fitScale() }
+    Component.onCompleted: { Core.refreshPrefs(); applyTheme(); fitScale(); navCur = navKey() }
     // The look of the app (Preferences > Appearance > Style): the theme file is read again when it changes.
     readonly property string wantTheme: Core.settings.theme !== undefined && Core.settings.theme !== "" ? Core.settings.theme : Theme.systemId
     onWantThemeChanged: applyTheme()
@@ -456,7 +495,8 @@ ApplicationWindow {
         Rectangle { anchors.fill: parent; color: Theme.c.window }
         Aurora {
             anchors.fill: parent
-            visible: Theme.glass && Theme.layout.aurora === true
+            // a phone keeps the plain dark background (HP: no coloured gradient behind the pages on the iPhone)
+            visible: Theme.glass && Theme.layout.aurora === true && !win.phoneOs
             opacity: 0.7
             enabledLook: visible
             colours: ["#0a84ff", "#5e5ce6", "#bf5af2", "#30d5c8"]
@@ -595,12 +635,9 @@ ApplicationWindow {
         onTabSelected: function(id) { win.home(); win.tab = id; win.searchOpen = false }
         onBack: win.back()
         // a phone: back at the top left from Search / Library / Calendar (or a mode's Explore / History) to the start tab
-        phoneBack: win.bottomBar && win.top === "home" && !win.study && !win.research
-                   && ((win.images || win.texts) ? (win.modeDepth === 0 && win.mtab !== "library") : (win.tab !== "discover" || win.searchOpen))
-        onPhoneBackClicked: {
-            if (win.images || win.texts) win.modeTab("library")
-            else { win.tab = "discover"; win.searchOpen = false }
-        }
+        // a phone: back at the top left to the screen seen before, like a browser (navHist)
+        phoneBack: win.bottomBar && win.top === "home" && win.modeDepth === 0 && win.navHist.length > 0
+        onPhoneBackClicked: win.navBack()
         onPaneToggle: win.paneMode = win.compactPane ? 1 : 2
         onToggleSearch: {
             if (win.images || win.texts) { win.modeSearch++; return }
