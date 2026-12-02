@@ -299,8 +299,20 @@ else:
             sources.append(("local mp4", local))
         else:
             log("ffmpeg not on the runner, skipping the local file")
-        # (Google's sample bucket answers 403 to the runners now)
-        sources.append(("HTTP sample", "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4"))
+        # a public sample over HTTPS: the first that answers from the runner (sample hosts move files and block bots)
+        import urllib.request
+        for cand in ["https://www.w3schools.com/html/mov_bbb.mp4",
+                     "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
+                     "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"]:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(cand, headers={"Range": "bytes=0-1023", "User-Agent": "Mozilla/5.0"}), timeout=15) as resp:
+                    if resp.status in (200, 206):
+                        sources.append(("HTTP sample", cand))
+                        break
+            except Exception as e:
+                log("sample not reachable:", cand, e)
+        else:
+            log("no public sample answered; the HTTP stream is not tested")
         for title, url in sources:
             r = tool("run_command", command={"cmd": "play_url", "url": url, "title": title})
             log(f"play {title}:", r[:200].replace("\n", " "))
