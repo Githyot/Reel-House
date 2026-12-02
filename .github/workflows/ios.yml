@@ -194,6 +194,24 @@ jobs:
         with:
           name: ios-simulator-test
           path: sim-report
+      # the pictures also go to the branch ci/ios-screens (replaced each run), where they can be read without the
+      # artifact store
+      - name: Publish the screen pictures
+        if: always() && matrix.kind == 'simulator' && github.event_name == 'push'
+        continue-on-error: true
+        run: |
+          [ -d sim-report/screens ] && ls sim-report/screens/*.png >/dev/null 2>&1 || exit 0
+          d=$(mktemp -d); cp sim-report/screens/*.png "$d"/
+          cd "$d"; git init -q; git checkout -q -b ci/ios-screens
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com add .
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "iPhone 14 Pro screens from ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci/ios-screens
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: always() && matrix.kind == 'simulator'
+        with:
+          name: iPhone-14-Pro-telas
+          path: sim-report/screens
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         if: matrix.kind == 'ipa'

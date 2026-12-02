@@ -2094,6 +2094,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Search about this video", "Pesquise sobre este vídeo", "Busca sobre este vídeo"),
     ("Search engine", "Mecanismo de busca", "Motor de búsqueda"),
     ("Search or type an address", "Pesquise ou digite um endereço", "Busca o escribe una dirección"),
+    ("Search or address", "Pesquisa ou endereço", "Búsqueda o dirección"),
     ("Search with the picture on screen", "Pesquisar com a imagem da tela", "Buscar con la imagen en pantalla"),
     ("Show in folder", "Mostrar na pasta", "Mostrar en la carpeta"),
     ("Subtitle line", "Linha da legenda", "Línea del subtítulo"),

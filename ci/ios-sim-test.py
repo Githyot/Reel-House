@@ -196,11 +196,17 @@ else:
     if alive() and len(HUNG) <= 2:
         def ev(expr):
             return tool("qml_eval", expression=expr)
+        def ev_json(expr):
+            # qml_eval hands back a JSON string; a JSON.stringify result comes back quoted once more
+            v = json.loads(ev(expr))
+            return json.loads(v) if isinstance(v, str) else v
         try:
-            geo = json.loads(ev("JSON.stringify({w: win.width, h: win.height, sw: win.screen.width, sh: win.screen.height, safe: Platform.safeAreaInsets, themeSafe: Theme.safe})"))
+            geo = ev_json("JSON.stringify({w: win.width, h: win.height, sw: win.screen.width, sh: win.screen.height, safe: Platform.safeAreaInsets, themeSafe: Theme.safe})")
         except Exception as e:
             geo = {}
             log("geometry read failed:", e)
+        if not isinstance(geo, dict):
+            geo = {}
         log("window vs screen:", json.dumps(geo))
         if geo and (abs(geo.get("w", 0) - geo.get("sw", 0)) > 1 or abs(geo.get("h", 0) - geo.get("sh", 0)) > 1):
             problems.append(f"the app does not fill the screen: window {geo.get('w')}x{geo.get('h')}, screen {geo.get('sw')}x{geo.get('sh')}")
@@ -218,7 +224,7 @@ else:
         # every page of Preferences, as its own list names them
         screens.append(("prefs", "win.openPrefs('general')"))
         try:
-            modes = json.loads(ev("JSON.stringify(prefs.modes.map(function(m) { return {id: m.id, pages: prefs.pagesOf(m.id).map(function(p) { return p.id }) } }))"))
+            modes = ev_json("JSON.stringify(prefs.modes.map(function(m) { return {id: m.id, pages: prefs.pagesOf(m.id).map(function(p) { return p.id }) } }))")
         except Exception as e:
             modes = []
             log("prefs pages unknown:", e)
@@ -226,6 +232,17 @@ else:
             for pg in m.get("pages", []):
                 screens.append((f"prefs {m['id']}/{pg}", f"prefs.go('{m['id']}', '{pg}')"))
         screens.append(("prefs closed", "prefs.close()"))
+        # pictures of the main screens for the owner to look at (HP asked for them; they go in their own artifact)
+        shots = os.path.join(OUT, "screens")
+        os.makedirs(shots, exist_ok=True)
+        sh("xcrun", "simctl", "status_bar", UDID, "override", "--time", "9:41", "--batteryLevel", "100", "--cellularBars", "4", check=False)
+        shot_n = [0]
+        def shot(label):
+            shot_n[0] += 1
+            sh("xcrun", "simctl", "io", UDID, "screenshot", "--type=png",
+               os.path.join(shots, f"{shot_n[0]:02d}-{label.replace(' ', '-').replace('/', '-')}.png"), check=False)
+        want_shot = {"video discover", "video library", "video calendar", "video search", "images", "images explore",
+                     "text", "text explore", "study", "research", "prefs"}
         faults = 0
         for label, expr in screens:
             r = ev(expr)
@@ -234,7 +251,9 @@ else:
                 log(f"layout {label}: could not open ({r[:160]})")
                 continue
             chk = tool("layout_check", safe_top=st, safe_bottom=sb, max=25)
-            save(f"07-layout-{label.replace(' ', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
+            if label in want_shot or label.startswith("prefs app/"):
+                shot(label)
+            save(f"07-layout-{label.replace(' ', '-').replace('/', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
             lines = chk.splitlines()
             bad = [l for l in lines if l.split(":")[0] in ("OVERLAP (texts drawn over each other)", "NO ROOM (text with zero or tiny size)",
                                                        "OFF EDGE (text cut by the window edge)", "UNSAFE (text under the notch / home indicator band)")]
@@ -248,6 +267,14 @@ else:
                 problems.append(f"crashed on layout screen {label}")
                 break
         log(f"layout: {faults} screens with faults")
+        # the menus: More over the tab bar, the Catalog in the header
+        for what in ("more", "catalog"):
+            ev("Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"); tool("wait", ms=1200)
+            r = ev(f"win.testOpen('{what}'); 'ok'"); tool("wait", ms=1200)
+            log(f"menu {what}:", r[:120])
+            shot(f"menu {what}")
+            ev("for (var i = 0; i < Overlay.overlay.children.length; ++i) { var c = Overlay.overlay.children[i]; if (c.close) c.close() } 'ok'")
+            tool("wait", ms=600)
         # the back button at the top left goes to the screen seen before, like a browser
         ev("win.tab = 'discover'"); tool("wait", ms=500)
         ev("win.tab = 'calendar'"); tool("wait", ms=500)
@@ -272,7 +299,20 @@ else:
             sources.append(("local mp4", local))
         else:
             log("ffmpeg not on the runner, skipping the local file")
-        sources.append(("HTTP sample", "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"))
+        # a public sample over HTTPS: the first that answers from the runner (sample hosts move files and block bots)
+        import urllib.request
+        for cand in ["https://www.w3schools.com/html/mov_bbb.mp4",
+                     "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
+                     "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"]:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(cand, headers={"Range": "bytes=0-1023", "User-Agent": "Mozilla/5.0"}), timeout=15) as resp:
+                    if resp.status in (200, 206):
+                        sources.append(("HTTP sample", cand))
+                        break
+            except Exception as e:
+                log("sample not reachable:", cand, e)
+        else:
+            log("no public sample answered; the HTTP stream is not tested")
         for title, url in sources:
             r = tool("run_command", command={"cmd": "play_url", "url": url, "title": title})
             log(f"play {title}:", r[:200].replace("\n", " "))
@@ -348,6 +388,14 @@ if not alive():
         log(f"app log {os.path.basename(f)}, last {len(tail)} lines:")
         for l in tail:
             log("  APPLOG", l[:240])
+if not alive():
+    recent = [os.path.basename(f) for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*")) if os.path.getmtime(f) >= START]
+    log("crash reports written during the test:", recent or "none")
+    r = subprocess.run(["xcrun", "simctl", "spawn", UDID, "log", "show", "--last", "4m", "--style", "compact",
+                        "--predicate", 'process == "reelhouse-qt" AND (messageType == error OR messageType == fault)'],
+                       capture_output=True, text=True)
+    for l in (r.stdout or "").splitlines()[-40:]:
+        log("  SYSLOG", l[:240])
 for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")):
     if os.path.getmtime(f) < START or "reelhouse" not in os.path.basename(f).lower():
         continue

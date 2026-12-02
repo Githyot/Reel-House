@@ -197,7 +197,9 @@ Item {
            : root.bubbleSide === "top" ? (root.size - width) / 2
            : root.size * 0.94 + tail
         readonly property real py: root.bubbleSide === "top" ? -height - tail : Math.max(-height * 0.3, root.size * 0.22 - height / 2)
-        readonly property real maxW: Math.max(140, Math.min(300, root.size * 2.4))
+        // never past the window's right edge (a phone: the bird near the right had its line cut by the screen)
+        readonly property real roomRight: { root.x; root.width; root.say; root.poked; return root.bubbleSide === "right" && root.Window.window ? root.Window.width - root.mapToItem(null, root.size * 0.94 + tail, 0).x - 8 : 9999 }
+        readonly property real maxW: Math.max(110, Math.min(300, root.size * 2.4, roomRight))
         readonly property real tail: 9
         width: Math.min(maxW, words.implicitWidth + 28)
         height: words.implicitHeight + 20
