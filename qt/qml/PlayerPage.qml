@@ -404,7 +404,8 @@ Item {
         // player their red light closes the player (not the app), like the close button of the other themes.
         OsdWindowButtons {
             id: topLights
-            visible: Theme.look === "apple"
+            // a phone has no window to close, shrink or zoom (the back button leaves the player)
+            visible: Theme.look === "apple" && Qt.platform.os !== "ios" && Qt.platform.os !== "android"
             traffic: true; closesPlayer: true; window: page.window
             anchors { left: parent.left; leftMargin: 18; verticalCenter: parent.verticalCenter }
         }
@@ -461,7 +462,7 @@ Item {
         // closes the player only
         OsdWindowButtons {
             id: topCaption
-            visible: Theme.look !== "apple"
+            visible: Theme.look !== "apple" && Qt.platform.os !== "ios" && Qt.platform.os !== "android"
             closesPlayer: true; window: page.window
             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
         }

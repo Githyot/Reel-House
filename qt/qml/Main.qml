@@ -93,6 +93,11 @@ ApplicationWindow {
     property int modeSearch: 0           // the magnifier in those modes
     readonly property bool inDetail: Core.detail.open === true
     readonly property bool inPlayer: Core.player.active === true
+    // a phone: the screen stays on while a video plays; the iPhone also turns to landscape (Android untested yet)
+    onInPlayerChanged: {
+        if (phoneOs) Platform.keepScreenOn(inPlayer)
+        if (Qt.platform.os === "ios") Platform.videoLandscape(inPlayer)
+    }
     readonly property bool images: (Core.manga.mode || "video") === "images"   // Images mode replaces the video pages
     readonly property bool study: (Core.manga.mode || "video") === "study"      // Study mode (flashcards)
     readonly property bool studySession: study && Core.study.session !== undefined && Core.study.session !== null

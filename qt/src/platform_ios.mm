@@ -1,6 +1,7 @@
 // iOS only (Objective-C++, compiled by the IOS branch of CMakeLists.txt): the safe area of the app's window (notch,
 // home indicator) and the idle timer, for Platform (platform.cpp).
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 #include <QMarginsF>
 
 static UIWindow *reelhouseKeyWindow() {
@@ -22,4 +23,38 @@ QMarginsF reelhouseIosSafeArea() {
 
 void reelhouseIosKeepScreenOn(bool on) {
     UIApplication.sharedApplication.idleTimerDisabled = on ? YES : NO;
+}
+
+// Landscape while a video plays. Qt's view controller allows every orientation of Info.plist, so the phone would turn
+// back to portrait as soon as it is held upright: its supportedInterfaceOrientations is replaced (once) by one that
+// answers the mask chosen here, then iOS is asked to turn the screen.
+static UIInterfaceOrientationMask reelhouseMask = UIInterfaceOrientationMaskAllButUpsideDown;
+
+static void reelhousePatchOrientations(UIViewController *vc) {
+    static NSMutableSet<Class> *patched = [NSMutableSet set];
+    Class c = [vc class];
+    if ([patched containsObject:c]) return;
+    [patched addObject:c];
+    IMP imp = imp_implementationWithBlock(^UIInterfaceOrientationMask(id) { return reelhouseMask; });
+    class_replaceMethod(c, @selector(supportedInterfaceOrientations), imp, "Q@:");
+}
+
+void reelhouseIosLandscape(bool on) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        reelhouseMask = on ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskAllButUpsideDown;
+        UIWindow *w = reelhouseKeyWindow();
+        UIViewController *vc = w.rootViewController;
+        if (vc) reelhousePatchOrientations(vc);
+        if (@available(iOS 16.0, *)) {
+            [vc setNeedsUpdateOfSupportedInterfaceOrientations];
+            UIWindowScene *scene = w.windowScene;
+            if (!scene) return;
+            UIWindowSceneGeometryPreferencesIOS *prefs = [[UIWindowSceneGeometryPreferencesIOS alloc]
+                initWithInterfaceOrientations:(on ? UIInterfaceOrientationMaskLandscape : UIInterfaceOrientationMaskPortrait)];
+            [scene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *) {}];
+        } else {
+            [UIDevice.currentDevice setValue:@(on ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationPortrait) forKey:@"orientation"];
+            [UIViewController attemptRotationToDeviceOrientation];
+        }
+    });
 }

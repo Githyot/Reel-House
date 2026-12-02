@@ -268,6 +268,8 @@ else:
             r = tool("run_command", command={"cmd": "play_url", "url": url, "title": title})
             log(f"play {title}:", r[:200].replace("\n", " "))
             best = 0.0
+            first_at = None
+            t_play = time.time()
             for i in range(45):
                 time.sleep(1)
                 if not alive():
@@ -278,6 +280,8 @@ else:
                     js = json.loads(st)
                     pos = float(js.get("pos") or 0)
                     best = max(best, pos)
+                    if pos > 0 and first_at is None:
+                        first_at = round(time.time() - t_play)
                     if i % 5 == 0:
                         log(f"  t={i}s stage={js.get('stage')} pos={pos:.1f} error={js.get('error') or js.get('message') or ''}"[:220])
                 except Exception:
@@ -287,10 +291,13 @@ else:
                     break
             save(f"05-player-{'local' if url == local else 'http'}.txt", st + "\n\n" + tool("app_info") + "\n\n" + tool("read_log", lines=200, contains="player"))
             if best >= 5:
-                log(f"video plays ({title}): position {best:.1f} s")
+                log(f"video plays ({title}): position {best:.1f} s, first frame after {first_at if first_at is not None else '?'} s")
                 played = True
-                break
-            log(f"video did NOT advance ({title}), best position {best:.1f} s")
+            else:
+                log(f"video did NOT advance ({title}), best position {best:.1f} s")
+                if url != local:
+                    problems.append(f"the stream over HTTP did not play ({title})")
+            # both: the file and the stream (a stream must start before it is all downloaded)
             tool("run_command", command={"cmd": "close_player"})
             tool("wait", ms=1500)
         if not played and alive():

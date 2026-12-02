@@ -21,6 +21,7 @@ extern "C" {
 // platform_ios.mm (Objective-C++): the safe area of the UIWindow and the idle timer.
 QMarginsF reelhouseIosSafeArea();
 void reelhouseIosKeepScreenOn(bool on);
+void reelhouseIosLandscape(bool on);
 #endif
 
 Platform::Platform(QObject *parent) : QObject(parent) {
@@ -117,6 +118,20 @@ void Platform::keepScreenOn(bool on) {
     });
 #elif defined(Q_OS_IOS)
     reelhouseIosKeepScreenOn(on);
+#else
+    Q_UNUSED(on);
+#endif
+}
+
+void Platform::videoLandscape(bool on) {
+#if defined(Q_OS_ANDROID)
+    // SCREEN_ORIENTATION_SENSOR_LANDSCAPE (6) while a video plays, back to the user's choice (UNSPECIFIED, -1) after
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([on] {
+        QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (activity.isValid()) activity.callMethod<void>("setRequestedOrientation", "(I)V", jint(on ? 6 : -1));
+    });
+#elif defined(Q_OS_IOS)
+    reelhouseIosLandscape(on);
 #else
     Q_UNUSED(on);
 #endif

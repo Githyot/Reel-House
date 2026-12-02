@@ -71,7 +71,7 @@ Item {
     // traffic lights: close, minimise, zoom (the symbols show when the pointer is over them)
     Row {
         id: lights
-        visible: !sb.docked && !sb.adw
+        visible: !sb.docked && !sb.adw && Qt.platform.os !== "ios" && Qt.platform.os !== "android"
         x: 18; y: 17
         spacing: 8
         HoverHandler { id: lightsHover }
