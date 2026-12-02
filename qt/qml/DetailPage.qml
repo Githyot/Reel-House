@@ -6,6 +6,25 @@ import Reelhouse 1.0
 
 Item {
     id: page
+    // The state of an episode: on disk, downloading, or online (GTK .pill-saved / .pill-downloading / .pill-online).
+    component StatePill: Rectangle {
+        property string st: "online"
+        property real percent: 0
+        width: pillText.implicitWidth + 20
+        height: 22
+        radius: 11
+        color: st === "saved" ? Theme.c.greenBtn : (st === "downloading" ? Theme.c.warning : Theme.c.selected)
+        Text {
+            id: pillText
+            anchors.centerIn: parent
+            text: parent.st === "saved" ? Core.tr(Core.uiLang, "Saved on disk") : (parent.st === "downloading" ? Core.tr(Core.uiLang, "Downloading") + " " + Math.round(parent.percent) + "%" : Core.tr(Core.uiLang, "Online file"))
+            color: parent.st === "saved" ? Theme.c.greenFg : (parent.st === "downloading" ? (Theme.scheme === "light" ? "#ffffff" : "#261a00") : Theme.c.textDim)
+            font.pixelSize: 12
+            font.weight: parent.st === "online" ? Font.Normal : Font.ExtraBold
+            font.family: Theme.type.family
+        }
+    }
+
     readonly property var d: Core.detail
     readonly property var meta: d.meta !== undefined ? d.meta : ({})
     readonly property bool isSeries: meta.kind === "series" || meta.kind === "anime" || (meta.videos !== undefined && meta.videos.length > 0)
@@ -381,7 +400,8 @@ Item {
                             readonly property bool watched: modelData.watched === true
                             readonly property bool hovered: epArea.containsMouse || markArea.containsMouse
                             width: epList.width
-                            height: 115
+                            // a phone: a smaller picture, so the title and date get the room
+                            height: Theme.mobile ? 100 : 115
                             // Episodes not watched yet are dimmed (GTK row.ep-unwatched), and light up under the mouse.
                             color: hovered ? Theme.c.cardHover : (watched ? (index % 2 === 0 ? Theme.c.rowA : Theme.c.rowB) : Theme.c.view)
                             Rectangle { visible: index > 0; width: parent.width; height: 1; color: Theme.c.divider }
@@ -392,8 +412,8 @@ Item {
                                     id: thumb
                                     x: 14
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 175
-                                    height: 98
+                                    width: Theme.mobile ? 124 : 175
+                                    height: Theme.mobile ? 70 : 98
                                     radius: 8
                                     url: epRow.modelData.thumbnail ? epRow.modelData.thumbnail : ""
                                     fallback: page.meta.background ? page.meta.background : ""
@@ -410,32 +430,27 @@ Item {
                                     }
                                 }
                                 Column {
-                                    anchors { left: thumb.right; leftMargin: 14; right: suffix.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                                    spacing: 6
-                                    Text { width: parent.width; text: (epRow.modelData.episode !== null && epRow.modelData.episode !== undefined ? epRow.modelData.episode + ".  " : "") + (epRow.modelData.title ? epRow.modelData.title : Core.tr(Core.uiLang, "Episode") + " " + epRow.modelData.episode); color: Theme.c.text; font.pixelSize: 18; font.family: Theme.type.family; elide: Text.ElideRight }
-                                    Text { text: epRow.modelData.released ? epRow.modelData.released.substring(0, 10) : ""; color: Theme.c.textDim; font.pixelSize: 15; font.family: Theme.type.family }
+                                    anchors { left: thumb.right; leftMargin: Theme.mobile ? 10 : 14; right: suffix.left; rightMargin: Theme.mobile ? 4 : 12; verticalCenter: parent.verticalCenter }
+                                    spacing: Theme.mobile ? 4 : 6
+                                    Text { width: parent.width; wrapMode: Theme.mobile ? Text.Wrap : Text.NoWrap; maximumLineCount: Theme.mobile ? 2 : 1; text: (epRow.modelData.episode !== null && epRow.modelData.episode !== undefined ? epRow.modelData.episode + ".  " : "") + (epRow.modelData.title ? epRow.modelData.title : Core.tr(Core.uiLang, "Episode") + " " + epRow.modelData.episode); color: Theme.c.text; font.pixelSize: Theme.mobile ? 16 : 18; font.family: Theme.type.family; elide: Text.ElideRight }
+                                    Text { width: parent.width; elide: Text.ElideRight; visible: text !== ""; text: epRow.modelData.released ? epRow.modelData.released.substring(0, 10) : ""; color: Theme.c.textDim; font.pixelSize: Theme.mobile ? 13 : 15; font.family: Theme.type.family }
+                                    StatePill {
+                                        visible: Theme.mobile
+                                        st: epRow.modelData.state ? epRow.modelData.state : "online"
+                                        percent: epRow.modelData.percent || 0
+                                    }
                                 }
                                 Row {
                                     id: suffix
                                     anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                                     spacing: 10
-                                    // On disk, downloading, or online (GTK .pill-saved / .pill-downloading / .pill-online).
-                                    Rectangle {
-                                        readonly property string st: epRow.modelData.state ? epRow.modelData.state : "online"
+                                    // On disk, downloading, or online (GTK .pill-saved / .pill-downloading / .pill-online); a phone shows
+                                    // it under the date instead (no room beside the title there)
+                                    StatePill {
+                                        visible: !Theme.mobile
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: pillText.implicitWidth + 20
-                                        height: 22
-                                        radius: 11
-                                        color: st === "saved" ? Theme.c.greenBtn : (st === "downloading" ? Theme.c.warning : Theme.c.selected)
-                                        Text {
-                                            id: pillText
-                                            anchors.centerIn: parent
-                                            text: parent.st === "saved" ? Core.tr(Core.uiLang, "Saved on disk") : (parent.st === "downloading" ? Core.tr(Core.uiLang, "Downloading") + " " + Math.round(epRow.modelData.percent || 0) + "%" : Core.tr(Core.uiLang, "Online file"))
-                                            color: parent.st === "saved" ? Theme.c.greenFg : (parent.st === "downloading" ? (Theme.scheme === "light" ? "#ffffff" : "#261a00") : Theme.c.textDim)
-                                            font.pixelSize: 12
-                                            font.weight: parent.st === "online" ? Font.Normal : Font.ExtraBold
-                                            font.family: Theme.type.family
-                                        }
+                                        st: epRow.modelData.state ? epRow.modelData.state : "online"
+                                        percent: epRow.modelData.percent || 0
                                     }
                                     // Mark as watched / not watched.
                                     Rectangle {

@@ -26,18 +26,30 @@ def sh(*cmd, check=True, env=None):
 
 
 def pick_device():
-    data = json.loads(sh("xcrun", "simctl", "list", "devices", "available", "-j"))
-    best = None
+    """The owner's phone: an iPhone 14 Pro (393x852 pt, Dynamic Island) on the newest iOS runtime, made if missing."""
+    data = json.loads(sh("xcrun", "simctl", "list", "-j"))
+    runtimes = [r for r in data["runtimes"] if r.get("isAvailable") and r.get("platform", "iOS") == "iOS" and "iOS" in r.get("name", "")]
+    runtimes.sort(key=lambda r: [int(x) for x in r["version"].split(".")])
+    want = "com.apple.CoreSimulator.SimDeviceType.iPhone-14-Pro"
+    for rt in reversed(runtimes):
+        for d in data["devices"].get(rt["identifier"], []):
+            if d.get("deviceTypeIdentifier") == want and d.get("isAvailable", True):
+                log("simulator:", d["name"], rt["name"])
+                return d["udid"]
+    for rt in reversed(runtimes):
+        if any(t.get("identifier") == want for t in rt.get("supportedDeviceTypes", [])) or not rt.get("supportedDeviceTypes"):
+            r = subprocess.run(["xcrun", "simctl", "create", "RH iPhone 14 Pro", want, rt["identifier"]], capture_output=True, text=True)
+            if r.returncode == 0:
+                log("simulator: iPhone 14 Pro (made)", rt["name"])
+                return r.stdout.strip()
+    # any iPhone
     for runtime, devs in data["devices"].items():
-        if "iOS" not in runtime:
-            continue
-        for d in devs:
-            if d["name"].startswith("iPhone"):
-                best = (runtime, d)
-    if not best:
-        raise SystemExit("no iPhone simulator available")
-    log("simulator:", best[1]["name"], best[0].split(".")[-1])
-    return best[1]["udid"]
+        if "iOS" in runtime:
+            for d in devs:
+                if d["name"].startswith("iPhone") and d.get("isAvailable", True):
+                    log("simulator (no 14 Pro):", d["name"], runtime.split(".")[-1])
+                    return d["udid"]
+    raise SystemExit("no iPhone simulator available")
 
 
 UDID = pick_device()
@@ -179,6 +191,64 @@ else:
             problems.append(f"state {st}: {r[:200]}")
         if len(HUNG) > 2:
             break
+    # the layout on the owner's phone size: every main screen, checked for texts over each other, without room, cut
+    # by the edge or under the Dynamic Island / home indicator (layout_check in qt/src/mcpserver.cpp)
+    if alive() and len(HUNG) <= 2:
+        def ev(expr):
+            return tool("qml_eval", expression=expr)
+        try:
+            geo = json.loads(ev("JSON.stringify({w: win.width, h: win.height, sw: win.screen.width, sh: win.screen.height, safe: Platform.safeAreaInsets, themeSafe: Theme.safe})"))
+        except Exception as e:
+            geo = {}
+            log("geometry read failed:", e)
+        log("window vs screen:", json.dumps(geo))
+        if geo and (abs(geo.get("w", 0) - geo.get("sw", 0)) > 1 or abs(geo.get("h", 0) - geo.get("sh", 0)) > 1):
+            problems.append(f"the app does not fill the screen: window {geo.get('w')}x{geo.get('h')}, screen {geo.get('sw')}x{geo.get('sh')}")
+        safe = (geo or {}).get("safe") or {}
+        st, sb = float(safe.get("top") or 0), float(safe.get("bottom") or 0)
+        screens = [("video", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"),
+                   ("video library", "win.tab = 'library'"), ("video calendar", "win.tab = 'calendar'"),
+                   ("video search", "win.tab = 'search'"), ("video discover", "win.tab = 'discover'"),
+                   ("images", "Core.cmd({cmd:'set_mode', mode:'images'})"), ("images explore", "win.modeTab('explore')"),
+                   ("images history", "win.modeTab('history')"), ("images library", "win.modeTab('library')"),
+                   ("text", "Core.cmd({cmd:'set_mode', mode:'text'})"), ("text explore", "win.modeTab('explore')"),
+                   ("text history", "win.modeTab('history')"), ("text library", "win.modeTab('library')"),
+                   ("study", "Core.cmd({cmd:'set_mode', mode:'study'})"), ("research", "Core.cmd({cmd:'set_mode', mode:'research'})"),
+                   ("back to video", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'")]
+        # every page of Preferences, as its own list names them
+        screens.append(("prefs", "win.openPrefs('general')"))
+        try:
+            modes = json.loads(ev("JSON.stringify(prefs.modes.map(function(m) { return {id: m.id, pages: prefs.pagesOf(m.id).map(function(p) { return p.id }) } }))"))
+        except Exception as e:
+            modes = []
+            log("prefs pages unknown:", e)
+        for m in modes:
+            for pg in m.get("pages", []):
+                screens.append((f"prefs {m['id']}/{pg}", f"prefs.go('{m['id']}', '{pg}')"))
+        screens.append(("prefs closed", "prefs.close()"))
+        faults = 0
+        for label, expr in screens:
+            r = ev(expr)
+            tool("wait", ms=1800)
+            if r.startswith("ERROR"):
+                log(f"layout {label}: could not open ({r[:160]})")
+                continue
+            chk = tool("layout_check", safe_top=st, safe_bottom=sb, max=25)
+            save(f"07-layout-{label.replace(' ', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
+            lines = chk.splitlines()
+            bad = [l for l in lines if l.split(":")[0] in ("OVERLAP (texts drawn over each other)", "NO ROOM (text with zero or tiny size)",
+                                                       "OFF EDGE (text cut by the window edge)", "UNSAFE (text under the notch / home indicator band)")]
+            log(f"layout {label}: {lines[0] if lines else chk[:100]}")
+            for l in lines[1:]:
+                log("   ", l[:230])
+            if bad:
+                faults += 1
+                problems.append(f"layout faults on {label}: " + "; ".join(b for b in bad))
+            if not alive():
+                problems.append(f"crashed on layout screen {label}")
+                break
+        log(f"layout: {faults} screens with faults")
+
     # the video: an mpv test pattern made inside the app (no file needed), then a public sample over HTTP
     if alive() and len(HUNG) <= 2:
         tool("run_command", command={"cmd": "set_mode", "mode": "video"})

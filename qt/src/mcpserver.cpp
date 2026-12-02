@@ -375,6 +375,11 @@ QJsonArray McpServer::toolList() const {
                         "Items without text, name or action are skipped (their children stay). Use index or coordinates with ui_click.",
              {{"contains", prop("string", "Only items whose text or type contains this")}, {"max_items", prop("integer", "Default 400")},
               {"all", prop("boolean", "Also list plain items without text or action")}}, {}, true),
+        tool("layout_check", "Looks for layout faults in what is on screen (no picture needed): texts drawn over each other, texts with no "
+                             "room (zero size), texts running out of their box or off the window edge, cut names (elided), and texts under "
+                             "the phone's safe area (notch / Dynamic Island, home indicator).",
+             {{"safe_top", prop("number", "Height of the top unsafe band (default 0)")}, {"safe_bottom", prop("number", "Height of the bottom band (default 0)")},
+              {"max", prop("integer", "Most faults listed per kind (default 40)")}}, {}, true),
         tool("ui_click", "Clicks in the window like the mouse (moves there first, so hover works). Target by index (last ui_tree), text, or x/y.", click),
         tool("ui_scroll", "Turns the mouse wheel over a point or item.", scroll),
         tool("ui_key", "Presses a key or shortcut in the window: Escape, Return, Tab, Backspace, Left, F11, Space, Ctrl+F, Alt+Left...",
@@ -401,6 +406,7 @@ void McpServer::callTool(const QString &name, const QJsonObject &a, std::functio
     else if (name == QLatin1String("read_log")) r = toolLog(a);
     else if (name == QLatin1String("screenshot")) r = toolScreenshot(a);
     else if (name == QLatin1String("ui_tree")) r = toolTree(a);
+    else if (name == QLatin1String("layout_check")) r = toolLayout(a);
     else if (name == QLatin1String("ui_click")) r = toolClick(a);
     else if (name == QLatin1String("ui_scroll")) r = toolScroll(a);
     else if (name == QLatin1String("ui_key")) r = toolKey(a);
@@ -642,6 +648,92 @@ QJsonObject McpServer::toolTree(const QJsonObject &a) {
     QString head = QStringLiteral("window %1x%2, %3 items").arg(w->width()).arg(w->height()).arg(out.size());
     if (skipped) head += QStringLiteral(" (%1 more not listed: narrow with contains or raise max_items)").arg(skipped);
     return toolResult(head + "\n" + out.join('\n'));
+}
+
+// layout_check: every visible text, where it is really painted (its glyphs, not its box), cut by the window and by
+// the clipping items above it; then the pairs drawn over each other and the texts with no room.
+QJsonObject McpServer::toolLayout(const QJsonObject &a) {
+    QQuickWindow *w = window();
+    if (!w || !w->contentItem()) return toolResult("no window", true);
+    const QRectF winRect(0, 0, w->width(), w->height());
+    const double safeTop = a.value("safe_top").toDouble(0), safeBottom = a.value("safe_bottom").toDouble(0);
+    const int maxN = qBound(5, a.value("max").toInt(40), 500);
+    struct T { QQuickItem *it; QString text; QRectF r; QRectF raw; };
+    QList<T> texts;
+    QStringList zero, overflow, edge, elided, unsafeBand;
+    std::function<void(QQuickItem *, QRectF, double)> walk = [&](QQuickItem *it, QRectF clipR, double op) {
+        if (!it->isVisible()) return;
+        op *= it->opacity();
+        if (op <= 0.05) return;
+        const QRectF box = it->mapRectToScene(QRectF(0, 0, it->width(), it->height()));
+        if (it->clip()) clipR = clipR.intersected(box);
+        if (clipR.isEmpty()) return;
+        if (it->inherits("QQuickText") || it->inherits("QQuickTextInput") || it->inherits("QQuickTextEdit")) {
+            const QString text = it->property("text").toString().simplified();
+            if (!text.isEmpty()) {
+                const double cw = it->property("contentWidth").toDouble(), ch = it->property("contentHeight").toDouble();
+                const double bw = it->width(), bh = it->height();
+                const int ha = it->property("horizontalAlignment").toInt(), va = it->property("verticalAlignment").toInt();
+                const double pw = it->property("elide").toInt() != 0 || it->property("wrapMode").toInt() != 0 ? qMin(cw, bw) : cw;
+                const double ph = qMin(ch, qMax(bh, ch));
+                double x = 0, y = 0;
+                if (ha & Qt::AlignRight) x = bw - pw; else if (ha & Qt::AlignHCenter) x = (bw - pw) / 2;
+                if (va & Qt::AlignBottom) y = bh - ph; else if (va & Qt::AlignVCenter) y = (bh - ph) / 2;
+                const QRectF raw = it->mapRectToScene(QRectF(x, y, pw, ph));
+                const QRectF vis = raw.intersected(clipR);
+                const QString name = "\"" + (text.size() > 50 ? text.left(50) + "…" : text) + "\" (" + typeName(it) + ")";
+                auto at = [](const QRectF &r) { return QStringLiteral(" @%1,%2 %3x%4").arg(qRound(r.x())).arg(qRound(r.y())).arg(qRound(r.width())).arg(qRound(r.height())); };
+                if (bw < 2 || bh < 2 || vis.width() < 3 || vis.height() < 3) {
+                    // only when its box is on screen: a text scrolled out of a list is not a fault
+                    if (box.intersects(clipR) || bw < 2 || bh < 2) zero << name + at(box) + QStringLiteral(" box %1x%2").arg(bw, 0, 'f', 0).arg(bh, 0, 'f', 0);
+                } else {
+                    texts.append({it, text, vis, raw});
+                    if (it->property("truncated").toBool()) elided << name + at(vis);
+                    else if (cw > bw + 2 && it->property("elide").toInt() == 0 && it->property("wrapMode").toInt() == 0 && !it->clip())
+                        overflow << name + at(raw) + QStringLiteral(" needs %1, has %2").arg(qRound(cw)).arg(qRound(bw));
+                    if (raw.left() < -1 || raw.right() > winRect.right() + 1) {
+                        if (raw.intersected(clipR).width() + 2 < raw.width()) edge << name + at(raw);
+                    }
+                    if ((safeTop > 0 && vis.top() < safeTop - 1) || (safeBottom > 0 && vis.bottom() > winRect.bottom() - safeBottom + 1))
+                        unsafeBand << name + at(vis);
+                }
+            }
+        }
+        QList<QQuickItem *> kids = it->childItems();
+        for (QQuickItem *c : kids) walk(c, clipR, op);
+    };
+    walk(w->contentItem(), winRect, 1.0);
+    if (QQuickItem *ov = w->contentItem()->parentItem()) {  // the Overlay (dialogs, menus) is a sibling of contentItem
+        for (QQuickItem *k : ov->childItems())
+            if (k != w->contentItem()) walk(k, winRect, 1.0);
+    }
+    QStringList over;
+    for (int i = 0; i < texts.size(); ++i)
+        for (int j = i + 1; j < texts.size(); ++j) {
+            const T &p = texts[i], &q = texts[j];
+            if (p.it->isAncestorOf(q.it) || q.it->isAncestorOf(p.it)) continue;
+            const QRectF x = p.r.intersected(q.r);
+            if (x.isEmpty()) continue;
+            const double small = qMin(p.r.width() * p.r.height(), q.r.width() * q.r.height());
+            if (x.width() * x.height() < qMax(30.0, small * 0.2)) continue;
+            if (p.text == q.text && qAbs(p.r.x() - q.r.x()) < 2 && qAbs(p.r.y() - q.r.y()) < 2) continue;  // a shadow / outline copy
+            over << QStringLiteral("\"%1\" over \"%2\" at %3,%4 (%5x%6)").arg(p.text.left(40), q.text.left(40)).arg(qRound(x.x())).arg(qRound(x.y()))
+                        .arg(qRound(x.width())).arg(qRound(x.height()));
+        }
+    QStringList out;
+    auto section = [&](const QString &title, const QStringList &l) {
+        if (l.isEmpty()) return;
+        out << QStringLiteral("%1: %2").arg(title).arg(l.size());
+        for (int i = 0; i < l.size() && i < maxN; ++i) out << "  " + l[i];
+    };
+    section("OVERLAP (texts drawn over each other)", over);
+    section("NO ROOM (text with zero or tiny size)", zero);
+    section("OVERFLOW (text wider than its box)", overflow);
+    section("OFF EDGE (text cut by the window edge)", edge);
+    section("UNSAFE (text under the notch / home indicator band)", unsafeBand);
+    section("ELIDED (name cut with …)", elided);
+    const QString head = QStringLiteral("window %1x%2, %3 texts checked, safe area top %4 bottom %5").arg(w->width()).arg(w->height()).arg(texts.size()).arg(safeTop).arg(safeBottom);
+    return toolResult(head + "\n" + (out.isEmpty() ? QStringLiteral("no layout faults") : out.join('\n')));
 }
 
 QQuickItem *McpServer::findByText(const QString &text, int nth, QString *why) const {

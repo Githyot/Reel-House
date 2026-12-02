@@ -42,11 +42,14 @@ ApplicationWindow {
     readonly property bool phoneOs: Qt.platform.os === "android" || Qt.platform.os === "ios"
     readonly property bool narrow: width / uiScaleF < 600
     Binding { target: Theme; property: "mobile"; value: win.phoneOs || win.narrow }
+    // iPhone: the window covers the whole screen (main.cpp), so the pages keep clear of the Dynamic Island / notch and
+    // the home indicator with the system's safe area
+    Binding { when: Qt.platform.os === "ios"; target: Theme; property: "safe"; value: Platform.safeAreaInsets }
     readonly property var safe: Theme.safe !== undefined ? Theme.safe : ({top: 0, bottom: 0, left: 0, right: 0})
     visible: true
     title: Core.tr(Core.uiLang, "Reelhouse")
     color: Theme.c.window
-    flags: Qt.Window | Qt.FramelessWindowHint
+    flags: Qt.Window | Qt.FramelessWindowHint | (Qt.platform.os === "ios" ? Qt.MaximizeUsingFullscreenGeometryHint : 0)
     // Controls (Label, TextField, ComboBox...) inherit the window font: the theme's text font, switched live.
     font.family: Theme.type.family
     // The stock controls (attached ToolTips, BusyIndicator, text selection, sliders, popups) draw with the palette:
@@ -586,6 +589,13 @@ ApplicationWindow {
         }
         onTabSelected: function(id) { win.home(); win.tab = id; win.searchOpen = false }
         onBack: win.back()
+        // a phone: back at the top left from Search / Library / Calendar (or a mode's Explore / History) to the start tab
+        phoneBack: win.bottomBar && win.top === "home" && !win.study && !win.research
+                   && ((win.images || win.texts) ? (win.modeDepth === 0 && win.mtab !== "library") : (win.tab !== "discover" || win.searchOpen))
+        onPhoneBackClicked: {
+            if (win.images || win.texts) win.modeTab("library")
+            else { win.tab = "discover"; win.searchOpen = false }
+        }
         onPaneToggle: win.paneMode = win.compactPane ? 1 : 2
         onToggleSearch: {
             if (win.images || win.texts) { win.modeSearch++; return }

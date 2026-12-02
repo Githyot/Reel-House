@@ -311,6 +311,15 @@ int main(int argc, char *argv[]) {
             if (p.size() == 2) { w->setPosition(0, 0); w->resize(p[0].toInt(), p[1].toInt()); }
         }
     if (engine.rootObjects().isEmpty()) { qCritical() << "QML failed to load"; return 1; }
+#if defined(Q_OS_IOS)
+    // iPhone: Qt shows the window maximized inside the safe area, which left empty bands over the Dynamic Island and the
+    // home indicator. The window takes the whole screen instead and the pages keep clear of those parts themselves
+    // (Theme.safe, fed from Platform.safeAreaInsets in Main.qml).
+    if (auto *w = qobject_cast<QWindow *>(engine.rootObjects().first())) {
+        w->setFlag(Qt::MaximizeUsingFullscreenGeometryHint, true);
+        w->showMaximized();
+    }
+#endif
     // The safe area follows the main window (orientation, keyboard).
     if (auto *w = qobject_cast<QWindow *>(engine.rootObjects().first())) platform.attach(w);
     // Memory: when the window is minimized or the app goes to the background (Android), the QML engine collects its

@@ -31,6 +31,10 @@ Rectangle {
     readonly property bool chrome: page === "home" || page === "detail"
     signal tabSelected(string id)
     signal back()
+    // phones (no search here: it is in the bottom bar): a way back at the top left from another tab to the start one,
+    // like the back of an inner page (iOS has no system back button)
+    property bool phoneBack: false
+    signal phoneBackClicked()
     signal searchRequested(string text)
     signal toggleSearch()
     signal platformChosen(string name)
@@ -106,7 +110,8 @@ Rectangle {
             color: Theme.c.text
             font.pixelSize: hb.mobile ? 22 : 20; font.weight: Font.Bold; font.family: Theme.type.display || Theme.type.family
         }
-        FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !(hb.floating && hb.mobile); kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
+        FlatButton { visible: hb.mobile && hb.phoneBack && !hb.inner && !hb.deep && !hb.floating; kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)"); onClicked: hb.phoneBackClicked() }
+        FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !hb.mobile; kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
         MenuLabel {
             id: modeBtn
             visible: hb.chrome && !hb.deep && !hb.side && !(hb.floating && hb.mobile)

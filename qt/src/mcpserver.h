@@ -83,6 +83,7 @@ private:
     QJsonObject toolLog(const QJsonObject &a);
     QJsonObject toolScreenshot(const QJsonObject &a);
     QJsonObject toolTree(const QJsonObject &a);
+    QJsonObject toolLayout(const QJsonObject &a);
     QJsonObject toolClick(const QJsonObject &a);
     QJsonObject toolScroll(const QJsonObject &a);
     QJsonObject toolKey(const QJsonObject &a);
