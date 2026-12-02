@@ -32,7 +32,10 @@ void reelhouseIosKeepScreenOn(bool on) {
 static UIInterfaceOrientationMask reelhouseMask = UIInterfaceOrientationMaskAllButUpsideDown;
 
 static void reelhousePatchOrientations(UIViewController *vc) {
-    static NSMutableSet<Class> *patched = [NSMutableSet set];
+    // alloc/init, kept for the life of the app: this file is built without ARC, so [NSMutableSet set] was autoreleased
+    // and freed at the end of the first run-loop turn; the second call (closing the player) used freed memory and the
+    // app died
+    static NSMutableSet<Class> *patched = [[NSMutableSet alloc] init];
     Class c = [vc class];
     if ([patched containsObject:c]) return;
     [patched addObject:c];

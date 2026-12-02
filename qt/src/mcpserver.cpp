@@ -661,6 +661,7 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
     struct T { QQuickItem *it; QString text; QRectF r; QRectF raw; };
     QList<T> texts;
     QStringList zero, overflow, edge, elided, unsafeBand;
+    int inScroll = 0;   // inside a Flickable: a text scrolled to the edge or under the home indicator is normal there
     std::function<void(QQuickItem *, QRectF, double)> walk = [&](QQuickItem *it, QRectF clipR, double op) {
         if (!it->isVisible()) return;
         op *= it->opacity();
@@ -691,19 +692,23 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                     if (it->property("truncated").toBool()) elided << name + at(vis);
                     else if (cw > bw + 2 && it->property("elide").toInt() == 0 && it->property("wrapMode").toInt() == 0 && !it->clip())
                         overflow << name + at(raw) + QStringLiteral(" needs %1, has %2").arg(qRound(cw)).arg(qRound(bw));
-                    if (raw.left() < -1 || raw.right() > winRect.right() + 1) {
+                    if (!inScroll && (raw.left() < -1 || raw.right() > winRect.right() + 1)) {
                         if (raw.intersected(clipR).width() + 2 < raw.width()) edge << name + at(raw);
                     }
-                    if ((safeTop > 0 && vis.top() < safeTop - 1) || (safeBottom > 0 && vis.bottom() > winRect.bottom() - safeBottom + 1))
+                    if (!inScroll && ((safeTop > 0 && vis.top() < safeTop - 1) || (safeBottom > 0 && vis.bottom() > winRect.bottom() - safeBottom + 1)))
                         unsafeBand << name + at(vis);
                 }
             }
         }
+        const bool scroller = it->inherits("QQuickFlickable");
+        if (scroller) ++inScroll;
         QList<QQuickItem *> kids = it->childItems();
         for (QQuickItem *c : kids) walk(c, clipR, op);
+        if (scroller) --inScroll;
     };
     // a dialog that fills the window (Preferences on a phone) hides the pages under it: only it is checked then
     bool covered = false;
+    QStringList coverNote;
     if (QQuickItem *ov = w->contentItem()->parentItem()) {
         for (QQuickItem *k : ov->childItems()) {
             if (k == w->contentItem()) continue;
@@ -711,7 +716,8 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                 if (!p->isVisible() || p->opacity() < 0.95) continue;
                 if (!QString::fromLatin1(p->metaObject()->className()).contains("Popup")) continue;   // not the dimmed scrim
                 const QRectF r = p->mapRectToScene(QRectF(0, 0, p->width(), p->height())).intersected(winRect);
-                if (r.width() * r.height() >= winRect.width() * winRect.height() * 0.9) covered = true;
+                if (r.width() * r.height() >= winRect.width() * winRect.height() * 0.75) covered = true;
+                coverNote << QStringLiteral("%1 %2x%3").arg(QString::fromLatin1(p->metaObject()->className())).arg(qRound(r.width())).arg(qRound(r.height()));
             }
         }
     }
@@ -746,7 +752,8 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
     section("UNSAFE (text under the notch / home indicator band)", unsafeBand);
     section("ELIDED (name cut with …)", elided);
     const QString head = QStringLiteral("window %1x%2, %3 texts checked, safe area top %4 bottom %5").arg(w->width()).arg(w->height()).arg(texts.size()).arg(safeTop).arg(safeBottom);
-    return toolResult(head + "\n" + (out.isEmpty() ? QStringLiteral("no layout faults") : out.join('\n')));
+    const QString headFull = head + (coverNote.isEmpty() ? QString() : QStringLiteral("; dialogs: %1%2").arg(coverNote.join(", "), covered ? " (pages under it skipped)" : ""));
+    return toolResult(headFull + "\n" + (out.isEmpty() ? QStringLiteral("no layout faults") : out.join('\n')));
 }
 
 QQuickItem *McpServer::findByText(const QString &text, int nth, QString *why) const {

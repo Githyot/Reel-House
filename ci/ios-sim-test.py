@@ -375,6 +375,14 @@ if not alive():
         log(f"app log {os.path.basename(f)}, last {len(tail)} lines:")
         for l in tail:
             log("  APPLOG", l[:240])
+if not alive():
+    recent = [os.path.basename(f) for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*")) if os.path.getmtime(f) >= START]
+    log("crash reports written during the test:", recent or "none")
+    r = subprocess.run(["xcrun", "simctl", "spawn", UDID, "log", "show", "--last", "4m", "--style", "compact",
+                        "--predicate", 'process == "reelhouse-qt" AND (messageType == error OR messageType == fault)'],
+                       capture_output=True, text=True)
+    for l in (r.stdout or "").splitlines()[-40:]:
+        log("  SYSLOG", l[:240])
 for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips")):
     if os.path.getmtime(f) < START or "reelhouse" not in os.path.basename(f).lower():
         continue

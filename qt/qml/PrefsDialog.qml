@@ -111,7 +111,11 @@ Popup {
         ]
     }
 
-    background: Glass { radius: Theme.mobile ? 0 : Theme.shape.sheet; level: "thick"; solid: Theme.c.window; shadow: !Theme.mobile }
+    // a phone: a full-screen page on the plain window colour (the glass let the page under it show through the settings)
+    background: Item {
+        Rectangle { visible: Theme.mobile; anchors.fill: parent; color: Theme.c.window }
+        Glass { visible: !Theme.mobile; anchors.fill: parent; radius: Theme.shape.sheet; level: "thick"; solid: Theme.c.window; shadow: true }
+    }
 
     contentItem: Item {
         // ---- header: title, the modes (General, Video, Images, Text, Study, Addons & accounts), the pages of the mode, close ----
@@ -275,6 +279,7 @@ Popup {
                         }
                         PrefRow {
                             title: Core.tr(Core.uiLang, "Accent colour"); subtitle: Core.tr(Core.uiLang, "Buttons, selections and highlights")
+                            stacked: Theme.mobile
                             FlatButton {
                                 kind: "flat"; text: Core.tr(Core.uiLang, "Auto"); implicitHeight: 30
                                 anchors.verticalCenter: parent.verticalCenter
