@@ -108,7 +108,8 @@ endif()
 qt_add_executable(reelhouse-qt
     src/main.cpp src/corebridge.cpp src/corebridge.h src/thememanager.cpp src/thememanager.h
     src/videoitem.cpp src/videoitem.h src/bridge.h src/imageprovider.cpp src/imageprovider.h src/editedpage.cpp src/editedpage.h src/richtext.cpp src/themevideo.cpp src/themevideo.h src/webpane.cpp src/webpane.h
-    src/platform.cpp src/platform.h src/orbsitem.cpp src/orbsitem.h src/orbspaint.cpp src/orbspaint.h)
+    src/platform.cpp src/platform.h src/orbsitem.cpp src/orbsitem.h src/orbspaint.cpp src/orbspaint.h
+    src/mcpserver.cpp src/mcpserver.h)
 if(REELHOUSE_BUILD_RUST)
     add_dependencies(reelhouse-qt rust_core)
 endif()
@@ -446,6 +447,15 @@ qt_add_resources(reelhouse-qt "mascot" PREFIX "/" FILES
 target_include_directories(reelhouse-qt PRIVATE src)
 target_link_libraries(reelhouse-qt PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::Gui Qt6::OpenGL Qt6::Network Qt6::Concurrent
     "${RUST_LIB}")
+# Testing by Claude (src/mcpserver.cpp): with Qt's private Gui module the clicks and keys go the way real input goes
+# (QML Shortcuts, double clicks, hover), like QTest; without it they are sent straight to the window.
+if(NOT REELHOUSE_MOBILE)
+    find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+    if(TARGET Qt6::GuiPrivate)
+        target_link_libraries(reelhouse-qt PRIVATE Qt6::GuiPrivate)
+        target_compile_definitions(reelhouse-qt PRIVATE REELHOUSE_QPA)
+    endif()
+endif()
 if(NOT REELHOUSE_MOBILE AND TARGET Qt6::Multimedia)
     target_link_libraries(reelhouse-qt PRIVATE Qt6::Multimedia)
     # the microphone with the learner's turns (QML type VoiceInput)

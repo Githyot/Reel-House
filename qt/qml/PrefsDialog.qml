@@ -712,6 +712,39 @@ Popup {
                             }
                         }
 
+                        // Testing by Claude: the app as a local MCP server (qt/src/mcpserver.cpp), desktop only
+                        PrefGroup {
+                            visible: Mcp.available
+                            title: Core.tr(Core.uiLang, "Testing by Claude (MCP)")
+                            collapsible: true
+                            description: Core.tr(Core.uiLang, "Lets Claude Code on this computer use Reelhouse to test it: read the log and the app's state, look at the window, click and type. Only this computer can connect (127.0.0.1), and only with the key below.")
+                            PrefSwitch {
+                                title: Core.tr(Core.uiLang, "Allow Claude to test the app")
+                                subtitle: Mcp.running ? Core.tr(Core.uiLang, "On at %1").arg(Mcp.url) + (Mcp.calls > 0 ? " · " + Core.tr(Core.uiLang, "%1 calls, last %2").arg(Mcp.calls).arg(Mcp.lastCall) : "")
+                                          : (Mcp.error !== "" ? Core.tr(Core.uiLang, "Could not start: %1").arg(Mcp.error) : Core.tr(Core.uiLang, "Off"))
+                                checked: dlg.g.mcp_server === true
+                                onToggled: function(on) { dlg.set("general.mcp_server", on) }
+                            }
+                            PrefRow {
+                                visible: dlg.g.mcp_server === true
+                                title: Core.tr(Core.uiLang, "Command for Claude Code")
+                                subtitle: Core.tr(Core.uiLang, "Run it once in a terminal on this computer; Claude then sees the \"reelhouse\" tools.")
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Copy"); implicitHeight: 34; onClicked: { Mcp.copy(Mcp.claudeCommand); win.showToast(Core.tr(Core.uiLang, "Copied")) } }
+                            }
+                            PrefRow {
+                                visible: dlg.g.mcp_server === true
+                                title: Core.tr(Core.uiLang, "Settings for other MCP clients")
+                                subtitle: Core.tr(Core.uiLang, "JSON with the address and the key (.mcp.json and similar)")
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Copy"); implicitHeight: 34; onClicked: { Mcp.copy(Mcp.clientJson); win.showToast(Core.tr(Core.uiLang, "Copied")) } }
+                            }
+                            PrefRow {
+                                visible: dlg.g.mcp_server === true
+                                title: Core.tr(Core.uiLang, "New key")
+                                subtitle: Core.tr(Core.uiLang, "Makes a new key; clients that used the old one must be added again.")
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "New key"); implicitHeight: 34; onClicked: Mcp.newToken() }
+                            }
+                        }
+
                         PrefGroup {
                             title: Core.tr(Core.uiLang, "This installation")
                             collapsible: true

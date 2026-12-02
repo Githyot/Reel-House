@@ -42,6 +42,7 @@
 #include "platform.h"
 #include "orbsitem.h"
 #include "bridge.h"
+#include "mcpserver.h"
 #ifdef REELHOUSE_VOICE_INPUT
 #include "voiceinput.h"
 #endif
@@ -279,6 +280,19 @@ int main(int argc, char *argv[]) {
     qmlRegisterSingletonInstance("Reelhouse", 1, 0, "Theme", &theme);
     qmlRegisterSingletonInstance("Reelhouse", 1, 0, "Core", &core);
     qmlRegisterSingletonInstance("Reelhouse", 1, 0, "Platform", &platform);
+    // Testing by Claude: a local MCP server (mcpserver.cpp), off unless Preferences > General > Advanced turns it on
+    // (general.mcp_server) or REELHOUSE_MCP=1. `Mcp` in QML shows its address and token.
+    QString mcpData;
+    if (char *d = rh_data_dir()) { mcpData = QString::fromUtf8(d); rh_free_str(d); }
+    McpServer mcp(mcpData, debugDir);
+    mcp.setCore([&core](const QVariantMap &c) { return core.cmd(c); }, [&core](const QString &n) { return core.state(n); });
+    mcp.setVersion(core.prefs().value("update").toMap().value("current").toString());
+    auto mcpApply = [&core, &mcp] {
+        const QVariantMap g = core.prefs().value("general").toMap();
+        mcp.configure(g.value("mcp_server").toBool(), g.value("mcp_port", 47615).toInt());
+    };
+    QObject::connect(&core, &CoreBridge::prefsChanged, &mcp, mcpApply);
+    qmlRegisterSingletonInstance("Reelhouse", 1, 0, "Mcp", &mcp);
     // Stop the video before the QML engine (and the video item) is destroyed: mpv stops asking for frames.
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &core, [&core] { core.cmd({{"cmd", "close_player"}}); });
 
@@ -341,6 +355,8 @@ int main(int argc, char *argv[]) {
     }
 #endif
     qInfo() << "started, theme" << theme.id() << "on" << platform.os();
+    mcp.setEngine(&engine);
+    mcpApply();
     // Testing aid: REELHOUSE_TEST_SHOT=<file.png> saves a picture of the window a few seconds after start and quits.
     if (const QString shot = qEnvironmentVariable("REELHOUSE_TEST_SHOT"); !shot.isEmpty()) {
         QTimer::singleShot(9000, &app, [&engine, shot] {
