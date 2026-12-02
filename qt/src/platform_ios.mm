@@ -2,6 +2,7 @@
 // home indicator) and the idle timer, for Platform (platform.cpp).
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <AVFoundation/AVFoundation.h>
 #include <QMarginsF>
 
 static UIWindow *reelhouseKeyWindow() {
@@ -57,4 +58,12 @@ void reelhouseIosLandscape(bool on) {
             [UIViewController attemptRotationToDeviceOrientation];
         }
     });
+}
+
+// The sound plays like a media app's (Playback): with the ring / silent switch on silent too (the lessons' sounds were
+// silent then), and it does not stop when the screen locks during a video.
+void reelhouseIosAudioSession() {
+    AVAudioSession *a = [AVAudioSession sharedInstance];
+    [a setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:nil];
+    [a setActive:YES error:nil];
 }

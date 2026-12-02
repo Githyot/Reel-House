@@ -32,6 +32,15 @@ Item {
             width: scroll.width - 2 * page.gutter
             spacing: Theme.mobile ? 24 : 30
 
+            // a phone: platforms, kinds and genres as chips, the desktop's Catalog menu without hunting for it
+            BrowseChips {
+                visible: Theme.mobile
+                width: parent.width
+                platform: page.platform
+                platforms: header.platforms
+                onPlatformChosen: function(name) { win.platform = name }
+                onCategoryChosen: function(name, kind) { win.openGenre(0, name, kind) }
+            }
             HeroBanner { visible: items.length > 0; width: parent.width; items: page.hero }
             ContinueRow { visible: items.length > 0; width: parent.width; items: page.home.continue !== undefined ? page.home.continue : [] }
             PosterRow { visible: items.length > 0; width: parent.width; title: Core.tr(Core.uiLang, "Favorites"); items: page.home.favorites !== undefined ? page.home.favorites : [] }

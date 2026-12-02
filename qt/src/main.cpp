@@ -109,6 +109,10 @@ static void logHandler(QtMsgType, const QMessageLogContext &, const QString &msg
     g_log->flush();
 }
 
+#if defined(Q_OS_IOS)
+void reelhouseIosAudioSession();  // platform_ios.mm
+#endif
+
 int main(int argc, char *argv[]) {
     static QFile logFile;
     // Every log of the app goes to one folder, `debug/` next to the program, so it is easy to send them all.
@@ -312,6 +316,7 @@ int main(int argc, char *argv[]) {
         }
     if (engine.rootObjects().isEmpty()) { qCritical() << "QML failed to load"; return 1; }
 #if defined(Q_OS_IOS)
+    reelhouseIosAudioSession();
     // iPhone: Qt shows the window maximized inside the safe area, which left empty bands over the Dynamic Island and the
     // home indicator. The window takes the whole screen instead and the pages keep clear of those parts themselves
     // (Theme.safe, fed from Platform.safeAreaInsets in Main.qml).

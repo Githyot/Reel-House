@@ -65,9 +65,12 @@ Rectangle {
     property real paneW: 0
     // the name of the page in the bar itself (GNOME's Study mode: no large titles there)
     property string barTitle: ""
-    color: side || floating ? "transparent" : Theme.c.headerbar
+    // iPhone (Liquid Glass): the bar is glass over the pages, without the hair line
+    readonly property bool liquid: hb.mobile && Theme.glass && Qt.platform.os === "ios"
+    color: side || floating || liquid ? "transparent" : Theme.c.headerbar
+    Glass { visible: hb.liquid && !hb.side && !hb.floating; anchors.fill: parent; radius: 0; level: "thin"; bordered: false; solid: Theme.c.headerbar }
 
-    Rectangle { visible: !hb.side && !hb.floating; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.c.headerLine }
+    Rectangle { visible: !hb.side && !hb.floating && !hb.liquid; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.c.headerLine }
 
     // dragging and maximizing like a title bar (floating: only over the pane, the rest belongs to the page)
     MouseArea {
@@ -114,7 +117,7 @@ Rectangle {
         FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !hb.mobile; kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
         MenuLabel {
             id: modeBtn
-            visible: hb.chrome && !hb.deep && !hb.side && !(hb.floating && hb.mobile)
+            visible: hb.chrome && !hb.deep && !hb.side && !hb.mobile   // a phone switches modes in More
             label: ({video: Core.tr(Core.uiLang, "Video"), images: Core.tr(Core.uiLang, "Images"), text: Core.tr(Core.uiLang, "Text"), study: Core.tr(Core.uiLang, "Study"), research: Core.tr(Core.uiLang, "Research")})[Core.manga.mode || "video"] || Core.tr(Core.uiLang, "Mode")
             ToolTip.visible: hovered && !modePop.visible
             ToolTip.text: Core.tr(Core.uiLang, "Video, Images (manga and comics) or Text (novels)")
@@ -342,7 +345,7 @@ Rectangle {
         }
         FlatButton {
             id: menuBtn
-            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))
+            visible: hb.chrome && !hb.side && !hb.mobile   // a phone has Preferences and About in More
             kind: "flat"
             glyph: "menu"
             iconSize: 22

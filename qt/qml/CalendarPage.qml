@@ -99,11 +99,12 @@ Item {
 
     Column {
         anchors.centerIn: parent
+        width: Math.min(460, page.width - 40)
         visible: page.cal.hasSeries === false
         spacing: 8
         Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "calendar"; size: 64; color: Theme.c.textDim }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Core.tr(Core.uiLang, "No series in your library"); color: Theme.c.text; font.pixelSize: 22; font.weight: Font.ExtraBold; font.family: Theme.type.family }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Core.tr(Core.uiLang, "Add series to your library to see when new episodes come out."); color: Theme.c.textDim; font.pixelSize: 15; font.family: Theme.type.family }
+        Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: Core.tr(Core.uiLang, "No series in your library"); color: Theme.c.text; font.pixelSize: 22; font.weight: Font.ExtraBold; font.family: Theme.type.family }
+        Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: Core.tr(Core.uiLang, "Add series to your library to see when new episodes come out."); color: Theme.c.textDim; font.pixelSize: 15; font.family: Theme.type.family }
     }
 
     Flickable {
@@ -135,7 +136,7 @@ Item {
                 }
                 FlatButton { id: nextBtn; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; kind: "circular"; glyph: "right"; implicitWidth: 36; implicitHeight: 36; background: Rectangle { radius: 18; color: nextBtn.hovered ? Theme.c.hover : "transparent" } onClicked: page.step(1) }
             }
-            Text { visible: !!page.cal.info; text: page.cal.info ? page.cal.info : ""; color: Theme.c.textDim; font.pixelSize: 13; font.family: Theme.type.family }
+            Text { visible: !!page.cal.info; width: parent.width; wrapMode: Text.Wrap; text: page.cal.info ? page.cal.info : ""; color: Theme.c.textDim; font.pixelSize: 13; font.family: Theme.type.family }
 
             // the month
             Grid {
@@ -204,6 +205,8 @@ Item {
             Text { topPadding: 10; text: Core.tr(Core.uiLang, "Coming up"); color: Theme.c.text; font.pixelSize: Theme.type.rowTitle.size; font.weight: Theme.type.rowTitle.weight || Font.ExtraBold; font.letterSpacing: Theme.type.rowTitle.letterSpacing || 0; font.family: Theme.type.display || Theme.type.family }
             Text {
                 visible: page.upcoming.length === 0
+                width: parent.width
+                wrapMode: Text.Wrap
                 text: page.cal.loading === true ? Core.tr(Core.uiLang, "Looking up release dates…") : Core.tr(Core.uiLang, "No upcoming episodes were announced for your series.")
                 color: Theme.c.textDim
                 font.pixelSize: 15

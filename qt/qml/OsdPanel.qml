@@ -40,7 +40,7 @@ Item {
             anchors { fill: parent; margins: 1 }
             radius: Math.max(0, pn.radius - 1)
             gradient: Gradient {
-                GradientStop { position: 0; color: "#17ffffff" }
+                GradientStop { position: 0; color: Qt.platform.os === "ios" ? "#2bffffff" : "#17ffffff" }
                 GradientStop { position: 0.45; color: "#00ffffff" }
             }
         }

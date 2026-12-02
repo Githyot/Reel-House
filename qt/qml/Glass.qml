@@ -14,7 +14,9 @@ Item {
     property bool shadow: false
     // Not on a phone (Theme.mobile): a blurred copy of the backdrop for every panel is too much for a phone GPU, so the
     // panel is the material's tint over the solid colour instead (iOS draws its sheets that way too).
-    readonly property bool on: Theme.glass && !Theme.mobile && Theme.backdrop !== null && width > 4 && height > 4
+    // iPhone (iOS 26 "Liquid Glass"): the real blur is kept on the phone too, with a brighter rim and a specular sheen
+    readonly property bool liquid: Theme.glass && Theme.mobile && Qt.platform.os === "ios"
+    readonly property bool on: Theme.glass && (!Theme.mobile || liquid) && Theme.backdrop !== null && width > 4 && height > 4
     readonly property var lv: (Theme.material.levels || ({}))[level] || ({})
     property rect area: Qt.rect(0, 0, 1, 1)
 
@@ -101,6 +103,25 @@ Item {
             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: g.radius * 0.6; rightMargin: g.radius * 0.6; topMargin: 1 }
             height: 1
             color: Theme.c.glassHighlight
+        }
+        // Liquid Glass: light pooling at the top like a lens, a darker foot, and a bright rim that fades down the sides
+        Rectangle {
+            visible: g.liquid
+            anchors.fill: parent
+            radius: g.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.scheme === "light" ? "#59ffffff" : "#26ffffff" }
+                GradientStop { position: 0.45; color: "#00ffffff" }
+                GradientStop { position: 1.0; color: Theme.scheme === "light" ? "#0d000000" : "#1f000000" }
+            }
+        }
+        Rectangle {
+            visible: g.liquid && g.bordered
+            anchors.fill: parent
+            radius: g.radius
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.scheme === "light" ? "#b3ffffff" : "#40ffffff"
         }
     }
 }
