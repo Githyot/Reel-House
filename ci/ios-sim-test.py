@@ -299,7 +299,8 @@ else:
             sources.append(("local mp4", local))
         else:
             log("ffmpeg not on the runner, skipping the local file")
-        sources.append(("HTTP sample", "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"))
+        # (Google's sample bucket answers 403 to the runners now)
+        sources.append(("HTTP sample", "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4"))
         for title, url in sources:
             r = tool("run_command", command={"cmd": "play_url", "url": url, "title": title})
             log(f"play {title}:", r[:200].replace("\n", " "))

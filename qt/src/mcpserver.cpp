@@ -707,24 +707,30 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
         if (scroller) --inScroll;
     };
     // a dialog that fills the window (Preferences on a phone) hides the pages under it: only it is checked then
+    // a dialog that fills the window (Preferences on a phone) hides the pages under it: only the Overlay is checked then.
+    // The Overlay (dialogs, menus) is a child of contentItem (Qt 6) or a sibling of it.
     bool covered = false;
     QStringList coverNote;
-    if (QQuickItem *ov = w->contentItem()->parentItem()) {
-        for (QQuickItem *k : ov->childItems()) {
-            if (k == w->contentItem()) continue;
-            for (QQuickItem *p : k->childItems()) {
-                if (!p->isVisible() || p->opacity() < 0.95) continue;
-                if (!QString::fromLatin1(p->metaObject()->className()).contains("Popup")) continue;   // not the dimmed scrim
-                const QRectF r = p->mapRectToScene(QRectF(0, 0, p->width(), p->height())).intersected(winRect);
-                if (r.width() * r.height() >= winRect.width() * winRect.height() * 0.75) covered = true;
-                coverNote << QStringLiteral("%1 %2x%3").arg(QString::fromLatin1(p->metaObject()->className())).arg(qRound(r.width())).arg(qRound(r.height()));
-            }
+    QQuickItem *overlay = nullptr;
+    QList<QQuickItem *> places = w->contentItem()->childItems();
+    if (QQuickItem *root = w->contentItem()->parentItem()) places += root->childItems();
+    for (QQuickItem *k : places)
+        if (QString::fromLatin1(k->metaObject()->className()).contains("Overlay")) { overlay = k; break; }
+    if (overlay) {
+        for (QQuickItem *p : overlay->childItems()) {
+            if (!p->isVisible() || p->opacity() < 0.95) continue;
+            if (!QString::fromLatin1(p->metaObject()->className()).contains("Popup")) continue;   // not the dimmed scrim
+            const QRectF r = p->mapRectToScene(QRectF(0, 0, p->width(), p->height())).intersected(winRect);
+            if (r.width() * r.height() >= winRect.width() * winRect.height() * 0.75) covered = true;
+            coverNote << QStringLiteral("%1 %2x%3").arg(QString::fromLatin1(p->metaObject()->className())).arg(qRound(r.width())).arg(qRound(r.height()));
         }
     }
-    if (!covered) walk(w->contentItem(), winRect, 1.0);
-    if (QQuickItem *ov = w->contentItem()->parentItem()) {  // the Overlay (dialogs, menus) is a sibling of contentItem
-        for (QQuickItem *k : ov->childItems())
-            if (k != w->contentItem()) walk(k, winRect, 1.0);
+    if (covered) walk(overlay, winRect, 1.0);
+    else {
+        walk(w->contentItem(), winRect, 1.0);
+        if (QQuickItem *root = w->contentItem()->parentItem())
+            for (QQuickItem *k : root->childItems())
+                if (k != w->contentItem()) walk(k, winRect, 1.0);
     }
     QStringList over;
     for (int i = 0; i < texts.size(); ++i)
