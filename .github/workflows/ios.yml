@@ -118,7 +118,7 @@ jobs:
           java-version: "21"
       # Libdovi (Rust, inside MPVKit) carries its own copy of the Rust std's rust_eh_personality; with the Java VM
       # linked in, ld loads it next to the core's and stops on a duplicate symbol. Made weak, the core's copy wins.
-      - name: MPVKit: weaken Libdovi's rust_eh_personality
+      - name: "MPVKit, weaken the rust_eh_personality of Libdovi"
         run: |
           OC="$(ls /opt/homebrew/opt/llvm*/bin/llvm-objcopy 2>/dev/null | head -n1 || true)"
           if [ -z "$OC" ]; then brew install --quiet llvm >/dev/null 2>&1 || true; OC="$(ls /opt/homebrew/opt/llvm*/bin/llvm-objcopy | head -n1)"; fi
