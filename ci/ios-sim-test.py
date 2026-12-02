@@ -196,11 +196,17 @@ else:
     if alive() and len(HUNG) <= 2:
         def ev(expr):
             return tool("qml_eval", expression=expr)
+        def ev_json(expr):
+            # qml_eval hands back a JSON string; a JSON.stringify result comes back quoted once more
+            v = json.loads(ev(expr))
+            return json.loads(v) if isinstance(v, str) else v
         try:
-            geo = json.loads(ev("JSON.stringify({w: win.width, h: win.height, sw: win.screen.width, sh: win.screen.height, safe: Platform.safeAreaInsets, themeSafe: Theme.safe})"))
+            geo = ev_json("JSON.stringify({w: win.width, h: win.height, sw: win.screen.width, sh: win.screen.height, safe: Platform.safeAreaInsets, themeSafe: Theme.safe})")
         except Exception as e:
             geo = {}
             log("geometry read failed:", e)
+        if not isinstance(geo, dict):
+            geo = {}
         log("window vs screen:", json.dumps(geo))
         if geo and (abs(geo.get("w", 0) - geo.get("sw", 0)) > 1 or abs(geo.get("h", 0) - geo.get("sh", 0)) > 1):
             problems.append(f"the app does not fill the screen: window {geo.get('w')}x{geo.get('h')}, screen {geo.get('sw')}x{geo.get('sh')}")
@@ -218,7 +224,7 @@ else:
         # every page of Preferences, as its own list names them
         screens.append(("prefs", "win.openPrefs('general')"))
         try:
-            modes = json.loads(ev("JSON.stringify(prefs.modes.map(function(m) { return {id: m.id, pages: prefs.pagesOf(m.id).map(function(p) { return p.id }) } }))"))
+            modes = ev_json("JSON.stringify(prefs.modes.map(function(m) { return {id: m.id, pages: prefs.pagesOf(m.id).map(function(p) { return p.id }) } }))")
         except Exception as e:
             modes = []
             log("prefs pages unknown:", e)
