@@ -122,7 +122,6 @@ qt_add_resources(reelhouse-qt "app" PREFIX "/" FILES
     icon/reelhouse-icon.png
     icon/reelhouse-round-512.png
     qml/AboutDialog.qml
-    qml/BrowseChips.qml
     qml/Accel.js
     qml/AndroidColorPicker.qml
     qml/AnkiPanel.qml

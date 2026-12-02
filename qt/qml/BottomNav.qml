@@ -143,12 +143,12 @@ Rectangle {
             id: moreDest
             width: row.cellW
             icon: "more"; label: Core.tr(Core.uiLang, "More")
-            badge: Core.notices.items !== undefined && Core.notices.items.length > 0
-            onActivated: morePop.openBelow(moreDest, true)
+            onActivated: morePop.openAbove(moreDest, true, bn.liquid ? 14 : 6)
             Popover {
                 id: morePop
+                compact: true          // a small menu over the tab bar at the right, the rest of the screen still usable
                 contentItem: Column {
-                    width: 280
+                    width: 230
                     Repeater {
                         model: {
                             var m = []
@@ -159,19 +159,14 @@ Rectangle {
                             m.push({key: "mode:study", label: Core.tr(Core.uiLang, "Study"), icon: "study", on: bn.mode === "study"})
                             m.push({key: "mode:research", label: Core.tr(Core.uiLang, "Research"), icon: "globe", on: bn.mode === "research"})
                             m.push({key: "sep", label: "", icon: "", on: false})
-                            m.push({key: "profiles", label: Core.tr(Core.uiLang, "Profiles"), icon: "person", on: false})
-                            if (!bn.modal) m.push({key: "catalog", label: bn.platform === "" ? Core.tr(Core.uiLang, "Catalog") : bn.platform, icon: "list", on: false})
-                            m.push({key: "bell", label: Core.tr(Core.uiLang, "Notifications"), icon: "bell", on: false})
-                            m.push({key: "reload", label: Core.tr(Core.uiLang, "Reload the covers and pictures"), icon: "refresh", on: false})
+                            // HP (2026-12-02): More holds the modes and Preferences; the rest is in Preferences > General
                             m.push({key: "prefs", label: Core.tr(Core.uiLang, "Preferences"), icon: "settings", on: false})
-                            m.push({key: "about", label: Core.tr(Core.uiLang, "About Reelhouse"), icon: "info", on: false})
-                            if (Qt.platform.os !== "ios") m.push({key: "quit", label: Core.tr(Core.uiLang, "Quit"), icon: "close", on: false})   // iOS apps never quit themselves (HIG)
                             return m
                         }
                         delegate: Rectangle {
                             required property var modelData
                             readonly property bool sep: modelData.key === "sep"
-                            width: 280; height: sep ? 9 : (bn.ios ? 44 : 56); radius: bn.ios ? Theme.shape.control : 28
+                            width: 230; height: sep ? 9 : (bn.ios ? 44 : 56); radius: bn.ios ? Theme.shape.control : 28
                             color: sep ? "transparent" : (modelData.on ? (Theme.c.secondaryContainer !== undefined ? Theme.c.secondaryContainer : Theme.c.sidebarSelected) : (mArea.containsMouse || mArea.pressed ? Theme.c.hover : "transparent"))
                             Rectangle { visible: sep; anchors.centerIn: parent; width: parent.width - 32; height: 1; color: Theme.c.divider }
                             Icon { id: mi; visible: !sep; x: 16; anchors.verticalCenter: parent.verticalCenter; name: modelData.icon; size: 22; color: bn.ios && !modelData.on ? Theme.c.accent : Theme.c.text }

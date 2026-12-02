@@ -221,6 +221,36 @@ Popup {
                     visible: dlg.cur === "look"
                     width: parent.width
                     spacing: 26
+                    // a phone: what More used to hold besides the modes (HP: More = modes + Preferences, the rest lives here)
+                    PrefGroup {
+                        visible: Theme.mobile
+                        title: Core.tr(Core.uiLang, "App")
+                        PrefRow {
+                            id: notesRow
+                            readonly property int count: Core.notices.items !== undefined ? Core.notices.items.length : 0
+                            title: Core.tr(Core.uiLang, "Notifications")
+                            subtitle: count > 0 ? "" + count : ""
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open"); onClicked: prefBell.openBelow(notesRow, true) }
+                        }
+                        PrefRow {
+                            id: profRow
+                            first: false
+                            title: Core.tr(Core.uiLang, "Profiles")
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open"); onClicked: prefProfiles.openBelow(profRow, true) }
+                        }
+                        PrefRow {
+                            first: false
+                            title: Core.tr(Core.uiLang, "Reload the covers and pictures")
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; glyph: "refresh"; implicitWidth: 40; onClicked: Core.reloadPictures() }
+                        }
+                        PrefRow {
+                            first: false
+                            title: Core.tr(Core.uiLang, "About Reelhouse")
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open"); onClicked: about.open() }
+                        }
+                        BellPopover { id: prefBell }
+                        ProfilePopover { id: prefProfiles }
+                    }
                     PrefGroup {
                         title: Core.tr(Core.uiLang, "Appearance")
                         // The style is the whole look of the app: layout, materials, shapes and type (qt/themes/*.json).
