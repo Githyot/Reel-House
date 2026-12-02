@@ -68,6 +68,25 @@ Rectangle {
     property string barTitle: ""
     // iPhone (Liquid Glass): the bar is glass over the pages, without the hair line
     readonly property bool liquid: hb.mobile && Theme.glass && Qt.platform.os === "ios"
+    // iPhone: the Catalog and the bell are UIKit's own Liquid Glass buttons (NativeBars.qml) at the place of these
+    readonly property bool nativeOn: hb.liquid && Platform.nativeBars === true
+    function nativeButtons() {
+        const out = []
+        const put = (b, id, title, symbol, label, right) => {
+            const vis = b.visible && b.width > 0 && b.height > 0
+            const p = vis ? b.mapToItem(null, 0, 0) : Qt.point(0, 0)
+            const h = Math.min(b.height, 38)
+            out.push({ id: id, title: title, symbol: symbol, label: label, symbolRight: !!right, visible: vis,
+                       x: p.x, y: p.y + (b.height - h) / 2, w: Math.max(b.width, h), h: h })
+        }
+        put(catBtn, "catalog", catBtn.label, "chevron.down", Core.tr(Core.uiLang, "Catalog"), true)
+        put(bellBtn, "bell", bellBtn.count > 0 ? "" + bellBtn.count : "", bellBtn.count > 0 ? "bell.badge" : "bell", Core.tr(Core.uiLang, "Notifications"))
+        return out
+    }
+    function nativeTap(id) {
+        if (id === "catalog") { if (catPop.opened) catPop.close(); else catPop.openBelow(catBtn) }
+        else if (id === "bell") { if (bellPop.opened) bellPop.close(); else bellPop.openBelow(bellBtn, true) }
+    }
     color: side || floating || liquid ? "transparent" : Theme.c.headerbar
     Glass { visible: hb.liquid && !hb.side && !hb.floating; anchors.fill: parent; radius: 0; level: "thin"; bordered: false; solid: Theme.c.headerbar }
 
@@ -147,6 +166,7 @@ Rectangle {
         }
         MenuLabel {
             id: catBtn
+            opacity: hb.nativeOn ? 0 : 1
             // a phone: the Catalog sits where the mode menu was (HP 2026-12-02)
             visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.deep
             label: hb.platform === "" ? Core.tr(Core.uiLang, "Catalog") : hb.platform
@@ -319,6 +339,7 @@ Rectangle {
         PomodoroButton { visible: hb.chrome && !hb.side && !hb.mobile; anchors.verticalCenter: parent.verticalCenter }
         FlatButton {
             id: bellBtn
+            opacity: hb.nativeOn ? 0 : 1
             visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))   // HP: the bell stays at the top right on the iPhone too
             kind: "flat"
             readonly property int count: Core.notices.items !== undefined ? Core.notices.items.length : 0

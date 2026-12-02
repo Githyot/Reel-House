@@ -163,6 +163,7 @@ qt_add_resources(reelhouse-qt "app" PREFIX "/" FILES
     qml/GenreChip.qml
     qml/GenrePage.qml
     qml/Glass.qml
+    qml/NativeBars.qml
     qml/GnomeColorPicker.qml
     qml/HScrollList.qml
     qml/HeroBanner.qml
@@ -542,7 +543,18 @@ endif()
 if(IOS)
     set(REELHOUSE_BUNDLE_ID "org.reelhouse.app" CACHE STRING "Bundle identifier of the iOS app")
     set(REELHOUSE_IOS_TEAM "" CACHE STRING "Apple Developer team id for signing (empty = unsigned build)")
-    target_sources(reelhouse-qt PRIVATE src/platform_ios.mm ios/Assets.xcassets)
+    target_sources(reelhouse-qt PRIVATE src/platform_ios.mm src/nativebars_ios.mm ios/Assets.xcassets)
+    set_source_files_properties(src/nativebars_ios.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    # Liquid Glass refraction (Glass.qml on the iPhone): compiled to qrc:/shaders/liquidglass.frag.qsb when Qt Shader
+    # Tools is installed (the qsb tool of the host Qt); without it the glass stays frosted.
+    find_package(Qt6 QUIET COMPONENTS ShaderTools)
+    if(Qt6ShaderTools_FOUND)
+        qt_add_shaders(reelhouse-qt "liquidglass" PREFIX "/" FILES shaders/liquidglass.frag)
+        target_compile_definitions(reelhouse-qt PRIVATE REELHOUSE_LIQUID_SHADER)
+        message(STATUS "Liquid Glass shader: on")
+    else()
+        message(STATUS "Liquid Glass shader: off (no Qt Shader Tools)")
+    endif()
     set_source_files_properties(ios/Assets.xcassets PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     # Manga extensions inside the app (src/exthost_ios.rs, src/extjvm_ios.mm): Eclipse OpenJ9 (interpreter only) and
     # the Oneechan extension host, built by .github/workflows/ios-jvm.yml into one folder: libopenj9.a (the VM and the

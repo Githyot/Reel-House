@@ -1,0 +1,72 @@
+import QtQuick
+import QtQuick.Controls
+import Reelhouse 1.0
+
+// iPhone: the tab bar and the top buttons (Catalog, bell) are UIKit's own Liquid Glass over the Qt view
+// (Platform.setNativeTabBar / setNativeButtons, nativebars_ios.mm). The QML bar and buttons stay in place, unseen, for
+// the layout; this keeps the native ones on top of them: same place, same items, the selected tab, the colours of the
+// theme. A native piece hides while its QML twin is hidden (player, reader, a deep page) or while a sheet or dialog
+// lies over its place (UIKit draws above every QML popup). Taps come back here and go to the QML twin.
+Item {
+    id: nb
+    property Item nav: null
+    property Item head: null
+    readonly property bool on: Platform.nativeBars === true && nav !== null && nav.nativeOn === true
+    property string lastTab: ""
+    property string lastButtons: ""
+
+    function hit(a, b) {
+        return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    }
+    // what QML shows in its overlay (popups, sheets, dialogs and their dimmers), a little smaller than drawn
+    function covers() {
+        const out = []
+        const ov = nb.Overlay.overlay
+        if (!ov) return out
+        for (let i = 0; i < ov.children.length; ++i) {
+            const c = ov.children[i]
+            if (!c.visible || c.opacity < 0.05 || c.width < 2 || c.height < 2) continue
+            const p = c.mapToItem(null, 0, 0)
+            out.push(Qt.rect(p.x + 4, p.y + 4, c.width - 8, c.height - 8))
+        }
+        return out
+    }
+    function free(r, cov) {
+        for (let i = 0; i < cov.length; ++i) if (hit(r, cov[i])) return false
+        return true
+    }
+    function sync() {
+        if (!nb.on) {
+            if (nb.lastTab !== "off") {
+                Platform.setNativeTabBar({ visible: false })
+                Platform.setNativeButtons([])
+                nb.lastTab = "off"; nb.lastButtons = ""
+            }
+            return
+        }
+        const cov = covers()
+        const dark = Theme.scheme !== "light"
+        const ink = "" + Theme.c.text
+        const r = nav.capsuleRect()
+        const tab = { visible: nav.visible && nav.opacity > 0.05 && free(r, cov), x: r.x, y: r.y, w: r.width, h: r.height,
+                      dark: dark, accent: "" + Theme.c.accent, ink: "" + Theme.c.textDim, items: nav.nativeItems() }
+        const k = JSON.stringify(tab)
+        if (k !== nb.lastTab) { nb.lastTab = k; Platform.setNativeTabBar(tab) }
+
+        const btns = head ? head.nativeButtons() : []
+        for (let i = 0; i < btns.length; ++i) {
+            const b = btns[i]
+            b.visible = b.visible && head.opacity > 0.05 && free(Qt.rect(b.x, b.y, b.w, b.h), cov)
+            b.dark = dark
+            b.ink = ink
+        }
+        const kb = JSON.stringify(btns)
+        if (kb !== nb.lastButtons) { nb.lastButtons = kb; Platform.setNativeButtons(btns) }
+    }
+    Timer { interval: 100; repeat: true; running: nb.on || nb.lastTab !== "off"; triggeredOnStart: true; onTriggered: nb.sync() }
+    Connections {
+        target: Platform
+        function onNativeTab(id) { if (nb.nav) nb.nav.nativeActivate(id); Qt.callLater(nb.sync) }
+        function onNativeButton(id) { if (nb.head) nb.head.nativeTap(id); Qt.callLater(nb.sync) }
+    }
+}

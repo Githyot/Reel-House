@@ -210,6 +210,25 @@ else:
         log("window vs screen:", json.dumps(geo))
         if geo and (abs(geo.get("w", 0) - geo.get("sw", 0)) > 1 or abs(geo.get("h", 0) - geo.get("sh", 0)) > 1):
             problems.append(f"the app does not fill the screen: window {geo.get('w')}x{geo.get('h')}, screen {geo.get('sw')}x{geo.get('sh')}")
+        # Liquid Glass: Apple's own tab bar and top buttons (NativeBars.qml) and the refraction shader (Glass.qml)
+        try:
+            time.sleep(1)
+            nb = ev_json("JSON.stringify({native: Platform.nativeBars, shader: Platform.liquidShader, on: nativeBars.on, "
+                         "tab: nativeBars.lastTab.length > 5 ? JSON.parse(nativeBars.lastTab).visible : null, "
+                         "buttons: nativeBars.lastButtons.length > 5 ? JSON.parse(nativeBars.lastButtons).map(function(b) { return b.id + ':' + b.visible }) : []})")
+            log("liquid glass:", json.dumps(nb))
+            if isinstance(nb, dict) and nb.get("on"):
+                if nb.get("tab") is not True:
+                    problems.append("the native tab bar is not shown on the start page")
+                ev("win.tab = 'discover'; Platform.nativeTab('library')")
+                time.sleep(1)
+                landed = ev_json("JSON.stringify(win.tab)")
+                log("native tab bar tap -> library:", landed)
+                if landed != "library":
+                    problems.append(f"a tap on the native tab bar did not switch the page (tab is {landed})")
+                ev("win.tab = 'discover'")
+        except Exception as e:
+            log("liquid glass read failed:", e)
         safe = (geo or {}).get("safe") or {}
         st, sb = float(safe.get("top") or 0), float(safe.get("bottom") or 0)
         screens = [("video", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"),

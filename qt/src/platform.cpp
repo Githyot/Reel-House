@@ -6,6 +6,7 @@
 #include <QScreen>
 #include <QStandardPaths>
 #include <QDebug>
+#include <functional>
 
 extern "C" {
 #include "bridge.h"
@@ -22,6 +23,9 @@ extern "C" {
 QMarginsF reelhouseIosSafeArea();
 void reelhouseIosKeepScreenOn(bool on);
 void reelhouseIosLandscape(bool on);
+// nativebars_ios.mm: the tab bar and the top buttons in UIKit's Liquid Glass
+void reelhouseIosTabBar(const QVariantMap &spec, std::function<void(const QString &)> onTap);
+void reelhouseIosButtons(const QVariantList &spec, std::function<void(const QString &)> onTap);
 #endif
 
 Platform::Platform(QObject *parent) : QObject(parent) {
@@ -176,4 +180,30 @@ QVariantMap Platform::folders() const {
             {"temp", loc(QStandardPaths::TempLocation)},        {"downloads", loc(QStandardPaths::DownloadLocation)},
             {"movies", loc(QStandardPaths::MoviesLocation)},    {"pictures", loc(QStandardPaths::PicturesLocation)},
             {"documents", loc(QStandardPaths::DocumentsLocation)}};
+}
+
+bool Platform::nativeBars() const {
+#ifdef Q_OS_IOS
+    return qEnvironmentVariable("REELHOUSE_NATIVE_BARS") != QLatin1String("0");
+#else
+    return false;
+#endif
+}
+
+void Platform::setNativeTabBar(const QVariantMap &spec) {
+#ifdef Q_OS_IOS
+    QPointer<Platform> self(this);
+    reelhouseIosTabBar(spec, [self](const QString &id) { if (self) emit self->nativeTab(id); });
+#else
+    Q_UNUSED(spec);
+#endif
+}
+
+void Platform::setNativeButtons(const QVariantList &spec) {
+#ifdef Q_OS_IOS
+    QPointer<Platform> self(this);
+    reelhouseIosButtons(spec, [self](const QString &id) { if (self) emit self->nativeButton(id); });
+#else
+    Q_UNUSED(spec);
+#endif
 }

@@ -46,6 +46,41 @@ Rectangle {
     onMtabChanged: Qt.callLater(row.place)
     onStudyViewChanged: Qt.callLater(row.place)
     onModeChanged: Qt.callLater(row.place)
+    readonly property var tabs: bn.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}].concat(bn.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : bn.modal
+        ? [{id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "bookmark"}, {id: "explore", label: Core.tr(Core.uiLang, "Explore"), icon: "compass"}, {id: "history", label: Core.tr(Core.uiLang, "History"), icon: "history"}]
+        : [{id: "discover", label: Core.tr(Core.uiLang, "Discover"), icon: "compass"}, {id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "star"}, {id: "calendar", label: Core.tr(Core.uiLang, "Calendar"), icon: "calendar"}]
+    function selOf(id) {
+        return bn.study ? (bn.studyView === "learn" || bn.studyView === "talk" || bn.studyView === "time" ? bn.studyView : "decks") === id
+                        : (bn.modal ? bn.mtab : bn.tab) === id
+    }
+    // iPhone: the bar is UIKit's own Liquid Glass (nativebars_ios.mm, NativeBars.qml); this one keeps the layout, the
+    // More menu's anchor and the tests' hooks, unseen
+    readonly property bool nativeOn: bn.liquid && Platform.nativeBars === true
+    // SF Symbols for the native bar (the app's icons are drawn by Icon.qml)
+    readonly property var symbols: ({ compass: "safari", star: "star", calendar: "calendar", bookmark: "books.vertical",
+        history: "clock.arrow.circlepath", study: "rectangle.stack", puzzle: "puzzlepiece", message: "bubble.left.and.bubble.right",
+        stats: "chart.bar", search: "magnifyingglass", more: "ellipsis" })
+    function nativeItems() {
+        const out = []
+        for (let i = 0; i < bn.tabs.length; ++i) {
+            const t = bn.tabs[i]
+            out.push({ id: t.id, label: t.label, symbol: bn.symbols[t.icon] || "circle", sel: bn.selOf(t.id) })
+        }
+        if (!bn.modal) out.push({ id: "search", label: Core.tr(Core.uiLang, "Search"), symbol: bn.symbols.search, sel: bn.tab === "search" })
+        out.push({ id: "more", label: Core.tr(Core.uiLang, "More"), symbol: bn.symbols.more, sel: false })
+        return out
+    }
+    // where the glass capsule is in the window
+    function capsuleRect() { const p = capsule.mapToItem(null, 0, 0); return Qt.rect(p.x, p.y, capsule.width, capsule.height) }
+    function nativeActivate(id) {
+        if (id === "more") { if (morePop.opened) morePop.close(); else bn.openMore() }
+        else { morePop.close(); nativeGo(id) }
+    }
+    function nativeGo(id) {
+        if (id === "search") bn.searchToggled()
+        else if (bn.modal) bn.modeTabSelected(id)
+        else bn.tabSelected(id)
+    }
     readonly property real capH: 62
     readonly property real capSide: 16
     height: liquid ? capH + Math.max(10, safeBottom) : barH + safeBottom
@@ -54,7 +89,7 @@ Rectangle {
     Rectangle { visible: bn.ios && !bn.liquid; anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.c.separator !== undefined ? Theme.c.separator : Theme.c.divider }
     Glass {
         id: capsule
-        visible: bn.liquid
+        visible: bn.liquid && !bn.nativeOn
         x: bn.capSide
         width: bn.width - 2 * bn.capSide
         height: bn.capH
@@ -65,7 +100,7 @@ Rectangle {
     }
     // the selected place: a lighter drop of glass that slides between the tabs
     Rectangle {
-        visible: bn.liquid && row.selX >= 0
+        visible: bn.liquid && !bn.nativeOn && row.selX >= 0
         x: row.x + row.selX + 4
         y: 5
         width: row.selW - 8
@@ -112,6 +147,7 @@ Rectangle {
 
     Row {
         id: row
+        opacity: bn.nativeOn ? 0 : 1
         anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: bn.liquid ? bn.capSide + 4 : 0; rightMargin: bn.liquid ? bn.capSide + 4 : 0 }
         readonly property int n: bn.study ? (bn.talkTab ? 5 : 4) : (bn.modal ? 4 : 5)
         readonly property real cellW: width / n
@@ -128,14 +164,12 @@ Rectangle {
         onWidthChanged: Qt.callLater(place)
         Component.onCompleted: Qt.callLater(place)
         Repeater {
-            model: bn.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}].concat(bn.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : bn.modal
-                ? [{id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "bookmark"}, {id: "explore", label: Core.tr(Core.uiLang, "Explore"), icon: "compass"}, {id: "history", label: Core.tr(Core.uiLang, "History"), icon: "history"}]
-                : [{id: "discover", label: Core.tr(Core.uiLang, "Discover"), icon: "compass"}, {id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "star"}, {id: "calendar", label: Core.tr(Core.uiLang, "Calendar"), icon: "calendar"}]
+            model: bn.tabs
             delegate: Dest {
                 required property var modelData
                 width: row.cellW
                 icon: modelData.icon; label: modelData.label
-                sel: bn.study ? (bn.studyView === "learn" || bn.studyView === "talk" || bn.studyView === "time" ? bn.studyView : "decks") === modelData.id : (bn.modal ? bn.mtab : bn.tab) === modelData.id
+                sel: bn.selOf(modelData.id)
                 onActivated: bn.modal ? bn.modeTabSelected(modelData.id) : bn.tabSelected(modelData.id)
             }
         }

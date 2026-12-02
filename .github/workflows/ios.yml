@@ -14,7 +14,7 @@ on:
         required: false
         default: ""
   push:
-    branches: ["ci/ios-ipa", "ci/ios-extensions"]
+    branches: ["ci/ios-ipa", "ci/ios-extensions", "ci/ios-glass"]
 permissions:
   contents: write
   actions: read
@@ -55,6 +55,7 @@ jobs:
           host: mac
           target: desktop
           arch: clang_64
+          modules: qtshadertools
           dir: ${{ runner.temp }}/qt
           cache: true
       - name: Qt for iOS
@@ -64,6 +65,7 @@ jobs:
           host: mac
           target: ios
           arch: ios
+          modules: qtshadertools
           dir: ${{ runner.temp }}/qt
           cache: true
       - name: Rust for iOS

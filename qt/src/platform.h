@@ -27,6 +27,11 @@ class Platform : public QObject {
     Q_PROPERTY(bool isIOS READ isIOS CONSTANT)
     // the manga extensions run inside the app (Android always; iPhone builds that carry the Java VM, REELHOUSE_IOS_JVM)
     Q_PROPERTY(bool extensionsInApp READ extensionsInApp CONSTANT)
+    // the Liquid Glass refraction shader was compiled in (qt/shaders/liquidglass.frag, needs Qt Shader Tools)
+    Q_PROPERTY(bool liquidShader READ liquidShader CONSTANT)
+    // iPhone: the tab bar and the top buttons are UIKit's own Liquid Glass over the Qt view (nativebars_ios.mm,
+    // NativeBars.qml); REELHOUSE_NATIVE_BARS=0 keeps the QML ones
+    Q_PROPERTY(bool nativeBars READ nativeBars CONSTANT)
     Q_PROPERTY(bool isDesktop READ isDesktop CONSTANT)
     Q_PROPERTY(bool isWindows READ isWindows CONSTANT)
     Q_PROPERTY(bool isLinux READ isLinux CONSTANT)
@@ -65,6 +70,13 @@ public:
         return false;
 #endif
     }
+    static constexpr bool liquidShader() {
+#ifdef REELHOUSE_LIQUID_SHADER
+        return true;
+#else
+        return false;
+#endif
+    }
     static constexpr bool isDesktop() { return !isMobile(); }
     static constexpr bool isWindows() {
 #ifdef Q_OS_WIN
@@ -88,6 +100,7 @@ public:
 #endif
     }
     QString os() const;
+    bool nativeBars() const;
     bool touch() const { return m_touch; }
     bool tv() const { return m_tv; }
     QVariantMap safeAreaInsets() const { return m_safeArea; }
@@ -109,10 +122,18 @@ public:
     static bool installApk(const QString &path);
     // The folders of this system: {data, cache, temp, downloads, movies, pictures, documents}.
     Q_INVOKABLE QVariantMap folders() const;
+    // iPhone (nativeBars): where the native tab bar goes and what it shows, {visible, x, y, w, h, dark, accent, ink,
+    // items: [{id, label, symbol, sel}]}, and the native top buttons, [{id, title, symbol, label, x, y, w, h, visible,
+    // dark, ink}]. Nothing elsewhere.
+    Q_INVOKABLE void setNativeTabBar(const QVariantMap &spec);
+    Q_INVOKABLE void setNativeButtons(const QVariantList &spec);
 
 signals:
     void touchChanged();
     void safeAreaChanged();
+    // a tap on the native tab bar / a native top button (the id given above)
+    void nativeTab(const QString &id);
+    void nativeButton(const QString &id);
 
 private:
     void detectTouch();

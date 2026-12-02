@@ -707,6 +707,8 @@ ApplicationWindow {
         onPrefsRequested: win.openPrefs("general")
         onAboutRequested: about.open()
     }
+    // iPhone: Apple's own Liquid Glass for the tab bar and the top buttons (UIKit over the Qt view)
+    NativeBars { id: nativeBars; nav: bottomNav; head: header }
 
     // Android: the navigation rail
     RailNav {
