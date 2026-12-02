@@ -520,7 +520,7 @@ ApplicationWindow {
         }
         Item {
             id: body
-            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.bottomBar ? bottomNav.height : 0; top: parent.top; topMargin: (win.chromeFloats ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
+            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.bottomBar ? (bottomNav.liquid ? bottomNav.height - 26 : bottomNav.height) : 0; top: parent.top; topMargin: (win.chromeFloats ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
             // Apple: a large title over the pages of the sidebar (Discover, Library, Calendar; Library, Explore, History).
             // A phone: every theme has the large title (Material "top app bar, large", iOS large title).
             readonly property bool largeTitle: (Theme.layout.largeTitles === true || Theme.mobile) && win.top === "home" && win.modeDepth === 0 && win.tab !== "search" && !win.studySession && !win.research
@@ -658,7 +658,7 @@ ApplicationWindow {
         visible: win.searchOpen && win.top === "home" && !win.inPlayer && !win.images && !win.texts && !win.study && !win.research
         anchors { left: parent.left; leftMargin: win.headX; right: parent.right; top: header.bottom }
         height: Theme.mobile ? 60 : 52
-        color: Theme.c.headerbar
+        color: bottomNav.liquid ? "transparent" : Theme.c.headerbar
         z: 4
         TextField {
             id: searchField
@@ -675,7 +675,12 @@ ApplicationWindow {
             font.family: Theme.type.family
             selectByMouse: true
             leftPadding: 38
-            background: Rectangle { radius: Theme.shape.control; color: Theme.c.fill3; border.width: searchField.activeFocus ? 2 : 0; border.color: Theme.c.accent }
+            background: Item {
+                // iPhone: a glass capsule (Liquid Glass); elsewhere the theme's filled field
+                Glass { visible: bottomNav.liquid; anchors.fill: parent; radius: height / 2; level: "thin"; solid: Theme.c.fill3 }
+                Rectangle { visible: !bottomNav.liquid; anchors.fill: parent; radius: Theme.shape.control; color: Theme.c.fill3 }
+                Rectangle { anchors.fill: parent; radius: bottomNav.liquid ? height / 2 : Theme.shape.control; color: "transparent"; border.width: searchField.activeFocus ? 2 : 0; border.color: Theme.c.accent }
+            }
             Icon { name: "search"; size: 16; color: Theme.c.textDim; anchors { left: parent.left; leftMargin: 11; verticalCenter: parent.verticalCenter } }
             onAccepted: if (text.trim() !== "") { win.tab = "search"; Core.cmd({cmd: "search", q: text.trim()}) }
             Keys.onEscapePressed: win.searchOpen = false

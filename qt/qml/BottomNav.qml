@@ -39,10 +39,43 @@ Rectangle {
     readonly property real safeBottom: Theme.safe !== undefined && Theme.safe.bottom !== undefined ? Theme.safe.bottom : 0
     readonly property int barH: mob.barH !== undefined ? mob.barH : (ios ? 49 : 80)
     readonly property int labelSize: mob.navLabel !== undefined ? mob.navLabel : (ios ? 11 : 12)
-    height: barH + safeBottom
-    color: Theme.c.tabBar !== undefined ? Theme.c.tabBar : Theme.c.surface
+    // iPhone (iOS 26 Liquid Glass): the tab bar floats as a glass capsule over the pages, clear of the screen edges
+    readonly property bool liquid: bn.ios && Theme.glass && Qt.platform.os === "ios"
+    onTabChanged: Qt.callLater(row.place)
+    onMtabChanged: Qt.callLater(row.place)
+    onStudyViewChanged: Qt.callLater(row.place)
+    onModeChanged: Qt.callLater(row.place)
+    readonly property real capH: 62
+    readonly property real capSide: 16
+    height: liquid ? capH + Math.max(10, safeBottom) : barH + safeBottom
+    color: liquid ? "transparent" : (Theme.c.tabBar !== undefined ? Theme.c.tabBar : Theme.c.surface)
     // iOS: the hair line along the top of the tab bar
-    Rectangle { visible: bn.ios; anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.c.separator !== undefined ? Theme.c.separator : Theme.c.divider }
+    Rectangle { visible: bn.ios && !bn.liquid; anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.c.separator !== undefined ? Theme.c.separator : Theme.c.divider }
+    Glass {
+        id: capsule
+        visible: bn.liquid
+        x: bn.capSide
+        width: bn.width - 2 * bn.capSide
+        height: bn.capH
+        radius: height / 2
+        level: "regular"
+        solid: Theme.c.window
+        shadow: true
+    }
+    // the selected place: a lighter drop of glass that slides between the tabs
+    Rectangle {
+        visible: bn.liquid && row.selX >= 0
+        x: row.x + row.selX + 4
+        y: 5
+        width: row.selW - 8
+        height: bn.capH - 10
+        radius: height / 2
+        color: Theme.scheme === "light" ? "#1a000000" : "#24ffffff"
+        border.width: 1
+        border.color: Theme.scheme === "light" ? "#14000000" : "#1fffffff"
+        Behavior on x { SpringAnimation { spring: 4; damping: 0.32; epsilon: 0.25 } }
+        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    }
 
     component Dest: Item {
         id: d
@@ -51,14 +84,14 @@ Rectangle {
         property bool sel: false
         property bool badge: false
         signal activated()
-        height: bn.barH
+        height: bn.liquid ? bn.capH : bn.barH
         readonly property color ink: bn.ios ? (d.sel ? Theme.c.accent : Theme.c.textDim)
                                             : (d.sel ? (Theme.c.onSecondaryContainer !== undefined ? Theme.c.onSecondaryContainer : Theme.c.text) : Theme.c.textDim)
         // Material: the pill behind the icon (it widens when selected); iOS: nothing behind the symbol
         Rectangle {
             id: pill
             width: bn.ios ? 44 : (d.sel ? 64 : 40); height: bn.ios ? 28 : 32; radius: 16
-            x: (parent.width - width) / 2; y: bn.ios ? 4 : 12
+            x: (parent.width - width) / 2; y: bn.liquid ? 8 : (bn.ios ? 4 : 12)
             color: bn.ios ? "transparent" : (d.sel ? (Theme.c.secondaryContainer !== undefined ? Theme.c.secondaryContainer : Theme.c.sidebarSelected) : (da.containsMouse ? Theme.c.hover : "transparent"))
             Behavior on width { NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.OutCubic } }
             Icon { anchors.centerIn: parent; name: d.icon; size: bn.ios ? 25 : 24; color: d.ink }
@@ -78,24 +111,37 @@ Rectangle {
 
     Row {
         id: row
-        anchors { left: parent.left; right: parent.right; top: parent.top }
+        anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: bn.liquid ? bn.capSide + 4 : 0; rightMargin: bn.liquid ? bn.capSide + 4 : 0 }
         readonly property int n: bn.study ? (bn.talkTab ? 5 : 4) : (bn.modal ? 4 : 5)
+        readonly property real cellW: width / n
+        // where the selected tab is (for the sliding glass drop)
+        property real selX: -1
+        readonly property real selW: cellW
+        function place() {
+            for (let i = 0; i < children.length; ++i) {
+                const c = children[i]
+                if (c.visible && c.sel === true) { selX = c.x; return }
+            }
+            selX = -1
+        }
+        onWidthChanged: Qt.callLater(place)
+        Component.onCompleted: Qt.callLater(place)
         Repeater {
             model: bn.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}].concat(bn.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : bn.modal
                 ? [{id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "bookmark"}, {id: "explore", label: Core.tr(Core.uiLang, "Explore"), icon: "compass"}, {id: "history", label: Core.tr(Core.uiLang, "History"), icon: "history"}]
                 : [{id: "discover", label: Core.tr(Core.uiLang, "Discover"), icon: "compass"}, {id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "star"}, {id: "calendar", label: Core.tr(Core.uiLang, "Calendar"), icon: "calendar"}]
             delegate: Dest {
                 required property var modelData
-                width: bn.width / row.n
+                width: row.cellW
                 icon: modelData.icon; label: modelData.label
                 sel: bn.study ? (bn.studyView === "learn" || bn.studyView === "talk" || bn.studyView === "time" ? bn.studyView : "decks") === modelData.id : (bn.modal ? bn.mtab : bn.tab) === modelData.id
                 onActivated: bn.modal ? bn.modeTabSelected(modelData.id) : bn.tabSelected(modelData.id)
             }
         }
-        Dest { width: bn.width / row.n; visible: !bn.modal; icon: "search"; label: Core.tr(Core.uiLang, "Search"); sel: bn.tab === "search"; onActivated: bn.searchToggled() }
+        Dest { width: row.cellW; visible: !bn.modal; icon: "search"; label: Core.tr(Core.uiLang, "Search"); sel: bn.tab === "search"; onActivated: bn.searchToggled() }
         Dest {
             id: moreDest
-            width: bn.width / row.n
+            width: row.cellW
             icon: "more"; label: Core.tr(Core.uiLang, "More")
             badge: Core.notices.items !== undefined && Core.notices.items.length > 0
             onActivated: morePop.openBelow(moreDest, true)

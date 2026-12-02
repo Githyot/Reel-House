@@ -274,6 +274,7 @@ impl Core {
             return;
         }
         self.learn.session = Some(Session::new("lesson", id, ch, now));
+        self.learn_prefetch_audio();
         self.events.push(Event::Study);
     }
 
@@ -325,6 +326,7 @@ impl Core {
         }
         let kind = if mode == "mistakes" { "mistakes" } else { "practice" };
         self.learn.session = Some(Session::new(kind, "", ch, now));
+        self.learn_prefetch_audio();
         self.events.push(Event::Study);
     }
 
@@ -362,6 +364,7 @@ impl Core {
             return;
         }
         self.learn.session = Some(Session::new("legendary", &format!("legendary-{}", unit), ch, now));
+        self.learn_prefetch_audio();
         self.events.push(Event::Study);
     }
 
@@ -380,6 +383,7 @@ impl Core {
             return;
         }
         self.learn.session = Some(Session::new("kana", id, ch, now));
+        self.learn_prefetch_audio();
         self.events.push(Event::Study);
     }
 
@@ -406,6 +410,7 @@ impl Core {
             return;
         }
         self.learn.session = Some(Session::new("kana", "", ch, now));
+        self.learn_prefetch_audio();
         self.events.push(Event::Study);
     }
 
@@ -538,6 +543,7 @@ impl Core {
         s.status = "done".into();
         self.learn_record_lesson(&s, pack.as_deref(), now);
         self.learn.session = Some(s);
+        self.learn_prefetch_audio();
         self.learn_save();
         // knowledge.md is written right away (knowledge_sync saves it)
         self.knowledge_sync();
@@ -614,6 +620,75 @@ impl Core {
 
     /// Plays the audio of a challenge (a Tatoeba sentence, a kana sound, or a word said by the online voice the
     /// Conversation mode also uses), slower when asked.
+    /// Where the sound of a challenge is kept once downloaded (Tatoeba and the online voice are slow to answer, and
+    /// a phone on 4G waited seconds after each tap): data/cache/learn-audio/<hash>.mp3
+    fn learn_audio_file(&self, url: &str) -> std::path::PathBuf {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in url.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        self.data_dir.join("cache").join("learn-audio").join(format!("{:016x}.mp3", h))
+    }
+
+    /// Downloads the sounds of the lesson that just started in the background, so a tap plays at once.
+    pub fn learn_prefetch_audio(&mut self) {
+        let Some(s) = &self.learn.session else { return };
+        let mut jobs: Vec<(String, std::path::PathBuf, bool)> = vec![];
+        for c in &s.challenges {
+            if let Some((u, web)) = Self::learn_audio_remote(&c.audio) {
+                let f = self.learn_audio_file(&u);
+                if !f.exists() && !jobs.iter().any(|j| j.0 == u) {
+                    jobs.push((u, f, web));
+                }
+            }
+        }
+        if jobs.is_empty() {
+            return;
+        }
+        let http = self.http.clone();
+        std::thread::spawn(move || {
+            for (u, f, web) in jobs {
+                Self::learn_audio_fetch(&*http, &u, &f, web);
+            }
+        });
+    }
+
+    /// The address to download for a challenge's sound, and whether it wants a browser's headers (the online voice).
+    fn learn_audio_remote(audio: &str) -> Option<(String, bool)> {
+        if let Some((lang, text)) = audio.strip_prefix("tts:").and_then(|r| r.split_once(':')) {
+            return Some((crate::voice::google_tts_url(lang, text), true));
+        }
+        if audio.starts_with("https://tatoeba.org/") {
+            return Some((audio.to_string(), false));
+        }
+        None
+    }
+
+    fn learn_audio_fetch(http: &dyn crate::http::Http, url: &str, file: &std::path::Path, web: bool) -> bool {
+        let mut req = crate::http::Request::get(url).timeout(20);
+        if web {
+            req = req.header("User-Agent", super::controller_voice::BROWSER_UA).header("Referer", "https://translate.google.com/");
+        }
+        match http.send(&req) {
+            Ok(r) if (r.status == 200 || r.status == 206) && r.body.len() > 200 => {
+                if let Some(d) = file.parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
+                let tmp = file.with_extension("part");
+                std::fs::write(&tmp, &r.body).is_ok() && std::fs::rename(&tmp, file).is_ok()
+            }
+            Ok(r) => {
+                crate::debug::log("learn", &format!("sound {} answered {} ({} bytes)", url, r.status, r.body.len()));
+                false
+            }
+            Err(e) => {
+                crate::debug::log("learn", &format!("sound {} failed: {}", url, e));
+                false
+            }
+        }
+    }
+
     pub fn learn_play(&mut self, url: &str, slow: bool) {
         // a kana sound ("kana:ka") is a file of assets/kana
         let local = url.strip_prefix("kana:").map(|snd| kana::sound_file(&self.data_dir, snd));
@@ -626,6 +701,9 @@ impl Core {
             (None, None) if url.starts_with("https://tatoeba.org/") => url.to_string(),
             _ => return,
         };
+        // downloaded already (learn_prefetch_audio): the file plays at once
+        let cached = self.learn_audio_file(&url);
+        let url = if local.is_none() && cached.metadata().map(|m| m.len() > 200).unwrap_or(false) { cached.to_string_lossy().into_owned() } else { url };
         let url = url.as_str();
         if self.study_audio.is_none() {
             match Mpv::new_audio(&self.rt.libmpv_candidates()) {

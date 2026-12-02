@@ -65,9 +65,12 @@ Rectangle {
     property real paneW: 0
     // the name of the page in the bar itself (GNOME's Study mode: no large titles there)
     property string barTitle: ""
-    color: side || floating ? "transparent" : Theme.c.headerbar
+    // iPhone (Liquid Glass): the bar is glass over the pages, without the hair line
+    readonly property bool liquid: hb.mobile && Theme.glass && Qt.platform.os === "ios"
+    color: side || floating || liquid ? "transparent" : Theme.c.headerbar
+    Glass { visible: hb.liquid && !hb.side && !hb.floating; anchors.fill: parent; radius: 0; level: "thin"; bordered: false; solid: Theme.c.headerbar }
 
-    Rectangle { visible: !hb.side && !hb.floating; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.c.headerLine }
+    Rectangle { visible: !hb.side && !hb.floating && !hb.liquid; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.c.headerLine }
 
     // dragging and maximizing like a title bar (floating: only over the pane, the rest belongs to the page)
     MouseArea {
