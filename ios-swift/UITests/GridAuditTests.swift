@@ -24,6 +24,11 @@ final class GridAuditTests: XCTestCase {
         let watch = app.buttons.matching(NSPredicate(format: "label IN %@", ["Watch", "Assistir", "Ver"])).firstMatch
         let ready = watch.waitForExistence(timeout: 120)
         print("GRID: start page ready: \(ready)")
+        // Apple's own tab bar, measured: the reference for the Qt app's native bar (HP 2026-12-03: "fora do padrão")
+        let bar = app.tabBars.firstMatch
+        print("GRID TABBAR bar \(bar.frame) window \(app.windows.firstMatch.frame)")
+        for (i, b) in bar.buttons.allElementsBoundByIndex.enumerated() { print("GRID TABBAR button \(i) '\(b.label)' \(b.frame)") }
+        for (i, o) in bar.descendants(matching: .other).allElementsBoundByIndex.prefix(12).enumerated() { print("GRID TABBAR other \(i) \(o.frame)") }
         shot("01-inicio")
         audit("inicio")
         app.swipeUp()
