@@ -26,6 +26,7 @@ void reelhouseIosLandscape(bool on);
 // nativebars_ios.mm: the tab bar and the top buttons in UIKit's Liquid Glass
 void reelhouseIosTabBar(const QVariantMap &spec, std::function<void(const QString &)> onTap);
 void reelhouseIosButtons(const QVariantList &spec, std::function<void(const QString &)> onTap);
+void reelhouseIosActionSheet(const QString &title, const QVariantList &items, std::function<void(int)> onPick);
 #endif
 
 Platform::Platform(QObject *parent) : QObject(parent) {
@@ -205,5 +206,15 @@ void Platform::setNativeButtons(const QVariantList &spec) {
     reelhouseIosButtons(spec, [self](const QString &id) { if (self) emit self->nativeButton(id); });
 #else
     Q_UNUSED(spec);
+#endif
+}
+
+void Platform::nativeMenu(int token, const QString &title, const QVariantList &items) {
+#ifdef Q_OS_IOS
+    QPointer<Platform> self(this);
+    reelhouseIosActionSheet(title, items, [self, token](int i) { if (self) emit self->nativeMenuPicked(token, i); });
+#else
+    Q_UNUSED(title); Q_UNUSED(items);
+    QMetaObject::invokeMethod(this, [this, token]() { emit nativeMenuPicked(token, -1); }, Qt::QueuedConnection);
 #endif
 }

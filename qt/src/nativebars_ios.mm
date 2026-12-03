@@ -9,6 +9,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <functional>
+#include <memory>
 
 static std::function<void(const QString &)> rhTabTap;
 static std::function<void(const QString &)> rhButtonTap;
@@ -41,6 +42,37 @@ static UIVisualEffect *rhGlass(BOOL interactive, UIColor *tint) {
         return e;
     }
     return [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemChromeMaterial];
+}
+
+// Apple's own menu from [{id, label, symbol, checked, sep, menu: [...]}]: "sep" splits the list into groups, an entry
+// with "menu" is a submenu; choosing an entry calls `pick` with its id.
+static UIMenu *rhMenu(NSString *title, const QVariantList &items, void (^pick)(NSString *)) {
+    NSMutableArray<UIMenuElement *> *groups = [NSMutableArray array];
+    NSMutableArray<UIMenuElement *> *cur = [NSMutableArray array];
+    auto flush = [&]() {
+        if (!cur.count) return;
+        [groups addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:[cur copy]]];
+        cur = [NSMutableArray array];
+    };
+    for (const QVariant &v : items) {
+        const QVariantMap m = v.toMap();
+        if (m.value("sep").toBool()) { flush(); continue; }
+        NSString *label = m.value("label").toString().toNSString();
+        const QString sym = m.value("symbol").toString();
+        UIImage *img = sym.isEmpty() ? nil : [UIImage systemImageNamed:sym.toNSString()];
+        if (m.contains("menu")) {
+            UIMenu *sub = rhMenu(label, m.value("menu").toList(), pick);
+            [cur addObject:[UIMenu menuWithTitle:label image:img identifier:nil options:0 children:sub.children]];
+            continue;
+        }
+        NSString *key = m.value("id").toString().toNSString();
+        UIAction *a = [UIAction actionWithTitle:label image:img identifier:nil handler:^(__kindof UIAction *) { pick(key); }];
+        if (m.value("checked").toBool()) a.state = UIMenuElementStateOn;
+        [cur addObject:a];
+    }
+    flush();
+    if (groups.count == 1) return [UIMenu menuWithTitle:title children:((UIMenu *)groups.firstObject).children];
+    return [UIMenu menuWithTitle:title children:groups];
 }
 
 static BOOL rhHasGlass() { return NSClassFromString(@"UIGlassEffect") != nil; }
@@ -161,6 +193,14 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         b.accessibilityLabel = ns(m.value("label").toString());
         b.accessibilityTraits = UIAccessibilityTraitButton | (sel ? UIAccessibilityTraitSelected : 0);
         if (sel) selRect = CGRectInset(b.frame, 3, 5);
+        const QVariantList menu = m.value("menu").toList();
+        if (!menu.isEmpty()) {
+            b.menu = rhMenu(@"", menu, ^(NSString *key) { if (rhTabTap) rhTabTap(QString::fromNSString(key)); });
+            b.showsMenuAsPrimaryAction = YES;
+        } else {
+            b.menu = nil;
+            b.showsMenuAsPrimaryAction = NO;
+        }
     }
     // the selected place: a lighter drop inside the glass that slides from tab to tab
     self.tabDrop.backgroundColor = dark ? [UIColor colorWithWhite:1 alpha:0.14] : [UIColor colorWithWhite:0 alpha:0.07];
@@ -220,6 +260,14 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
             c.attributedTitle = nil;
         c.contentInsets = NSDirectionalEdgeInsetsMake(0, title.isEmpty() ? 0 : 12, 0, title.isEmpty() ? 0 : 12);
         b.accessibilityLabel = ns(m.value("label").toString());
+        const QVariantList menu = m.value("menu").toList();
+        if (!menu.isEmpty()) {
+            b.menu = rhMenu(@"", menu, ^(NSString *k) { if (rhButtonTap) rhButtonTap(QString::fromNSString(k)); });
+            b.showsMenuAsPrimaryAction = YES;
+        } else {
+            b.menu = nil;
+            b.showsMenuAsPrimaryAction = NO;
+        }
         c.titleLineBreakMode = NSLineBreakByTruncatingTail;
         b.configuration = c;
         // never narrower than what it shows (the glass button's padding is wider than the QML one's): one line, grown
@@ -246,4 +294,34 @@ void reelhouseIosTabBar(const QVariantMap &spec, std::function<void(const QStrin
 void reelhouseIosButtons(const QVariantList &spec, std::function<void(const QString &)> onTap) {
     rhButtonTap = std::move(onTap);
     [[RHNativeBars shared] applyButtons:spec];
+}
+
+// A context menu (AppMenu.qml) as the iPhone's own action sheet: the entries, then Cancel. `onPick` gets the index of
+// the chosen entry (in `items`), or -1 for Cancel.
+void reelhouseIosActionSheet(const QString &title, const QVariantList &items, std::function<void(int)> onPick) {
+    UIWindow *w = rhWindow();
+    UIViewController *vc = w.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    if (!vc) { onPick(-1); return; }
+    auto pick = std::make_shared<std::function<void(int)>>(std::move(onPick));
+    UIAlertController *ac = [UIAlertController alertControllerWithTitle:(title.isEmpty() ? nil : title.toNSString())
+                                                                message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    NSString *cancel = @"Cancel";
+    for (int i = 0; i < items.size(); ++i) {
+        const QVariantMap m = items.at(i).toMap();
+        if (m.contains("cancel")) { cancel = m.value("cancel").toString().toNSString(); continue; }
+        if (m.value("sep").toBool()) continue;
+        NSString *label = m.value("label").toString().toNSString();
+        if (m.value("checked").toBool()) label = [@"✓ " stringByAppendingString:label];
+        UIAlertAction *a = [UIAlertAction actionWithTitle:label
+                                                    style:(m.value("destructive").toBool() ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault)
+                                                  handler:^(UIAlertAction *) { (*pick)(i); }];
+        a.enabled = m.value("enabled", true).toBool();
+        [ac addAction:a];
+    }
+    [ac addAction:[UIAlertAction actionWithTitle:cancel
+                                           style:UIAlertActionStyleCancel handler:^(UIAlertAction *) { (*pick)(-1); }]];
+    ac.popoverPresentationController.sourceView = vc.view;
+    ac.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(vc.view.bounds), CGRectGetMaxY(vc.view.bounds) - 80, 1, 1);
+    [vc presentViewController:ac animated:YES completion:nil];
 }

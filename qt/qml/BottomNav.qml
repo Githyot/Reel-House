@@ -67,12 +67,41 @@ Rectangle {
             out.push({ id: t.id, label: t.label, symbol: bn.symbols[t.icon] || "circle", sel: bn.selOf(t.id) })
         }
         if (!bn.modal) out.push({ id: "search", label: Core.tr(Core.uiLang, "Search"), symbol: bn.symbols.search, sel: bn.tab === "search" })
-        out.push({ id: "more", label: Core.tr(Core.uiLang, "More"), symbol: bn.symbols.more, sel: false })
+        // the More tab opens Apple's own menu (UIMenu) with the modes and Preferences
+        const menu = bn.moreItems.map(m => ({ id: m.key, label: m.label, symbol: bn.moreSymbols[m.icon] || "", checked: m.on === true, sep: m.key === "sep" }))
+        out.push({ id: "more", label: Core.tr(Core.uiLang, "More"), symbol: bn.symbols.more, sel: false, menu: menu })
         return out
     }
     // where the glass capsule is in the window
     function capsuleRect() { const p = capsule.mapToItem(null, 0, 0); return Qt.rect(p.x, p.y, capsule.width, capsule.height) }
+    readonly property var moreItems: {
+        var m = []
+        const lbl = {video: Core.tr(Core.uiLang, "Video"), images: Core.tr(Core.uiLang, "Images"), text: Core.tr(Core.uiLang, "Text")}
+        m.push({key: "mode:video", label: lbl.video, icon: "play", on: bn.mode === "video"})
+        m.push({key: "mode:images", label: lbl.images, icon: "image", on: bn.mode === "images"})
+        m.push({key: "mode:text", label: lbl.text, icon: "list", on: bn.mode === "text"})
+        m.push({key: "mode:study", label: Core.tr(Core.uiLang, "Study"), icon: "study", on: bn.mode === "study"})
+        // HP (2026-12-03): no Research mode (the built-in browser) on the iPhone
+        if (Qt.platform.os !== "ios") m.push({key: "mode:research", label: Core.tr(Core.uiLang, "Research"), icon: "globe", on: bn.mode === "research"})
+        m.push({key: "sep", label: "", icon: "", on: false})
+        // HP (2026-12-02): More holds the modes and Preferences; the rest is in Preferences > General
+        m.push({key: "prefs", label: Core.tr(Core.uiLang, "Preferences"), icon: "settings", on: false})
+        return m
+    }
+    function moreAct(k) {
+        if (k.indexOf("mode:") === 0) Core.cmd({cmd: "set_mode", mode: k.substring(5)})
+        else if (k === "catalog") catPop.openBelow(moreDest, true)
+        else if (k === "bell") bellPop.openBelow(moreDest, true)
+        else if (k === "profiles") profilePop.openBelow(moreDest, true)
+        else if (k === "reload") Core.reloadPictures()
+        else if (k === "prefs") bn.prefsRequested()
+        else if (k === "about") bn.aboutRequested()
+        else if (k === "quit") Qt.quit()
+    }
+    readonly property var moreSymbols: ({ play: "play.rectangle", image: "photo.on.rectangle", list: "text.book.closed", study: "graduationcap",
+        globe: "globe", settings: "gearshape" })
     function nativeActivate(id) {
+        if (id.indexOf("mode:") === 0 || id === "prefs") { morePop.close(); bn.moreAct(id); return }
         if (id === "more") { if (morePop.opened) morePop.close(); else bn.openMore() }
         else { morePop.close(); nativeGo(id) }
     }
@@ -185,20 +214,7 @@ Rectangle {
                 contentItem: Column {
                     width: 230
                     Repeater {
-                        model: {
-                            var m = []
-                            const lbl = {video: Core.tr(Core.uiLang, "Video"), images: Core.tr(Core.uiLang, "Images"), text: Core.tr(Core.uiLang, "Text")}
-                            m.push({key: "mode:video", label: lbl.video, icon: "play", on: bn.mode === "video"})
-                            m.push({key: "mode:images", label: lbl.images, icon: "image", on: bn.mode === "images"})
-                            m.push({key: "mode:text", label: lbl.text, icon: "list", on: bn.mode === "text"})
-                            m.push({key: "mode:study", label: Core.tr(Core.uiLang, "Study"), icon: "study", on: bn.mode === "study"})
-                            // HP (2026-12-03): no Research mode (the built-in browser) on the iPhone
-                            if (Qt.platform.os !== "ios") m.push({key: "mode:research", label: Core.tr(Core.uiLang, "Research"), icon: "globe", on: bn.mode === "research"})
-                            m.push({key: "sep", label: "", icon: "", on: false})
-                            // HP (2026-12-02): More holds the modes and Preferences; the rest is in Preferences > General
-                            m.push({key: "prefs", label: Core.tr(Core.uiLang, "Preferences"), icon: "settings", on: false})
-                            return m
-                        }
+                        model: bn.moreItems
                         delegate: Rectangle {
                             required property var modelData
                             readonly property bool sep: modelData.key === "sep"
@@ -216,18 +232,7 @@ Rectangle {
                             }
                             MouseArea {
                                 id: mArea; anchors.fill: parent; hoverEnabled: !Theme.touch; enabled: !parent.sep
-                                onClicked: {
-                                    morePop.close()
-                                    const k = modelData.key
-                                    if (k.indexOf("mode:") === 0) Core.cmd({cmd: "set_mode", mode: k.substring(5)})
-                                    else if (k === "catalog") catPop.openBelow(moreDest, true)
-                                    else if (k === "bell") bellPop.openBelow(moreDest, true)
-                                    else if (k === "profiles") profilePop.openBelow(moreDest, true)
-                                    else if (k === "reload") Core.reloadPictures()
-                                    else if (k === "prefs") bn.prefsRequested()
-                                    else if (k === "about") bn.aboutRequested()
-                                    else Qt.quit()
-                                }
+                                onClicked: { morePop.close(); bn.moreAct(modelData.key) }
                             }
                         }
                     }

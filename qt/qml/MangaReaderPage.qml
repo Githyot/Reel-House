@@ -633,7 +633,7 @@ Rectangle {
         id: progress
         visible: rp.barsOn && rp.pages.length > 1 && !rp.sheetOn && rp.editMode === ""
         z: 3
-        anchors { bottom: parent.bottom; bottomMargin: 6; horizontalCenter: pager.horizontalCenter }
+        anchors { bottom: parent.bottom; bottomMargin: rp.immersive ? (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) + 82 : 6; horizontalCenter: pager.horizontalCenter }
         width: Math.max(120, Math.min(640, pager.width - 160))
         current: rp.curPage + 1
         count: rp.pages.length
@@ -698,8 +698,20 @@ Rectangle {
 
     // ================= buttons on the screen =================
     component Round: ModeButton { }
+    // iPhone: the reader's buttons in one row at the bottom, under the thumb (HP 2026-12-03)
+    Row {
+        visible: rp.immersive && rp.barsOn && rp.editMode === "" && !rp.sheetOn
+        z: 4
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) + 130 }
+        spacing: 12
+        Round { glyph: "prev"; tip: rp.tr("Previous chapter"); enabledBtn: !!rp.r.hasPrev; onClicked: rp.chapter(-1) }
+        Round { glyph: "minus"; tip: rp.tr("Zoom out (-)"); onClicked: rp.zoom(-rp.zoomStep()) }
+        Round { glyph: "expand"; tip: rp.tr("Fit the page (0)"); onClicked: rp.setting("reader_zoom", 100) }
+        Round { glyph: "plus"; tip: rp.tr("Zoom in (+)"); onClicked: rp.zoom(rp.zoomStep()) }
+        Round { glyph: "next"; tip: rp.tr("Next chapter"); enabledBtn: !!rp.r.hasNext; onClicked: rp.chapter(1) }
+    }
     Column {
-        visible: !!rp.g.reader_buttons && rp.barsOn
+        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.immersive
         anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
         spacing: 10
         Round { glyph: "plus"; tip: rp.tr("Zoom in (+)"); onClicked: rp.zoom(rp.zoomStep()) }
@@ -709,14 +721,14 @@ Rectangle {
         Round { glyph: "next"; tip: rp.tr("Next chapter"); enabledBtn: !!rp.r.hasNext; onClicked: rp.chapter(1) }
     }
     Round {
-        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip
+        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip && !rp.immersive
         anchors { left: parent.left; leftMargin: 14 + rp.sideInset; verticalCenter: parent.verticalCenter }
         glyph: "left"
         tip: rp.tr("Previous page")
         onClicked: rp.side(true)
     }
     Round {
-        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip
+        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip && !rp.immersive
         anchors { right: parent.right; rightMargin: 14; top: parent.verticalCenter; topMargin: 190 }
         glyph: "right"
         tip: rp.tr("Next page")

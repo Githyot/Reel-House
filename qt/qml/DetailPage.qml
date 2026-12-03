@@ -145,6 +145,8 @@ Item {
     // its × gives the whole screen back
     property bool streamsOpen: false
     onStreamsChanged: if (streams) streamsOpen = true
+    // a phone held upright, a series with the screen to itself: Play / Continue sits at the bottom, under the thumb
+    readonly property bool thumbPlay: page.stacked && !page.streamsShown
     readonly property bool streamsShown: !page.stacked || !page.isSeries || (page.streams !== null && page.streamsOpen)
     Rectangle {
         id: infoPanel
@@ -165,7 +167,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 1
             contentWidth: width
-            contentHeight: info.implicitHeight + 40
+            contentHeight: info.implicitHeight + 40 + (page.thumbPlay ? 72 : 0)
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { }
 
@@ -227,6 +229,8 @@ Item {
                     width: parent.width
                     spacing: 10
                     FlatButton {
+                        id: playBtn
+                        visible: !page.thumbPlay
                         kind: "suggested"
                         glyph: "play"
                         // Started before (watchProgress > 0): "Continue" from where it stopped.
@@ -503,6 +507,19 @@ Item {
                 ReviewsSection { width: parent.width; reviews: page.d.mal && page.d.mal.reviews ? page.d.mal.reviews : []; url: page.d.mal && page.d.mal.info && page.d.mal.info.url ? page.d.mal.info.url : ""; tmdb: !!(page.d.mal && page.d.mal.source === "tmdb") }
             }
         }
+    }
+
+    // Play / Continue at the bottom of a phone (thumbPlay), a capsule over the information
+    FlatButton {
+        visible: page.thumbPlay
+        z: 4
+        kind: "suggested"
+        glyph: "play"
+        text: playBtn.text
+        implicitHeight: 52
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 28; rightMargin: 28
+                  bottomMargin: 20 + (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) }
+        onClicked: playBtn.clicked()
     }
 
     // ---- streams ----

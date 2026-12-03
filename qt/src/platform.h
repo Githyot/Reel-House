@@ -127,6 +127,9 @@ public:
     // dark, ink}]. Nothing elsewhere.
     Q_INVOKABLE void setNativeTabBar(const QVariantMap &spec);
     Q_INVOKABLE void setNativeButtons(const QVariantList &spec);
+    // iPhone: a context menu as the system's action sheet, [{label, enabled, checked, destructive, sep}]; the answer
+    // comes as nativeMenuPicked(token, index) (index -1 = cancelled). Elsewhere it answers -1 at once.
+    Q_INVOKABLE void nativeMenu(int token, const QString &title, const QVariantList &items);
 
 signals:
     void touchChanged();
@@ -134,6 +137,7 @@ signals:
     // a tap on the native tab bar / a native top button (the id given above)
     void nativeTab(const QString &id);
     void nativeButton(const QString &id);
+    void nativeMenuPicked(int token, int index);
 
 private:
     void detectTouch();

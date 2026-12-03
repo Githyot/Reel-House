@@ -80,10 +80,25 @@ Rectangle {
                        x: p.x, y: p.y + (b.height - h) / 2, w: Math.max(b.width, h), h: h })
         }
         put(catBtn, "catalog", catBtn.label, "chevron.down", Core.tr(Core.uiLang, "Catalog"), true)
+        out[out.length - 1].menu = hb.catalogMenu()
         put(bellBtn, "bell", bellBtn.count > 0 ? "" + bellBtn.count : "", bellBtn.count > 0 ? "bell.badge" : "bell", Core.tr(Core.uiLang, "Notifications"))
         return out
     }
+    // the Catalog as Apple's own menu: Platforms (Everything + the ones found) and Categories (Anime, Movies, Series)
+    property var catCache: ({})
+    function catalogMenu() {
+        if (hb.catCache.anime === undefined) hb.catCache = Core.state("categories") || ({})
+        const plats = [{ id: "plat:", label: Core.tr(Core.uiLang, "Everything"), checked: hb.platform === "" }]
+        for (let i = 0; i < hb.platforms.length; ++i) plats.push({ id: "plat:" + hb.platforms[i], label: hb.platforms[i], checked: hb.platform === hb.platforms[i] })
+        const kinds = [["anime", "Anime", "sparkles.tv"], ["movie", "Movies", "film"], ["series", "Series", "tv"]]
+        const cats = kinds.map(k => ({ label: Core.tr(Core.uiLang, k[1]), symbol: k[2],
+            menu: (hb.catCache[k[0]] || []).map(c => ({ id: "cat:" + k[0] + ":" + c, label: Core.tr(Core.uiLang, c) })) }))
+        return [{ label: Core.tr(Core.uiLang, "Platforms"), symbol: "rectangle.stack.badge.play", menu: plats },
+                { label: Core.tr(Core.uiLang, "Categories"), symbol: "square.grid.2x2", menu: cats }]
+    }
     function nativeTap(id) {
+        if (id.indexOf("plat:") === 0) { hb.platformChosen(id.substring(5)); return }
+        if (id.indexOf("cat:") === 0) { const r = id.substring(4); const c = r.indexOf(":"); hb.categoryChosen(r.substring(c + 1), r.substring(0, c)); return }
         if (id === "catalog") { if (catPop.opened) catPop.close(); else catPop.openBelow(catBtn) }
         else if (id === "bell") { if (bellPop.opened) bellPop.close(); else bellPop.openBelow(bellBtn, true) }
     }
