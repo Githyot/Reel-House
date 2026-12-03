@@ -636,10 +636,28 @@ fn state_manga(c: &Core) -> Json {
                 ("error", s(&list.error)),
             ]),
         ),
+        ("searchAll", search_all_json(&c.manga_search, &series)),
         ("view", view),
         ("reader", reader),
     ]);
     Json::obj(top)
+}
+
+/// "Search every source" of Explore: the term and, per source, its titles (or that it is still looking / failed).
+fn search_all_json(st: &reelhouse::controller::SearchAll, series: &dyn Fn(&reelhouse::manga::Series) -> Json) -> Json {
+    Json::obj(vec![
+        ("query", s(&st.query)),
+        ("loading", Json::Bool(st.groups.iter().any(|g| g.loading))),
+        (
+            "groups",
+            Json::Arr(
+                st.groups
+                    .iter()
+                    .map(|g| Json::obj(vec![("source", s(&g.source)), ("items", Json::Arr(g.items.iter().map(|m| series(m)).collect())), ("loading", Json::Bool(g.loading)), ("error", s(&g.error))]))
+                    .collect(),
+            ),
+        ),
+    ])
 }
 
 /// A book made from a file (or written in the app) rather than a site: its text can be edited and chapters added.
@@ -831,6 +849,7 @@ fn state_novels(c: &Core) -> Json {
                 ("error", s(&list.error)),
             ]),
         ),
+        ("searchAll", search_all_json(&c.novel_search, &series)),
         ("view", view),
         ("reader", reader),
     ]);
@@ -881,16 +900,62 @@ fn state_library_cards(c: &Core) -> Json {
 }
 
 fn state_tasks(c: &Core) -> Json {
-    Json::obj(vec![(
+    Json::obj(vec![
+        (
         "items",
         Json::Arr(
             c.tasks()
                 .iter()
                 .take(4)
-                .map(|t| Json::obj(vec![("key", s(&t.key)), ("title", s(&t.title)), ("what", s(t.what)), ("detail", s(&t.detail)), ("fraction", t.fraction.map(n).unwrap_or(Json::Null))]))
+                .map(|t| {
+                    Json::obj(vec![
+                        ("key", s(&t.key)),
+                        ("title", s(&t.title)),
+                        ("what", s(t.what)),
+                        ("detail", s(&t.detail)),
+                        ("fraction", t.fraction.map(n).unwrap_or(Json::Null)),
+                        (
+                            "files",
+                            Json::Arr(
+                                t.files
+                                    .iter()
+                                    .map(|f| {
+                                        Json::obj(vec![
+                                            ("key", s(&f.key)),
+                                            ("season", f.season.map(|x| n(x as f64)).unwrap_or(Json::Null)),
+                                            ("episode", f.episode.map(|x| n(x as f64)).unwrap_or(Json::Null)),
+                                            ("name", s(&f.name)),
+                                            ("done", Json::Bool(f.done)),
+                                        ])
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                    ])
+                })
                 .collect(),
         ),
-    )])
+        ),
+        // titles kept on disk before (the downloads button of the sidebar)
+        (
+            "history",
+            Json::Arr(
+                c.download_history()
+                    .iter()
+                    .map(|h| {
+                        Json::obj(vec![
+                            ("id", s(&h.meta_id)),
+                            ("kind", s(&h.kind)),
+                            ("name", s(&h.title)),
+                            ("poster", h.poster.as_deref().map(s).unwrap_or(Json::Null)),
+                            ("episodes", n(h.episodes as f64)),
+                            ("complete", Json::Bool(h.complete)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ])
 }
 
 fn state_dlpick(c: &Core) -> Json {
@@ -901,6 +966,8 @@ fn state_dlpick(c: &Core) -> Json {
             ("season", n(p.season as f64)),
             ("seasons", Json::Arr(p.seasons.iter().map(|x| n(*x as f64)).collect())),
             ("loading", Json::Bool(p.loading)),
+            // a torrent of this title is already kept: ticking a season adds it at once
+            ("keeping", Json::Bool(c.detail.as_ref().and_then(|d| c.dl_keeping(&d.meta.id)).is_some())),
             ("list", Json::Arr(p.list.iter().map(stream_json).collect())),
             ("errors", Json::Arr(p.errors.iter().map(|e| s(e)).collect())),
         ]),
@@ -914,6 +981,9 @@ fn state_torrents(c: &mut Core) -> Json {
         ("total", s(&hb(ov.total))),
         ("saved", s(&hb(ov.saved))),
         ("cache", s(&hb(ov.cache))),
+        // where torrents are saved (Preferences > Torrents > Download folder)
+        ("folder", s(&c.torrents_dir().to_string_lossy())),
+        ("folderCustom", Json::Bool(!c.settings.general.torrent_dir.trim().is_empty())),
         (
             "groups",
             Json::Arr(
@@ -1901,6 +1971,8 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
                 c.novel_browse(what)
             }
             "novel_more" => c.novel_more(),
+            "novel_search_all" => c.novel_search_all(&j.get("text").str(), j.get("sources").strings()),
+            "novel_search_all_close" => c.novel_search_all_close(),
             "novel_set_source" => c.novel_set_source(&j.get("id").str()),
             "novel_load_catalog" => c.novel_load_catalog(),
             "novel_install" => {
@@ -2147,6 +2219,9 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
                 c.manga_browse(what)
             }
             "manga_more" => c.manga_more(),
+            // "search every source" of Explore (`sources` = the ids on screen, in their order); "" closes it
+            "manga_search_all" => c.manga_search_all(&j.get("text").str(), j.get("sources").strings()),
+            "manga_search_all_close" => c.manga_search_all_close(),
             "manga_set_source" => c.manga_set_source(&j.get("id").str()),
             "manga_open" => {
                 if let Some(sr) = reelhouse::manga::series_from(j.get("series")) {
@@ -2329,11 +2404,17 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
             "dl_load_streams" => c.dl_load_streams(j.get("season").as_i64().unwrap_or(1)),
             "dl_start" => {
                 let seasons: Vec<i64> = j.get("seasons").items().iter().filter_map(|x| x.as_i64()).collect();
-                c.dl_start(j.get("index").as_u64().unwrap_or(0) as usize, seasons);
+                // "all": every episode; otherwise only the ones after the last watched (HP, 2026-11-29)
+                let next_only = j.get("episodes").str() != "all";
+                c.dl_start(j.get("index").as_u64().unwrap_or(0) as usize, seasons, next_only);
                 c.dl_close();
                 c.toast("Downloading in the background. Progress is in Preferences, Torrents.");
             }
             "dl_close" => c.dl_close(),
+            // "Also season N" ticked while the title is already downloading: add it right away
+            "dl_add_season" => c.dl_add_season(j.get("season").as_i64().unwrap_or(0), j.get("episodes").str() != "all"),
+            // Preferences > Torrents: the folder downloads are saved in ("" = the default one)
+            "set_torrent_dir" => c.set_torrent_dir(&j.get("path").str()),
             "remove_torrent" => c.remove_torrent(&j.get("key").str()),
             "clear_torrent_cache" => {
                 let m = c.clear_torrent_cache();
@@ -2441,6 +2522,16 @@ unsafe fn text<'a>(p: *const c_char) -> &'a str {
         return "";
     }
     CStr::from_ptr(p).to_str().unwrap_or("")
+}
+
+/// iPhone: boots the Java VM with the manga extension host (app resources under `bundle`/jvm, files in `dir`) and
+/// serves it on 127.0.0.1 like the Android host. Returns the port, 0 if it did not start. Slow (about a second): call
+/// it off the GUI thread. See src/exthost_ios.rs.
+#[cfg(all(target_os = "ios", feature = "ios-jvm"))]
+#[no_mangle]
+pub unsafe extern "C" fn rh_ios_ext_host_start(bundle: *const c_char, dir: *const c_char) -> u16 {
+    let (bundle, dir) = (text(bundle).to_string(), text(dir).to_string());
+    std::panic::catch_unwind(move || reelhouse::exthost_ios::start(&bundle, &dir)).unwrap_or(0)
 }
 
 #[no_mangle]

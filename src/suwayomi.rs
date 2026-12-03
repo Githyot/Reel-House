@@ -148,14 +148,79 @@ pub fn repo_label(url: &str) -> String {
     }
 }
 
+/// The address a Suwayomi 2.4+ server reads a repository from ("extension store").
+/// Those servers no longer understand a GitHub page (`github.com/user/repo/tree/branch`) and only read the
+/// repositories they were given through `addExtensionStore`. The repositories moved to a new index
+/// (`index.json` / `index.pb`) and some no longer have `index.min.json`, so the address given is the
+/// repository's `repo.json`: the server follows its `index_v2` to the new index, or reads the old list.
+pub fn store_url(repo: &str) -> String {
+    let t = repo.trim().trim_end_matches('/');
+    let rest = t.trim_start_matches("https://").trim_start_matches("http://");
+    let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
+    let file_ok = |f: &str| f.ends_with(".json") || f.ends_with(".pb");
+    let raw = |o: &str, r: &str, b: &str, f: Option<&str>| {
+        let f = match f {
+            Some(f) if f != "index.min.json" && file_ok(f) => f,
+            _ => "repo.json",
+        };
+        format!("https://raw.githubusercontent.com/{}/{}/{}/{}", o, r, b, f)
+    };
+    match parts.as_slice() {
+        ["github.com", o, r] => raw(o, r.trim_end_matches(".git"), "repo", None),
+        ["github.com", o, r, "tree" | "blob" | "raw", b] => raw(o, r, b, None),
+        ["github.com", o, r, "tree" | "blob" | "raw", b, f] => raw(o, r, b, Some(f)),
+        ["raw.githubusercontent.com", o, r, b] => raw(o, r, b, None),
+        ["raw.githubusercontent.com", o, r, b, f] => raw(o, r, b, Some(f)),
+        _ => match t.strip_suffix("/index.min.json") {
+            Some(base) => format!("{}/repo.json", base),
+            None => t.to_string(),
+        },
+    }
+}
+
 /// Gives the server the repositories (replacing its list).
+/// Suwayomi 2.4+ keeps them as "extension stores" (added one by one, each read at once); an older server
+/// takes the whole list in its `extensionRepos` setting.
 pub fn set_repos(http: &dyn Http, srv: &Server, repos: &[String]) -> Result<(), String> {
     if srv.host.is_some() {
         // the host is given the list with every call (`Server::local_host`)
         return Ok(());
     }
-    let list = repos.iter().map(|r| quote(r)).collect::<Vec<_>>().join(", ");
-    gql(http, srv, &format!("mutation {{ setSettings(input: {{ settings: {{ extensionRepos: [{}] }} }}) {{ settings {{ extensionRepos }} }} }}", list)).map(|_| ())
+    let Ok(have) = gql(http, srv, "query { extensionStores { nodes { indexUrl } } }") else {
+        let list = repos.iter().map(|r| quote(r)).collect::<Vec<_>>().join(", ");
+        return gql(http, srv, &format!("mutation {{ setSettings(input: {{ settings: {{ extensionRepos: [{}] }} }}) {{ settings {{ extensionRepos }} }} }}", list)).map(|_| ());
+    };
+    let mut kept: Vec<String> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    for repo in repos {
+        let url = store_url(repo);
+        let q = format!("mutation {{ addExtensionStore(input: {{ indexUrl: {} }}) {{ extensionStore {{ indexUrl name }} }} }}", quote(&url));
+        match gql(http, srv, &q) {
+            Ok(j) => {
+                let got = j.path("addExtensionStore.extensionStore.indexUrl").str();
+                crate::debug::log("suwayomi", &format!("store {} -> {}", url, got));
+                kept.push(if got.is_empty() { url } else { got });
+            }
+            Err(e) => {
+                crate::debug::log("suwayomi", &format!("store {} failed: {}", url, e));
+                errors.push(format!("{}: {}", repo_label(repo), e));
+            }
+        }
+    }
+    // the stores that are no longer in the list go (only when every repository was read, so a network
+    // hiccup never empties the server)
+    if errors.is_empty() {
+        for node in have.path("extensionStores.nodes").items() {
+            let old = node.get("indexUrl").str();
+            if !old.is_empty() && !kept.contains(&old) {
+                let _ = gql(http, srv, &format!("mutation {{ removeExtensionStore(input: {{ indexUrl: {} }}) {{ clientMutationId }} }}", quote(&old)));
+            }
+        }
+    }
+    if !errors.is_empty() && kept.is_empty() {
+        return Err(errors.join("; "));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -409,6 +474,17 @@ mod tests {
         assert!(normalize_repo("").is_err());
         assert!(normalize_repo("https://github.com/onlyuser").is_err());
         assert!(normalize_repo("nonsense").is_err());
+    }
+
+    #[test]
+    fn store_addresses() {
+        assert_eq!(store_url("https://github.com/example-user/extensions/tree/repo"), "https://raw.githubusercontent.com/example-user/extensions/repo/repo.json");
+        assert_eq!(store_url("https://github.com/a/b"), "https://raw.githubusercontent.com/a/b/repo/repo.json");
+        assert_eq!(store_url("https://raw.githubusercontent.com/a/b/repo/index.min.json"), "https://raw.githubusercontent.com/a/b/repo/repo.json");
+        assert_eq!(store_url("https://raw.githubusercontent.com/a/b/main/index.json"), "https://raw.githubusercontent.com/a/b/main/index.json");
+        assert_eq!(store_url("https://github.com/a/b/raw/repo/index.pb"), "https://raw.githubusercontent.com/a/b/repo/index.pb");
+        assert_eq!(store_url("https://example.org/repo/index.min.json"), "https://example.org/repo/repo.json");
+        assert_eq!(store_url("https://example.org/store/index.pb"), "https://example.org/store/index.pb");
         assert_eq!(repo_label("https://github.com/example-user/extensions/tree/repo"), "example-user/extensions");
         assert_eq!(repo_label("https://example.org/x/index.json"), "example.org");
     }
@@ -437,6 +513,27 @@ mod tests {
         let h = Fake::new().route("POST http://localhost:4567/api/graphql", 200, r#"{"data":{"sources":{"nodes":[{"id":"22","name":"Zed","lang":"en"},{"id":"0","name":"Local source","lang":"localsourcelang"},{"id":"7","name":"Alpha","lang":"pt"}]}}}"#);
         let s = sources(&h, &srv()).unwrap();
         assert_eq!(s.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["Alpha", "Zed"]);
+    }
+
+    #[test]
+    fn repositories_become_extension_stores() {
+        // a 2.4+ server: the old store goes, the repository is added by its repo.json
+        let h = Fake::new()
+            .route("graphql", 200, r#"{"data":{"extensionStores":{"nodes":[{"indexUrl":"https://old.example/index.pb"}]}}}"#)
+            .route("graphql", 200, r#"{"data":{"addExtensionStore":{"extensionStore":{"indexUrl":"https://github.com/a/b/raw/repo/index.pb","name":"B"}}}}"#)
+            .route("graphql", 200, r#"{"data":{"removeExtensionStore":{"clientMutationId":null}}}"#);
+        set_repos(&h, &srv(), &["https://github.com/a/b/tree/repo".to_string()]).unwrap();
+        let bodies: Vec<String> = h.requests().iter().map(|r| r.body.as_ref().map(|(_, b)| String::from_utf8_lossy(b).to_string()).unwrap_or_default()).collect();
+        assert_eq!(bodies.len(), 3);
+        assert!(bodies[1].contains("addExtensionStore") && bodies[1].contains("raw.githubusercontent.com/a/b/repo/repo.json"));
+        assert!(bodies[2].contains("removeExtensionStore") && bodies[2].contains("old.example"));
+        // an older server does not know the stores: the whole list goes into extensionRepos
+        let h = Fake::new()
+            .route("graphql", 200, r#"{"errors":[{"message":"Validation error: Field 'extensionStores' in type 'Query' is undefined"}]}"#)
+            .route("graphql", 200, r#"{"data":{"setSettings":{"settings":{"extensionRepos":[]}}}}"#);
+        set_repos(&h, &srv(), &["https://github.com/a/b/tree/repo".to_string()]).unwrap();
+        let bodies: Vec<String> = h.requests().iter().map(|r| r.body.as_ref().map(|(_, b)| String::from_utf8_lossy(b).to_string()).unwrap_or_default()).collect();
+        assert!(bodies[1].contains("extensionRepos") && bodies[1].contains("github.com/a/b/tree/repo"));
     }
 
     #[test]

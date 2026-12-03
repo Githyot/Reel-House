@@ -44,7 +44,8 @@ Column {
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: hero.items.length > 1 ? 66 : 28; bottomMargin: 26 }
             width: Math.min(parent.width - 140, 760)
             spacing: 8
-            Text { width: parent.width; text: txt.m.name || ""; color: "#ffffff"; font.pixelSize: 40; font.weight: Font.ExtraBold; font.family: Theme.type.family; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+            Text { width: parent.width; text: txt.m.name || ""; color: "#ffffff"; font.pixelSize: Theme.mobile ? 26 : 40; font.weight: Font.ExtraBold; font.family: Theme.type.family; wrapMode: Text.Wrap; maximumLineCount: Theme.mobile ? 3 : 2; elide: Text.ElideRight
+                   fontSizeMode: Theme.mobile ? Text.HorizontalFit : Text.FixedSize; minimumPixelSize: 18 }
             Text {
                 visible: text !== ""
                 text: [txt.m.releaseInfo || "", (txt.m.genres || []).slice(0, 3).join(" · ")].filter(function(x) { return x !== "" }).join("   ")

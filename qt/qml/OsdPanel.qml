@@ -10,7 +10,7 @@ Item {
     property bool sheet: false
     // a phone's bottom sheet: round at the top only, flat against the bottom edge
     property bool bottomSheet: false
-    property real radius: Math.min(sheet || bottomSheet ? o.sheetR : o.radius, height / 2)
+    property real radius: Math.max(0, Math.min(sheet || bottomSheet ? o.sheetR : o.radius, height / 2))
     property color color: o.panel
     property color borderColor: o.stroke
     readonly property var o: Osd.t(Theme.layout.player)
@@ -40,7 +40,7 @@ Item {
             anchors { fill: parent; margins: 1 }
             radius: Math.max(0, pn.radius - 1)
             gradient: Gradient {
-                GradientStop { position: 0; color: "#17ffffff" }
+                GradientStop { position: 0; color: Qt.platform.os === "ios" ? "#2bffffff" : "#17ffffff" }
                 GradientStop { position: 0.45; color: "#00ffffff" }
             }
         }

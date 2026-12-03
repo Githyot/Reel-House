@@ -122,7 +122,7 @@ Item {
                 }
                 Rectangle {
                     anchors.fill: parent; radius: 38
-                    color: !lb.running ? Theme.c.success : (lb.held ? (lb.ptt ? Theme.c.error : Theme.c.accent) : Theme.c.button)
+                    color: !lb.running ? Theme.c.success : (lb.held ? (lb.ptt ? Theme.c.errorBg : Theme.c.accent) : Theme.c.button)
                     opacity: lb.connecting ? 0.55 : 1
                     Icon {
                         anchors.centerIn: parent

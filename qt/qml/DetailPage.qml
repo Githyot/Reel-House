@@ -6,6 +6,25 @@ import Reelhouse 1.0
 
 Item {
     id: page
+    // The state of an episode: on disk, downloading, or online (GTK .pill-saved / .pill-downloading / .pill-online).
+    component StatePill: Rectangle {
+        property string st: "online"
+        property real percent: 0
+        width: pillText.implicitWidth + 20
+        height: 22
+        radius: 11
+        color: st === "saved" ? Theme.c.greenBtn : (st === "downloading" ? Theme.c.warning : Theme.c.selected)
+        Text {
+            id: pillText
+            anchors.centerIn: parent
+            text: parent.st === "saved" ? Core.tr(Core.uiLang, "Saved on disk") : (parent.st === "downloading" ? Core.tr(Core.uiLang, "Downloading") + " " + Math.round(parent.percent) + "%" : Core.tr(Core.uiLang, "Online file"))
+            color: parent.st === "saved" ? Theme.c.greenFg : (parent.st === "downloading" ? (Theme.scheme === "light" ? "#ffffff" : "#261a00") : Theme.c.textDim)
+            font.pixelSize: 12
+            font.weight: parent.st === "online" ? Font.Normal : Font.ExtraBold
+            font.family: Theme.type.family
+        }
+    }
+
     readonly property var d: Core.detail
     readonly property var meta: d.meta !== undefined ? d.meta : ({})
     readonly property bool isSeries: meta.kind === "series" || meta.kind === "anime" || (meta.videos !== undefined && meta.videos.length > 0)
@@ -121,12 +140,22 @@ Item {
     // and the streams side by side, so the episode list is not pushed below the fold
     readonly property bool stacked: Theme.mobile && page.width < page.height * 1.2
     readonly property real safeTop: Theme.mobile && Theme.safe !== undefined && Theme.safe.top !== undefined ? Theme.safe.top : 0
+    // HP (2026-12-03): a series on a phone held upright shows the information and the episodes on the whole screen; the
+    // streams panel splits it only after an episode is picked (a film keeps it: its streams are the next step), and
+    // its × gives the whole screen back
+    property bool streamsOpen: false
+    onStreamsChanged: if (streams) streamsOpen = true
+    // a phone held upright, a series with the screen to itself: Play / Continue sits at the bottom, under the thumb
+    readonly property bool thumbPlay: page.stacked && !page.streamsShown
+    readonly property bool streamsShown: !page.stacked || !page.isSeries || (page.streams !== null && page.streamsOpen)
     Rectangle {
         id: infoPanel
         x: Theme.mobile ? 12 : Math.max(64, page.width * 0.078)
-        y: Theme.mobile ? 56 + page.safeTop : 14
+        y: Theme.mobile ? 52 + page.safeTop : 14
         width: page.stacked ? page.width - 24 : Math.min(page.width * 0.5, page.width - streamsPanel.width - x - (Theme.mobile ? 24 : 32))
-        height: page.stacked ? Math.round((page.height - y - 12) * 0.56) : page.height - y - (Theme.mobile ? 12 : 10)
+        height: page.stacked ? (page.streamsShown ? Math.round((page.height - y - 12) * 0.56) : page.height - y - 12 - (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0))
+                             : page.height - y - (Theme.mobile ? 12 : 10)
+        Behavior on height { enabled: page.stacked; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         radius: Theme.shape.large
         color: Theme.c.panelInfo
         border.width: 1
@@ -138,21 +167,21 @@ Item {
             anchors.fill: parent
             anchors.margins: 1
             contentWidth: width
-            contentHeight: info.implicitHeight + 40
+            contentHeight: info.implicitHeight + 40 + (page.thumbPlay ? 72 : 0)
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { }
 
             Column {
                 id: info
                 x: Theme.mobile ? 14 : 20
-                y: 16
+                y: Theme.mobile ? 10 : 16
                 width: infoScroll.width - (Theme.mobile ? 28 : 40)
-                spacing: 14
+                spacing: Theme.mobile ? 10 : 14
 
                 PosterImage {
                     visible: !!page.meta.logo
                     width: Math.min(320, parent.width)
-                    height: 100
+                    height: Theme.mobile ? 64 : 100
                     fillMode: Image.PreserveAspectFit
                     horizontalAlignment: Image.AlignLeft
                     url: page.meta.logo ? page.meta.logo : ""
@@ -200,6 +229,8 @@ Item {
                     width: parent.width
                     spacing: 10
                     FlatButton {
+                        id: playBtn
+                        visible: !page.thumbPlay
                         kind: "suggested"
                         glyph: "play"
                         // Started before (watchProgress > 0): "Continue" from where it stopped.
@@ -381,7 +412,8 @@ Item {
                             readonly property bool watched: modelData.watched === true
                             readonly property bool hovered: epArea.containsMouse || markArea.containsMouse
                             width: epList.width
-                            height: 115
+                            // a phone: a smaller picture, so the title and date get the room
+                            height: Theme.mobile ? 100 : 115
                             // Episodes not watched yet are dimmed (GTK row.ep-unwatched), and light up under the mouse.
                             color: hovered ? Theme.c.cardHover : (watched ? (index % 2 === 0 ? Theme.c.rowA : Theme.c.rowB) : Theme.c.view)
                             Rectangle { visible: index > 0; width: parent.width; height: 1; color: Theme.c.divider }
@@ -392,8 +424,8 @@ Item {
                                     id: thumb
                                     x: 14
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 175
-                                    height: 98
+                                    width: Theme.mobile ? 124 : 175
+                                    height: Theme.mobile ? 70 : 98
                                     radius: 8
                                     url: epRow.modelData.thumbnail ? epRow.modelData.thumbnail : ""
                                     fallback: page.meta.background ? page.meta.background : ""
@@ -410,32 +442,27 @@ Item {
                                     }
                                 }
                                 Column {
-                                    anchors { left: thumb.right; leftMargin: 14; right: suffix.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                                    spacing: 6
-                                    Text { width: parent.width; text: (epRow.modelData.episode !== null && epRow.modelData.episode !== undefined ? epRow.modelData.episode + ".  " : "") + (epRow.modelData.title ? epRow.modelData.title : Core.tr(Core.uiLang, "Episode") + " " + epRow.modelData.episode); color: Theme.c.text; font.pixelSize: 18; font.family: Theme.type.family; elide: Text.ElideRight }
-                                    Text { text: epRow.modelData.released ? epRow.modelData.released.substring(0, 10) : ""; color: Theme.c.textDim; font.pixelSize: 15; font.family: Theme.type.family }
+                                    anchors { left: thumb.right; leftMargin: Theme.mobile ? 10 : 14; right: suffix.left; rightMargin: Theme.mobile ? 4 : 12; verticalCenter: parent.verticalCenter }
+                                    spacing: Theme.mobile ? 4 : 6
+                                    Text { width: parent.width; wrapMode: Theme.mobile ? Text.Wrap : Text.NoWrap; maximumLineCount: Theme.mobile ? 2 : 1; text: (epRow.modelData.episode !== null && epRow.modelData.episode !== undefined ? epRow.modelData.episode + ".  " : "") + (epRow.modelData.title ? epRow.modelData.title : Core.tr(Core.uiLang, "Episode") + " " + epRow.modelData.episode); color: Theme.c.text; font.pixelSize: Theme.mobile ? 16 : 18; font.family: Theme.type.family; elide: Text.ElideRight }
+                                    Text { width: parent.width; elide: Text.ElideRight; visible: text !== ""; text: epRow.modelData.released ? epRow.modelData.released.substring(0, 10) : ""; color: Theme.c.textDim; font.pixelSize: Theme.mobile ? 13 : 15; font.family: Theme.type.family }
+                                    StatePill {
+                                        visible: Theme.mobile
+                                        st: epRow.modelData.state ? epRow.modelData.state : "online"
+                                        percent: epRow.modelData.percent || 0
+                                    }
                                 }
                                 Row {
                                     id: suffix
                                     anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                                     spacing: 10
-                                    // On disk, downloading, or online (GTK .pill-saved / .pill-downloading / .pill-online).
-                                    Rectangle {
-                                        readonly property string st: epRow.modelData.state ? epRow.modelData.state : "online"
+                                    // On disk, downloading, or online (GTK .pill-saved / .pill-downloading / .pill-online); a phone shows
+                                    // it under the date instead (no room beside the title there)
+                                    StatePill {
+                                        visible: !Theme.mobile
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: pillText.implicitWidth + 20
-                                        height: 22
-                                        radius: 11
-                                        color: st === "saved" ? Theme.c.greenBtn : (st === "downloading" ? Theme.c.warning : Theme.c.selected)
-                                        Text {
-                                            id: pillText
-                                            anchors.centerIn: parent
-                                            text: parent.st === "saved" ? Core.tr(Core.uiLang, "Saved on disk") : (parent.st === "downloading" ? Core.tr(Core.uiLang, "Downloading") + " " + Math.round(epRow.modelData.percent || 0) + "%" : Core.tr(Core.uiLang, "Online file"))
-                                            color: parent.st === "saved" ? Theme.c.greenFg : (parent.st === "downloading" ? (Theme.scheme === "light" ? "#ffffff" : "#261a00") : Theme.c.textDim)
-                                            font.pixelSize: 12
-                                            font.weight: parent.st === "online" ? Font.Normal : Font.ExtraBold
-                                            font.family: Theme.type.family
-                                        }
+                                        st: epRow.modelData.state ? epRow.modelData.state : "online"
+                                        percent: epRow.modelData.percent || 0
                                     }
                                     // Mark as watched / not watched.
                                     Rectangle {
@@ -482,9 +509,23 @@ Item {
         }
     }
 
+    // Play / Continue at the bottom of a phone (thumbPlay), a capsule over the information
+    FlatButton {
+        visible: page.thumbPlay
+        z: 4
+        kind: "suggested"
+        glyph: "play"
+        text: playBtn.text
+        implicitHeight: 52
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 28; rightMargin: 28
+                  bottomMargin: 20 + (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) }
+        onClicked: playBtn.clicked()
+    }
+
     // ---- streams ----
     Rectangle {
         id: streamsPanel
+        visible: page.streamsShown
         anchors { left: page.stacked ? parent.left : undefined; leftMargin: 12; right: parent.right; rightMargin: Theme.mobile ? 12 : 17; top: page.stacked ? infoPanel.bottom : parent.top; topMargin: page.stacked ? 10 : (Theme.mobile ? infoPanel.y : (page.winButtons ? 46 : 14)); bottom: parent.bottom; bottomMargin: Theme.mobile ? 12 : 18 }
         width: Math.max(360, page.width * 0.345)
         radius: Theme.shape.large
@@ -495,19 +536,28 @@ Item {
             id: sHead
             x: 14
             y: 14
-            width: parent.width - 28
+            width: parent.width - 28 - (page.stacked && page.isSeries ? 40 : 0)
             spacing: 6
             Row {
                 spacing: 10
                 Text { text: Core.tr(Core.uiLang, "Streams") + (page.streams && page.streams.label ? " · " + page.streams.label : ""); color: Theme.c.text; font.pixelSize: 24; font.weight: Font.ExtraBold; font.family: Theme.type.family }
                 BusyIndicator { visible: !!(page.streams && page.streams.loading); running: visible; implicitWidth: 26; implicitHeight: 26; anchors.verticalCenter: parent.verticalCenter }
             }
+            // phone, series: close the streams, the information takes the whole screen again
+            FlatButton {
+                visible: page.stacked && page.isSeries
+                parent: streamsPanel
+                anchors { right: parent.right; top: parent.top; rightMargin: 8; topMargin: 10 }
+                kind: "flat"; glyph: "close"; implicitWidth: 40; implicitHeight: 40
+                Accessible.name: Core.tr(Core.uiLang, "Close")
+                onClicked: page.streamsOpen = false
+            }
             // What to do next (GTK streams_hint).
             Text {
                 width: parent.width
                 wrapMode: Text.Wrap
                 text: !page.streams ? (page.isSeries ? Core.tr(Core.uiLang, "Pick an episode to see its streams.") : Core.tr(Core.uiLang, "Loading…"))
-                    : (page.streams.loading ? Core.tr(Core.uiLang, "Asking your addons…")
+                    : (page.streams.loading ? ((page.streams.list || []).length > 0 ? Core.tr(Core.uiLang, "More addons are still answering…") : Core.tr(Core.uiLang, "Asking your addons…"))
                     : ((page.streams.list || []).length === 0 ? Core.tr(Core.uiLang, "No streams found. Add more addons in Preferences, or turn on Real-Debrid.") : Core.tr(Core.uiLang, "Choose the source to play. You can change it from the player later.")))
                 color: Theme.c.textDim
                 font.pixelSize: 15

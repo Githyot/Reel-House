@@ -42,11 +42,14 @@ ApplicationWindow {
     readonly property bool phoneOs: Qt.platform.os === "android" || Qt.platform.os === "ios"
     readonly property bool narrow: width / uiScaleF < 600
     Binding { target: Theme; property: "mobile"; value: win.phoneOs || win.narrow }
+    // iPhone: the window covers the whole screen (main.cpp), so the pages keep clear of the Dynamic Island / notch and
+    // the home indicator with the system's safe area
+    Binding { when: Qt.platform.os === "ios"; target: Theme; property: "safe"; value: Platform.safeAreaInsets }
     readonly property var safe: Theme.safe !== undefined ? Theme.safe : ({top: 0, bottom: 0, left: 0, right: 0})
     visible: true
     title: Core.tr(Core.uiLang, "Reelhouse")
     color: Theme.c.window
-    flags: Qt.Window | Qt.FramelessWindowHint
+    flags: Qt.Window | Qt.FramelessWindowHint | (Qt.platform.os === "ios" ? Qt.MaximizeUsingFullscreenGeometryHint : 0)
     // Controls (Label, TextField, ComboBox...) inherit the window font: the theme's text font, switched live.
     font.family: Theme.type.family
     // The stock controls (attached ToolTips, BusyIndicator, text selection, sliders, popups) draw with the palette:
@@ -90,11 +93,23 @@ ApplicationWindow {
     property int modeSearch: 0           // the magnifier in those modes
     readonly property bool inDetail: Core.detail.open === true
     readonly property bool inPlayer: Core.player.active === true
+    // a phone: the screen stays on while a video plays; the iPhone also turns to landscape (Android untested yet)
+    onInPlayerChanged: {
+        if (phoneOs) Platform.keepScreenOn(inPlayer)
+        if (Qt.platform.os === "ios") Platform.videoLandscape(inPlayer)
+    }
     readonly property bool images: (Core.manga.mode || "video") === "images"   // Images mode replaces the video pages
     readonly property bool study: (Core.manga.mode || "video") === "study"      // Study mode (flashcards)
     readonly property bool studySession: study && Core.study.session !== undefined && Core.study.session !== null
     readonly property bool texts: (Core.manga.mode || "video") === "text"       // Text mode (novels) replaces the video pages
     readonly property bool research: (Core.manga.mode || "video") === "research" // Research mode (the built-in browser)
+    // iPhone reader (MangaReaderPage.immersive): the page fills the screen; the bars come over it on a double tap
+    property bool readerImmersive: false
+    property bool readerBars: true
+    property Item readerItem: null
+    readonly property bool readerHides: readerImmersive && !readerBars
+    // HP (2026-12-03): the iPhone has no Research mode; a saved or requested one goes back to Video
+    onResearchChanged: if (research && Qt.platform.os === "ios") Qt.callLater(() => Core.cmd({cmd: "set_mode", mode: "video"}))
     // The player's quick search hands a page over to Research mode.
     function researchOpen(url) { win.needResearch().openUrl(url); showToast(Core.tr(Core.uiLang, "Opened in Research mode")) }
     // the browser page, for the browser part of the sidebar (ResearchSidebar.qml finds it here)
@@ -118,6 +133,45 @@ ApplicationWindow {
         const cur = (Core.prefs.general && Core.prefs.general.ui_scale) || 120
         Core.cmd({cmd: "set_setting", path: "general.ui_scale", value: Math.max(50, Math.min(200, step === 0 ? 120 : cur + step))})
     }
+    // ---- the way back between screens, like a browser (the phone's back button at the top left) ----
+    // Every change of mode, tab or search is remembered; back returns to the one before. Inner pages (a title, a
+    // series, the reader) keep their own back.
+    property var navHist: []
+    property var navCur: null
+    property bool navRestoring: false
+    readonly property string navMode: Core.manga.mode || "video"
+    function navKey() { return {mode: win.navMode, tab: win.tab, mtab: win.mtab, search: win.searchOpen} }
+    function navNote() {
+        const n = navKey()
+        if (navCur && JSON.stringify(n) === JSON.stringify(navCur)) return
+        if (navCur && !navRestoring) {
+            var h = navHist.slice()
+            h.push(navCur)
+            if (h.length > 50) h.shift()
+            navHist = h
+        }
+        navCur = n
+    }
+    function navBack() {
+        if (navHist.length === 0) return
+        var h = navHist.slice()
+        const p = h.pop()
+        navHist = h
+        navRestoring = true
+        navRestoreEnd.restart()
+        if (p.mode !== win.navMode) Core.cmd({cmd: "set_mode", mode: p.mode})
+        win.tab = p.tab
+        win.mtab = p.mtab
+        win.searchOpen = p.search
+        navCur = p
+    }
+    // the mode changes a moment later (the core answers): what changes until then is part of going back
+    Timer { id: navRestoreEnd; interval: 700; onTriggered: { win.navRestoring = false; win.navCur = win.navKey() } }
+    onNavModeChanged: Qt.callLater(navNote)
+    onTabChanged: Qt.callLater(navNote)
+    onMtabChanged: Qt.callLater(navNote)
+    onSearchOpenChanged: Qt.callLater(navNote)
+
     function back() {
         if (top === "info") { var s = stack.slice(); s.pop(); stack = s }
         else if (top === "detail") Core.cmd({cmd: "close_detail"})
@@ -143,7 +197,7 @@ ApplicationWindow {
         push("genre")
     }
     function openInfo() { if (top !== "info") push("info") }
-    function testOpen(what) { if (what === "player:pin") { playerItem.pinned = true; playerItem.shown = true } else if (what.indexOf("player:editor") === 0) { playerItem.pinned = true; playerItem.shown = true; var q = what.split(":"); if (q.length >= 4) playerItem.openEditor(parseFloat(q[2]), parseFloat(q[3])); else playerItem.openEditor() } else if (what === "study:more") win.needStudy().openMore(); else if (what.indexOf("study:") === 0) win.needStudy().go(what.substring(6)); else if (what === "about") about.open(); else if (what === "studio") studioTest.open(); else if (what === "picker") pickerTest.pick("#3584e4"); else if (what.indexOf("prefs") === 0) openPrefs(what.length > 6 ? what.substring(6) : "general") }
+    function testOpen(what) { if (what === "player:pin") { playerItem.pinned = true; playerItem.shown = true } else if (what.indexOf("player:editor") === 0) { playerItem.pinned = true; playerItem.shown = true; var q = what.split(":"); if (q.length >= 4) playerItem.openEditor(parseFloat(q[2]), parseFloat(q[3])); else playerItem.openEditor() } else if (what === "study:more") win.needStudy().openMore(); else if (what.indexOf("study:") === 0) win.needStudy().go(what.substring(6)); else if (what === "about") about.open(); else if (what === "more") bottomNav.openMore(); else if (what === "catalog") header.openCatalog(); else if (what === "studio") studioTest.open(); else if (what === "picker") pickerTest.pick("#3584e4"); else if (what.indexOf("prefs") === 0) openPrefs(what.length > 6 ? what.substring(6) : "general") }
     function openPrefs(name) { prefs.show(name ? name : "general") }
     // Game controllers plugged in now: [{kind, name}]
     property var pads: []
@@ -372,7 +426,7 @@ ApplicationWindow {
         h.push({button: "Start", text: t("Settings")})
         return h
     }
-    function showToast(text) { toastBox.msg = text; toastBox.opacity = 1; toastTimer.restart() }
+    function showToast(text) { toastBox.msg = text; toastBox.opacity = 1; toastTimer.interval = Math.max(5000, Math.min(20000, String(text).length * 70)); toastTimer.restart() }
     Connections {
         target: Core
         // A title page opened (from a card, a category, a notification…) goes on top; closing it takes it (and INFO) away.
@@ -389,7 +443,7 @@ ApplicationWindow {
             }
         }
     }
-    Component.onCompleted: { Core.refreshPrefs(); applyTheme(); fitScale() }
+    Component.onCompleted: { Core.refreshPrefs(); applyTheme(); fitScale(); navCur = navKey(); if (research && Qt.platform.os === "ios") Core.cmd({cmd: "set_mode", mode: "video"}) }
     // The look of the app (Preferences > Appearance > Style): the theme file is read again when it changes.
     readonly property string wantTheme: Core.settings.theme !== undefined && Core.settings.theme !== "" ? Core.settings.theme : Theme.systemId
     onWantThemeChanged: applyTheme()
@@ -448,7 +502,8 @@ ApplicationWindow {
         Rectangle { anchors.fill: parent; color: Theme.c.window }
         Aurora {
             anchors.fill: parent
-            visible: Theme.glass && Theme.layout.aurora === true
+            // a phone keeps the plain dark background (HP: no coloured gradient behind the pages on the iPhone)
+            visible: Theme.glass && Theme.layout.aurora === true && !win.phoneOs
             opacity: 0.7
             enabledLook: visible
             colours: ["#0a84ff", "#5e5ce6", "#bf5af2", "#30d5c8"]
@@ -472,7 +527,7 @@ ApplicationWindow {
         }
         Item {
             id: body
-            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.bottomBar ? bottomNav.height : 0; top: parent.top; topMargin: (win.chromeFloats ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
+            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.readerImmersive ? 0 : (win.bottomBar ? (bottomNav.liquid ? bottomNav.height - 26 : bottomNav.height) : 0); top: parent.top; topMargin: win.readerImmersive ? 0 : (win.chromeFloats ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
             // Apple: a large title over the pages of the sidebar (Discover, Library, Calendar; Library, Explore, History).
             // A phone: every theme has the large title (Material "top app bar, large", iOS large title).
             readonly property bool largeTitle: (Theme.layout.largeTitles === true || Theme.mobile) && win.top === "home" && win.modeDepth === 0 && win.tab !== "search" && !win.studySession && !win.research
@@ -558,7 +613,7 @@ ApplicationWindow {
 
     AppHeader {
         id: header
-        visible: !win.inPlayer
+        visible: !win.inPlayer && !win.readerHides
         anchors { left: parent.left; leftMargin: win.headX; right: parent.right; top: parent.top }
         z: 5
         window: win
@@ -586,6 +641,10 @@ ApplicationWindow {
         }
         onTabSelected: function(id) { win.home(); win.tab = id; win.searchOpen = false }
         onBack: win.back()
+        // a phone: back at the top left from Search / Library / Calendar (or a mode's Explore / History) to the start tab
+        // a phone: back at the top left to the screen seen before, like a browser (navHist)
+        phoneBack: win.bottomBar && win.top === "home" && win.modeDepth === 0 && win.navHist.length > 0
+        onPhoneBackClicked: win.navBack()
         onPaneToggle: win.paneMode = win.compactPane ? 1 : 2
         onToggleSearch: {
             if (win.images || win.texts) { win.modeSearch++; return }
@@ -606,7 +665,7 @@ ApplicationWindow {
         visible: win.searchOpen && win.top === "home" && !win.inPlayer && !win.images && !win.texts && !win.study && !win.research
         anchors { left: parent.left; leftMargin: win.headX; right: parent.right; top: header.bottom }
         height: Theme.mobile ? 60 : 52
-        color: Theme.c.headerbar
+        color: bottomNav.liquid ? "transparent" : Theme.c.headerbar
         z: 4
         TextField {
             id: searchField
@@ -623,7 +682,12 @@ ApplicationWindow {
             font.family: Theme.type.family
             selectByMouse: true
             leftPadding: 38
-            background: Rectangle { radius: Theme.shape.control; color: Theme.c.fill3; border.width: searchField.activeFocus ? 2 : 0; border.color: Theme.c.accent }
+            background: Item {
+                // iPhone: a glass capsule (Liquid Glass); elsewhere the theme's filled field
+                Glass { visible: bottomNav.liquid; anchors.fill: parent; radius: height / 2; level: "thin"; solid: Theme.c.fill3 }
+                Rectangle { visible: !bottomNav.liquid; anchors.fill: parent; radius: Theme.shape.control; color: Theme.c.fill3 }
+                Rectangle { anchors.fill: parent; radius: bottomNav.liquid ? height / 2 : Theme.shape.control; color: "transparent"; border.width: searchField.activeFocus ? 2 : 0; border.color: Theme.c.accent }
+            }
             Icon { name: "search"; size: 16; color: Theme.c.textDim; anchors { left: parent.left; leftMargin: 11; verticalCenter: parent.verticalCenter } }
             onAccepted: if (text.trim() !== "") { win.tab = "search"; Core.cmd({cmd: "search", q: text.trim()}) }
             Keys.onEscapePressed: win.searchOpen = false
@@ -634,7 +698,7 @@ ApplicationWindow {
     // A phone (and a narrow Android window): the navigation bar along the bottom (BottomNav.qml)
     BottomNav {
         id: bottomNav
-        visible: win.bottomBar && !win.inPlayer
+        visible: win.bottomBar && !win.inPlayer && !win.readerHides
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         z: 6
         tab: win.tab === "search" ? "discover" : win.tab
@@ -650,6 +714,22 @@ ApplicationWindow {
         onPrefsRequested: win.openPrefs("general")
         onAboutRequested: about.open()
     }
+    // iPhone: a swipe from the left edge goes back, like every iOS app (HP 2026-12-03)
+    Item {
+        visible: Qt.platform.os === "ios" && !win.inPlayer && (header.inner || header.deep)
+        z: 50
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: 18
+        DragHandler {
+            id: edgeSwipe
+            target: null
+            xAxis.enabled: true
+            yAxis.enabled: false
+            onActiveChanged: if (!active && translation.x > 70) { if (header.deep) win.modeClose(); else win.back() }
+        }
+    }
+    // iPhone: Apple's own Liquid Glass for the tab bar and the top buttons (UIKit over the Qt view)
+    NativeBars { id: nativeBars; nav: bottomNav; head: header; reader: win.readerItem; player: playerItem }
 
     // Android: the navigation rail
     RailNav {
@@ -723,7 +803,8 @@ ApplicationWindow {
     TaskPanel {
         anchors { left: parent.left; bottom: parent.bottom; margins: 14; bottomMargin: 14 + (win.bottomBar ? bottomNav.height : 0) }
         z: 8
-        visible: items.length > 0 && !win.inPlayer
+        // the fixed sidebar has the downloads docked in it (DownloadsDock in SidebarNav)
+        visible: items.length > 0 && !win.inPlayer && !sidebar.visible
     }
 
     PrefsDialog { id: prefs }
@@ -790,12 +871,13 @@ ApplicationWindow {
         parent: Overlay.overlay
         z: 1000
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 40 + (win.bottomBar && !win.inPlayer ? bottomNav.height : (win.safe.bottom || 0)) }
-        width: Math.min(parent.width - 60, toastText.implicitWidth + 72)
-        height: 46
-        radius: 23
+        // long messages (a fix to type, like the missing video codec) wrap onto up to 4 lines
+        width: Math.min(parent.width - 60, 760, toastText.implicitWidth + 72)
+        height: Math.max(46, toastText.height + 24)
+        radius: Math.min(23, height / 2)
         color: "#e6303034"
         border.color: Theme.c.border
-        Text { id: toastText; anchors.centerIn: parent; width: parent.width - 60; elide: Text.ElideRight; text: toastBox.msg; color: "#ffffff"; font.pixelSize: 15; font.family: Theme.type.family; horizontalAlignment: Text.AlignHCenter }
+        Text { id: toastText; anchors.centerIn: parent; width: parent.width - 60; wrapMode: Text.WordWrap; maximumLineCount: 4; elide: Text.ElideRight; text: toastBox.msg; color: "#ffffff"; font.pixelSize: 15; font.family: Theme.type.family; horizontalAlignment: Text.AlignHCenter }
         Behavior on opacity { NumberAnimation { duration: Theme.motion.normal } }
         Timer { id: toastTimer; interval: 5000; onTriggered: toastBox.opacity = 0 }
     }

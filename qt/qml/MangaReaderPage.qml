@@ -22,7 +22,19 @@ Rectangle {
     readonly property bool rtl: mode === "rtl"
     readonly property bool vertical: mode === "vertical"
     readonly property string fitMode: g.reader_fit || "screen"
-    readonly property real zoomF: (g.reader_zoom || 100) / 100
+    readonly property real zoomF: (pinchZ > 0 ? pinchZ : (g.reader_zoom || 100)) / 100
+    // a pinch zooms live (not saved on every step), then the zoom is kept as the setting (HP 2026-12-03)
+    property real pinchZ: 0
+    property real pinchFrom: 100
+    function pinchStart() { pinchFrom = g.reader_zoom || 100; pinchZ = pinchFrom }
+    function pinchMove(scale) { pinchZ = Math.max(50, Math.min(400, pinchFrom * scale)) }
+    function pinchEnd() { if (pinchZ > 0) { const z = Math.round(pinchZ); setting("reader_zoom", Math.abs(z - 100) < 6 ? 100 : z); Qt.callLater(() => pinchZ = 0) } }
+    component Pinch: PinchHandler {
+        target: null
+        grabPermissions: PointerHandler.CanTakeOverFromAnything
+        onActiveChanged: active ? rp.pinchStart() : rp.pinchEnd()
+        onActiveScaleChanged: if (active) rp.pinchMove(activeScale)
+    }
     // the colour around the pages: a theme of the "Themes & Settings" sheet ("theme" follows the app)
     readonly property string bgName: g.reader_bg || "dark"
     readonly property var bgLook: RT.pages[bgName] || RT.pages.dark
@@ -35,7 +47,36 @@ Rectangle {
     readonly property bool ocrOn: !!g.reader_ocr || trOn || translateAll
     readonly property bool upOn: !!g.reader_upscale
     property bool showOriginal: false
-    property bool barsOn: true            // the middle of the page shows or hides the bars
+    property bool barsOn: !immersive      // the middle of the page shows or hides the bars
+    // iPhone (HP 2026-12-03): only the page while reading. The app's bars and the reader's buttons hide; a back pill
+    // stays at the top left and the page number at the top right (Liquid Glass); a double tap shows the rest again.
+    readonly property bool immersive: Qt.platform.os === "ios" && Theme.mobile === true
+    function pushChrome() {
+        const w = rp.Window.window
+        if (!w || w.readerImmersive === undefined) return
+        w.readerImmersive = rp.visible && rp.immersive
+        w.readerBars = rp.barsOn
+        w.readerItem = rp.visible && rp.immersive ? rp : null
+    }
+    onBarsOnChanged: pushChrome()
+    readonly property real topSafe: Theme.safe !== undefined && Theme.safe.top !== undefined ? Theme.safe.top : 0
+    // the pills as Apple's own glass buttons (NativeBars.qml): where they are and what a tap does
+    function nativeButtons() {
+        const out = []
+        const put = (b, id, title, symbol, label) => {
+            const vis = b.visible && b.width > 0
+            const p = vis ? b.mapToItem(null, 0, 0) : Qt.point(0, 0)
+            out.push({ id: id, title: title, symbol: symbol, label: label, visible: vis, x: p.x, y: p.y, w: b.width, h: b.height })
+        }
+        put(backPill, "reader-back", "", "chevron.left", rp.tr("Back"))
+        put(pagePill, "reader-page", pageLabel.text, "", rp.tr("Page"))
+        return out
+    }
+    function nativeTap(id) {
+        if (id === "reader-back") rp.goBack()
+        else if (id === "reader-page") rp.barsOn = !rp.barsOn
+    }
+    function goBack() { const w = rp.Window.window; if (w && w.modeClose) w.modeClose() }
     property bool translateAll: false
     property bool upAll: false
     // ---- blocks of text chosen on the pages (click), the sheet that translates them, copy ----
@@ -386,7 +427,7 @@ Rectangle {
         else return
         e.accepted = true
     }
-    onVisibleChanged: { if (visible) { lastSent = -1; barsOn = true; forceActiveFocus() } attachSide() }
+    onVisibleChanged: { if (visible) { lastSent = -1; barsOn = !immersive; forceActiveFocus() } attachSide(); pushChrome() }
 
     // ---- the buttons in the left sidebar ----
     // ReaderSidebar draws the reader's buttons itself (under the chapter's name) and calls the side* functions below;
@@ -400,7 +441,11 @@ Rectangle {
         else if (w.activeReader === rp) w.activeReader = null
     }
     Component.onCompleted: Qt.callLater(attachSide)
-    Component.onDestruction: { const w = rp.Window.window; if (w && w.activeReader === rp) w.activeReader = null }
+    Component.onDestruction: {
+        const w = rp.Window.window
+        if (w && w.activeReader === rp) w.activeReader = null
+        if (w && w.readerItem === rp) { w.readerImmersive = false; w.readerItem = null }
+    }
     readonly property string readerKind: "manga"
     function sideUpscale(btn) { toggleSheet(upPop) }
     function sideTranslate(btn) { toggleSheet(trPop) }
@@ -460,6 +505,7 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: width * rp.zoomF
         flickableDirection: Flickable.AutoFlickIfNeeded
+        Pinch { }
         ScrollBar.vertical: ScrollBar {}
         delegate: ReaderPage {
             required property int index
@@ -481,7 +527,10 @@ Rectangle {
                 Core.cmd({cmd: "manga_page", page: idx})
             }
         }
-        TapHandler { onTapped: { rp.forceActiveFocus(); rp.barsOn = !rp.barsOn } }
+        TapHandler {
+            onTapped: { rp.forceActiveFocus(); if (!rp.immersive) rp.barsOn = !rp.barsOn }
+            onDoubleTapped: if (rp.immersive) rp.barsOn = !rp.barsOn
+        }
         onAtYEndChanged: if (rp.strip && atYEnd && count > 0 && contentHeight > height) rp.finished()
     }
     // automatic scrolling of the strip
@@ -500,6 +549,7 @@ Rectangle {
         anchors.leftMargin: rp.sideInset
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        Pinch { }
         // with a spread the two pages sit side by side (in a manga the second one on the left)
         readonly property real pairW: page.width + (rp.spreadOn ? page2.width : 0)
         readonly property real pairX: Math.max(0, (contentWidth - pairW) / 2)
@@ -543,8 +593,9 @@ Rectangle {
                 const x = m.x - pager.contentX
                 if (rp.g.reader_taps && x < pager.width * 0.3) rp.side(true)
                 else if (rp.g.reader_taps && x > pager.width * 0.7) rp.side(false)
-                else rp.barsOn = !rp.barsOn
+                else if (!rp.immersive) rp.barsOn = !rp.barsOn
             }
+            onDoubleClicked: function(m) { if (rp.immersive) rp.barsOn = !rp.barsOn }
         }
         WheelHandler {
             acceptedModifiers: Qt.ControlModifier
@@ -585,7 +636,7 @@ Rectangle {
         id: progress
         visible: rp.barsOn && rp.pages.length > 1 && !rp.sheetOn && rp.editMode === ""
         z: 3
-        anchors { bottom: parent.bottom; bottomMargin: 6; horizontalCenter: pager.horizontalCenter }
+        anchors { bottom: parent.bottom; bottomMargin: rp.immersive ? (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) + 82 : 6; horizontalCenter: pager.horizontalCenter }
         width: Math.max(120, Math.min(640, pager.width - 160))
         current: rp.curPage + 1
         count: rp.pages.length
@@ -593,10 +644,77 @@ Rectangle {
         onSeek: function(page) { rp.seekPage(page - 1); rp.forceActiveFocus() }
     }
 
+    // ================= iPhone: the back and page pills (always there) =================
+    readonly property bool pillsNative: rp.immersive && Platform.nativeBars === true
+    Rectangle {
+        id: backPill
+        visible: rp.immersive && rp.visible && !rp.barsOn
+        z: 6
+        x: 14; y: rp.topSafe + 6
+        width: 44; height: 44; radius: 22
+        color: "transparent"
+        opacity: rp.pillsNative ? 0 : 1
+        Glass { anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }
+        Icon { anchors.centerIn: parent; name: "left"; size: 22; color: Theme.c.text }
+        MouseArea { anchors.fill: parent; onClicked: rp.goBack() }
+        Accessible.role: Accessible.Button
+        Accessible.name: rp.tr("Back")
+    }
+    Rectangle {
+        id: pagePill
+        visible: rp.immersive && rp.visible && !rp.barsOn && rp.pages.length > 0
+        z: 6
+        anchors { right: parent.right; rightMargin: 14 }
+        y: rp.topSafe + 6
+        width: Math.max(64, pageLabel.implicitWidth + 28); height: 44; radius: 22
+        color: "transparent"
+        opacity: rp.pillsNative ? 0 : 1
+        Glass { anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }
+        Text { id: pageLabel; anchors.centerIn: parent; text: (rp.curPage + 1) + " / " + rp.pages.length; color: Theme.c.text; font.pixelSize: 15; font.weight: Font.DemiBold; font.family: Theme.type.family }
+        MouseArea { anchors.fill: parent; onClicked: rp.barsOn = !rp.barsOn }
+    }
+
+    // the first page says which chapter this is (HP 2026-12-03), a dark band under the pills
+    readonly property string chapterLine: rp.r.chapter ? (rp.r.chapter.number ? rp.tr("Chapter") + " " + rp.r.chapter.number : "")
+        + (rp.r.chapter.title ? (rp.r.chapter.number ? " · " : "") + rp.r.chapter.title : "") : ""
+    Rectangle {
+        id: chapterBand
+        z: 5
+        readonly property bool want: rp.immersive && rp.curPage === 0 && rp.chapterLine !== "" && rp.pages.length > 0 && rp.editMode === ""
+        opacity: want ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 250 } }
+        anchors { left: parent.left; right: parent.right }
+        y: rp.topSafe + 58
+        height: bandCol.implicitHeight + 18
+        color: "#b3000000"
+        Column {
+            id: bandCol
+            anchors.centerIn: parent
+            width: parent.width - 32
+            spacing: 2
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
+                   text: rp.tr("Current") + ": " + rp.chapterLine; color: "#ffffff"; font.pixelSize: 16; font.weight: Font.DemiBold; font.family: Theme.type.family }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: "1 / " + rp.pages.length; color: "#ccffffff"; font.pixelSize: 13; font.family: Theme.type.family }
+        }
+    }
+
     // ================= buttons on the screen =================
     component Round: ModeButton { }
+    // iPhone: the reader's buttons in one row at the bottom, under the thumb (HP 2026-12-03)
+    Row {
+        visible: rp.immersive && rp.barsOn && rp.editMode === "" && !rp.sheetOn
+        z: 4
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) + 130 }
+        spacing: 12
+        Round { glyph: "prev"; tip: rp.tr("Previous chapter"); enabledBtn: !!rp.r.hasPrev; onClicked: rp.chapter(-1) }
+        Round { glyph: "minus"; tip: rp.tr("Zoom out (-)"); onClicked: rp.zoom(-rp.zoomStep()) }
+        Round { glyph: "expand"; tip: rp.tr("Fit the page (0)"); onClicked: rp.setting("reader_zoom", 100) }
+        Round { glyph: "plus"; tip: rp.tr("Zoom in (+)"); onClicked: rp.zoom(rp.zoomStep()) }
+        Round { glyph: "next"; tip: rp.tr("Next chapter"); enabledBtn: !!rp.r.hasNext; onClicked: rp.chapter(1) }
+    }
     Column {
-        visible: !!rp.g.reader_buttons && rp.barsOn
+        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.immersive
         anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
         spacing: 10
         Round { glyph: "plus"; tip: rp.tr("Zoom in (+)"); onClicked: rp.zoom(rp.zoomStep()) }
@@ -606,14 +724,14 @@ Rectangle {
         Round { glyph: "next"; tip: rp.tr("Next chapter"); enabledBtn: !!rp.r.hasNext; onClicked: rp.chapter(1) }
     }
     Round {
-        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip
+        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip && !rp.immersive
         anchors { left: parent.left; leftMargin: 14 + rp.sideInset; verticalCenter: parent.verticalCenter }
         glyph: "left"
         tip: rp.tr("Previous page")
         onClicked: rp.side(true)
     }
     Round {
-        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip
+        visible: !!rp.g.reader_buttons && rp.barsOn && !rp.strip && !rp.immersive
         anchors { right: parent.right; rightMargin: 14; top: parent.verticalCenter; topMargin: 190 }
         glyph: "right"
         tip: rp.tr("Next page")

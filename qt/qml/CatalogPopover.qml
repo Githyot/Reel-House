@@ -10,9 +10,10 @@ Popover {
     property var platforms: []            // names found in the rows of the start page
     property int kind: 0                  // 0 anime, 1 movies, 2 series
     property var cats: ({})
+    property string startPage: "menu"     // a phone's Discover opens the list of platforms straight away
     signal platformChosen(string name)
     signal categoryChosen(string name, string kind)
-    onAboutToShow: { page = "menu"; if (cats.anime === undefined) cats = Core.state("categories") }
+    onAboutToShow: { page = startPage; if (cats.anime === undefined) cats = Core.state("categories") }
     padding: 8
     contentItem: Item {
         implicitWidth: Math.min(cp.page === "categories" ? 440 : 316, cp.ovW - 16)

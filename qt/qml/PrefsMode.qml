@@ -20,8 +20,12 @@ Column {
     // a phone with the Suwayomi address still on this device: no server can start here (Java)
     // Android runs the extensions itself (docs/android-extensions.md); only a phone told to use a Suwayomi server at
     // its own address (which it cannot run) gets the explanation below
-    readonly property bool ownHost: Qt.platform.os === "android" && g.suwayomi_managed !== false
-    readonly property bool phoneLocal: (Qt.platform.os === "ios" || (Qt.platform.os === "android" && g.suwayomi_managed === false)) && /^https?:\/\/(127\.0\.0\.1|localhost)/.test(g.suwayomi_url || "http://127.0.0.1")
+    // the app runs the extensions itself on the phone (Android; iPhone builds with the Java VM inside)
+    readonly property bool phoneHost: Qt.platform.os === "android" || (Qt.platform.os === "ios" && Platform.extensionsInApp)
+    readonly property bool ownHost: phoneHost && g.suwayomi_managed !== false
+    // an iPhone build WITHOUT the Java VM: the sources can only come from a Suwayomi server
+    readonly property bool iphone: Qt.platform.os === "ios" && !Platform.extensionsInApp
+    readonly property bool phoneLocal: (iphone || (phoneHost && g.suwayomi_managed === false)) && /^https?:\/\/(127\.0\.0\.1|localhost)/.test(g.suwayomi_url || "http://127.0.0.1")
     function tr(s) { return Core.tr(Core.uiLang, s) }
     function set(path, v) { Core.cmd({cmd: "set_setting", path: path, value: v}) }
     function idx(list, v) { const i = list.indexOf(v); return i < 0 ? 0 : i }
@@ -190,18 +194,19 @@ Column {
     }
 
     // ================= the sources to install =================
-    PrefsAdvanced { dlg: pm.dlg; visible: pm.images && pm.part !== "read" }
+    PrefsAdvanced { dlg: pm.dlg; visible: pm.images && pm.part !== "read" && !pm.iphone }
     PrefGroup {
-        visible: pm.images && pm.part !== "read" && pm.adv
-        title: Qt.platform.os === "android" ? pm.tr("Sources (extensions)") : pm.tr("Sources (Suwayomi)")
-        description: Qt.platform.os === "android" ? pm.tr("The app runs extensions in the Tachiyomi / Mihon format by itself. The app comes with no repository: add the ones you want below.") : pm.tr("Suwayomi runs extensions in the Tachiyomi / Mihon format. The app downloads it once and runs it by itself while the Images mode is open. The app comes with no repository: add the ones you want below.")
-        PrefSwitch { title: Qt.platform.os === "android" ? pm.tr("Run them inside the app") : pm.tr("Run it inside the app"); subtitle: Qt.platform.os === "android" ? pm.tr("Turn off to use a Suwayomi server instead") : pm.tr("Turn off to use a Suwayomi server you started yourself"); checked: pm.g.suwayomi_managed !== false; onToggled: function(on) { pm.set("general.suwayomi_managed", on) } }
-        PrefEntry { visible: pm.g.suwayomi_managed === false; first: false; title: pm.tr("Server address"); text: pm.g.suwayomi_url || ""; onEdited: function(t) { pm.set("general.suwayomi_url", t.trim()) } }
-        PrefEntry { visible: pm.g.suwayomi_managed === false; first: false; title: pm.tr("User name (leave empty if there is none)"); text: pm.g.suwayomi_user || ""; onEdited: function(t) { pm.set("general.suwayomi_user", t.trim()) } }
-        PrefEntry { visible: pm.g.suwayomi_managed === false; first: false; title: pm.tr("Password"); password: true; text: pm.g.suwayomi_pass || ""; onEdited: function(t) { pm.set("general.suwayomi_pass", t) } }
+        // an iPhone cannot run the extensions: the server's address is the way to the sources, so it is always shown
+        visible: pm.images && pm.part !== "read" && (pm.adv || pm.iphone)
+        title: pm.iphone ? pm.tr("Suwayomi server") : (pm.phoneHost ? pm.tr("Sources (extensions)") : pm.tr("Sources (Suwayomi)"))
+        description: pm.iphone ? pm.tr("An iPhone cannot run the extensions itself. Start Suwayomi on a computer (it is free) and put its address here, for example http://192.168.0.10:4567. The phone and the computer must be on the same network, or use a Tailscale address.") : pm.phoneHost ? pm.tr("The app runs extensions in the Tachiyomi / Mihon format by itself. The app comes with no repository: add the ones you want below.") : pm.tr("Suwayomi runs extensions in the Tachiyomi / Mihon format. The app downloads it once and runs it by itself while the Images mode is open. The app comes with no repository: add the ones you want below.")
+        PrefSwitch { visible: !pm.iphone; title: pm.phoneHost ? pm.tr("Run them inside the app") : pm.tr("Run it inside the app"); subtitle: pm.phoneHost ? pm.tr("Turn off to use a Suwayomi server instead") : pm.tr("Turn off to use a Suwayomi server you started yourself"); checked: pm.g.suwayomi_managed !== false; onToggled: function(on) { pm.set("general.suwayomi_managed", on) } }
+        PrefEntry { visible: pm.g.suwayomi_managed === false || pm.iphone; first: false; title: pm.tr("Server address"); text: pm.g.suwayomi_url || ""; onEdited: function(t) { pm.set("general.suwayomi_url", t.trim()) } }
+        PrefEntry { visible: pm.g.suwayomi_managed === false || pm.iphone; first: false; title: pm.tr("User name (leave empty if there is none)"); text: pm.g.suwayomi_user || ""; onEdited: function(t) { pm.set("general.suwayomi_user", t.trim()) } }
+        PrefEntry { visible: pm.g.suwayomi_managed === false || pm.iphone; first: false; title: pm.tr("Password"); password: true; text: pm.g.suwayomi_pass || ""; onEdited: function(t) { pm.set("general.suwayomi_pass", t) } }
         PrefRow {
             title: pm.tr("Status"); subtitle: pm.su.status || ""; first: false
-            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "suggested"; implicitHeight: 34; text: pm.g.suwayomi_managed === false ? pm.tr("Connect") : pm.tr("Restart"); onClicked: Core.cmd({cmd: "suwayomi_restart"}) }
+            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "suggested"; implicitHeight: 34; text: pm.g.suwayomi_managed === false || pm.iphone ? pm.tr("Connect") : pm.tr("Restart"); onClicked: Core.cmd({cmd: "suwayomi_restart"}) }
         }
     }
 
@@ -291,7 +296,7 @@ Column {
                     }
                 }
             }
-            Lbl { visible: pm.page.length === 0; anchors.centerIn: parent; dim: true; text: pm.allItems.length === 0 ? (pm.images && pm.phoneLocal ? pm.tr("The extensions come from a Suwayomi server, which needs Java and cannot run on a phone. Put the address of a Suwayomi server running on a computer under Suwayomi server (Preferences). MangaDex works without it.") : pm.tr("Nothing yet. The list appears when the server is ready.")) : pm.tr("No source matches.") }
+            Lbl { visible: pm.page.length === 0; anchors.centerIn: parent; width: parent.width - 40; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; dim: true; text: pm.allItems.length === 0 ? (pm.images && pm.phoneLocal ? pm.tr("The extensions come from a Suwayomi server, which needs Java and cannot run on a phone. Put the address of a Suwayomi server running on a computer under Suwayomi server (above). MangaDex works without it.") : pm.tr("Nothing yet. The list appears when the server is ready.")) : pm.tr("No source matches.") }
         }
     }
 }

@@ -201,6 +201,8 @@ Item {
                     id: empty
                     anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 28 }
                     spacing: 14
+                    // room for the bird's line above it on a phone
+                    Item { visible: empty.width < 520; width: 1; height: 64 }
                     // the macaw waves: nothing to study yet
                     Mascot {
                         // a new funny line each time the empty page shows
@@ -211,7 +213,8 @@ Item {
                         mood: "wave"
                         size: 120
                         say: hello !== "" ? hello : pg.tr("Let's study together!")
-                        bubbleSide: "right"
+                        // a phone has no room beside the centred bird: the line goes above it
+                        bubbleSide: empty.width < 520 ? "top" : "right"
                     }
                     Lbl { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: pg.tr("No decks yet"); bold: true; size: 22 }
                     Lbl {

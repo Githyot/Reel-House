@@ -79,7 +79,7 @@ ReaderSheet {
         Lbl { text: ls.tr("Layout"); dim: true; size: 12 }
         SheetSegments {
             model: [{id: "scroll", label: ls.tr("Scrolling"), glyph: "down"}, {id: "pages", label: ls.tr("Pages"), glyph: "episodes"}]
-            current: ls.g.text_pages ? "pages" : "scroll"
+            current: (ls.rd ? ls.rd.paged : ls.g.text_pages) ? "pages" : "scroll"
             onPicked: function(id) { ls.setting("text_pages", id === "pages") }
         }
     }
@@ -87,13 +87,30 @@ ReaderSheet {
         visible: !ls.customizing
         width: parent.width
         spacing: 6
-        opacity: ls.g.text_pages ? 1 : 0.45
-        enabled: !!ls.g.text_pages
+        opacity: (ls.rd ? ls.rd.paged : ls.g.text_pages) ? 1 : 0.45
+        enabled: !!(ls.rd ? ls.rd.paged : ls.g.text_pages)
         Lbl { text: ls.tr("Page turn"); dim: true; size: 12 }
         SheetSegments {
-            model: [{id: "slide", label: ls.tr("Slide")}, {id: "curl", label: ls.tr("Curl")}, {id: "none", label: ls.tr("None")}]
+            model: [{id: "slide", label: ls.tr("Slide")}, {id: "curl", label: ls.tr("Curl")}, {id: "fade", label: ls.tr("Fast fade")}, {id: "none", label: ls.tr("None")}]
             current: ls.g.text_turn || "slide"
             onPicked: function(id) { ls.setting("text_turn", id) }
+        }
+    }
+
+    // ---- Line guide (Apple Books): a band on the line being read, the rest dimmed ----
+    Column {
+        visible: !ls.customizing && !!ls.rd
+        width: parent.width
+        spacing: 6
+        Lbl { text: ls.tr("Line guide (background dimming)"); dim: true; size: 12 }
+        SheetSegments {
+            model: [{id: "off", label: ls.tr("Off")}, {id: "none", label: ls.tr("None")}, {id: "low", label: ls.tr("Low")}, {id: "medium", label: ls.tr("Medium")}, {id: "high", label: ls.tr("High")}]
+            current: ls.rd && ls.rd.lineGuide ? ls.rd.lineDim : "off"
+            onPicked: function(id) {
+                if (!ls.rd) return
+                if (id === "off") ls.rd.lineGuide = false
+                else { ls.rd.lineDim = id; ls.rd.lineGuide = true }
+            }
         }
     }
 

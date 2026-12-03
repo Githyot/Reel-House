@@ -183,14 +183,24 @@ Item {
         Timer { id: seekFlashTimer; interval: 650; onTriggered: seekFlash.opacity = 0 }
     }
     // a phone: the big play / pause in the middle of the picture while the controls are shown (Material / YouTube)
+    // iPhone: it is Apple's own Liquid Glass (NativeBars.qml), over the picture itself
+    readonly property bool nativePlay: Qt.platform.os === "ios" && Platform.nativeBars === true
+    function nativeButtons() {
+        const vis = bigPlay.visible && page.visible
+        const p = vis ? bigPlay.mapToItem(null, 0, 0) : Qt.point(0, 0)
+        return [{ id: "player-play", title: "", symbol: page.p.paused ? "play.fill" : "pause.fill", symbolSize: 34, label: page.p.paused ? "Play" : "Pause",
+                  visible: vis, x: p.x, y: p.y, w: bigPlay.width, h: bigPlay.height, dark: true, ink: "#ffffff" }]
+    }
+    function nativeTap(id) { if (id === "player-play") page.togglePlay() }
     OsdButton {
+        id: bigPlay
         visible: Theme.mobile && page.shown && page.playing && !page.sideOpen && !page.editing
         anchors.centerIn: parent
         z: 4
         kind: "tonal"; pill: true
         glyph: page.p.paused ? "play" : "pause"; iconSize: 40
         implicitWidth: 80; implicitHeight: 80
-        opacity: 0.92
+        opacity: page.nativePlay ? 0 : 0.92
         onClicked: page.togglePlay()
     }
 
@@ -404,7 +414,8 @@ Item {
         // player their red light closes the player (not the app), like the close button of the other themes.
         OsdWindowButtons {
             id: topLights
-            visible: Theme.look === "apple"
+            // a phone has no window to close, shrink or zoom (the back button leaves the player)
+            visible: Theme.look === "apple" && Qt.platform.os !== "ios" && Qt.platform.os !== "android"
             traffic: true; closesPlayer: true; window: page.window
             anchors { left: parent.left; leftMargin: 18; verticalCenter: parent.verticalCenter }
         }
@@ -461,7 +472,7 @@ Item {
         // closes the player only
         OsdWindowButtons {
             id: topCaption
-            visible: Theme.look !== "apple"
+            visible: Theme.look !== "apple" && Qt.platform.os !== "ios" && Qt.platform.os !== "android"
             closesPlayer: true; window: page.window
             anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
         }

@@ -111,7 +111,11 @@ Popup {
         ]
     }
 
-    background: Glass { radius: Theme.mobile ? 0 : Theme.shape.sheet; level: "thick"; solid: Theme.c.window; shadow: !Theme.mobile }
+    // a phone: a full-screen page on the plain window colour (the glass let the page under it show through the settings)
+    background: Item {
+        Rectangle { visible: Theme.mobile; anchors.fill: parent; color: Theme.c.window }
+        Glass { visible: !Theme.mobile; anchors.fill: parent; radius: Theme.shape.sheet; level: "thick"; solid: Theme.c.window; shadow: true }
+    }
 
     contentItem: Item {
         // ---- header: title, the modes (General, Video, Images, Text, Study, Addons & accounts), the pages of the mode, close ----
@@ -221,6 +225,36 @@ Popup {
                     visible: dlg.cur === "look"
                     width: parent.width
                     spacing: 26
+                    // a phone: what More used to hold besides the modes (HP: More = modes + Preferences, the rest lives here)
+                    PrefGroup {
+                        visible: Theme.mobile
+                        title: Core.tr(Core.uiLang, "App")
+                        PrefRow {
+                            id: notesRow
+                            readonly property int count: Core.notices.items !== undefined ? Core.notices.items.length : 0
+                            title: Core.tr(Core.uiLang, "Notifications")
+                            subtitle: count > 0 ? "" + count : ""
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open"); onClicked: prefBell.openBelow(notesRow, true) }
+                        }
+                        PrefRow {
+                            id: profRow
+                            first: false
+                            title: Core.tr(Core.uiLang, "Profiles")
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open"); onClicked: prefProfiles.openBelow(profRow, true) }
+                        }
+                        PrefRow {
+                            first: false
+                            title: Core.tr(Core.uiLang, "Reload the covers and pictures")
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; glyph: "refresh"; implicitWidth: 40; onClicked: Core.reloadPictures() }
+                        }
+                        PrefRow {
+                            first: false
+                            title: Core.tr(Core.uiLang, "About Reelhouse")
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open"); onClicked: about.open() }
+                        }
+                        BellPopover { id: prefBell }
+                        ProfilePopover { id: prefProfiles }
+                    }
                     PrefGroup {
                         title: Core.tr(Core.uiLang, "Appearance")
                         // The style is the whole look of the app: layout, materials, shapes and type (qt/themes/*.json).
@@ -245,6 +279,7 @@ Popup {
                         }
                         PrefRow {
                             title: Core.tr(Core.uiLang, "Accent colour"); subtitle: Core.tr(Core.uiLang, "Buttons, selections and highlights")
+                            stacked: Theme.mobile
                             FlatButton {
                                 kind: "flat"; text: Core.tr(Core.uiLang, "Auto"); implicitHeight: 30
                                 anchors.verticalCenter: parent.verticalCenter
@@ -709,6 +744,39 @@ Popup {
                             PrefRow {
                                 title: Core.tr(Core.uiLang, "Report file"); subtitle: dlg.ex.debugFile || ""; selectable: true
                                 FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open folder"); implicitHeight: 34; onClicked: Qt.openUrlExternally("file:///" + (dlg.ex.debugDir || "").replace(/\\/g, "/")) }
+                            }
+                        }
+
+                        // Testing by Claude: the app as a local MCP server (qt/src/mcpserver.cpp), desktop only
+                        PrefGroup {
+                            visible: Mcp.available
+                            title: Core.tr(Core.uiLang, "Testing by Claude (MCP)")
+                            collapsible: true
+                            description: Core.tr(Core.uiLang, "Lets Claude Code on this computer use Reelhouse to test it: read the log and the app's state, look at the window, click and type. Only this computer can connect (127.0.0.1), and only with the key below.")
+                            PrefSwitch {
+                                title: Core.tr(Core.uiLang, "Allow Claude to test the app")
+                                subtitle: Mcp.running ? Core.tr(Core.uiLang, "On at %1").arg(Mcp.url) + (Mcp.calls > 0 ? " · " + Core.tr(Core.uiLang, "%1 calls, last %2").arg(Mcp.calls).arg(Mcp.lastCall) : "")
+                                          : (Mcp.error !== "" ? Core.tr(Core.uiLang, "Could not start: %1").arg(Mcp.error) : Core.tr(Core.uiLang, "Off"))
+                                checked: dlg.g.mcp_server === true
+                                onToggled: function(on) { dlg.set("general.mcp_server", on) }
+                            }
+                            PrefRow {
+                                visible: dlg.g.mcp_server === true
+                                title: Core.tr(Core.uiLang, "Command for Claude Code")
+                                subtitle: Core.tr(Core.uiLang, "Run it once in a terminal on this computer; Claude then sees the \"reelhouse\" tools.")
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Copy"); implicitHeight: 34; onClicked: { Mcp.copy(Mcp.claudeCommand); win.showToast(Core.tr(Core.uiLang, "Copied")) } }
+                            }
+                            PrefRow {
+                                visible: dlg.g.mcp_server === true
+                                title: Core.tr(Core.uiLang, "Settings for other MCP clients")
+                                subtitle: Core.tr(Core.uiLang, "JSON with the address and the key (.mcp.json and similar)")
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Copy"); implicitHeight: 34; onClicked: { Mcp.copy(Mcp.clientJson); win.showToast(Core.tr(Core.uiLang, "Copied")) } }
+                            }
+                            PrefRow {
+                                visible: dlg.g.mcp_server === true
+                                title: Core.tr(Core.uiLang, "New key")
+                                subtitle: Core.tr(Core.uiLang, "Makes a new key; clients that used the old one must be added again.")
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "New key"); implicitHeight: 34; onClicked: Mcp.newToken() }
                             }
                         }
 

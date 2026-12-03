@@ -31,6 +31,10 @@ Rectangle {
     readonly property bool chrome: page === "home" || page === "detail"
     signal tabSelected(string id)
     signal back()
+    // phones (no search here: it is in the bottom bar): a way back at the top left from another tab to the start one,
+    // like the back of an inner page (iOS has no system back button)
+    property bool phoneBack: false
+    signal phoneBackClicked()
     signal searchRequested(string text)
     signal toggleSearch()
     signal platformChosen(string name)
@@ -57,13 +61,51 @@ Rectangle {
     // buttons; only the window buttons stay at the top right. `floatBack` is false when the back button lives
     // elsewhere (the Text reader has it in the sidebar). `paneW`: the Windows pane under the left end of this bar.
     property bool floating: false
+    function openCatalog() { if (catBtn.visible) catPop.openBelow(catBtn) }   // also the test server (testOpen "catalog")
     property bool floatBack: true
     property real paneW: 0
     // the name of the page in the bar itself (GNOME's Study mode: no large titles there)
     property string barTitle: ""
-    color: side || floating ? "transparent" : Theme.c.headerbar
+    // iPhone (Liquid Glass): the bar is glass over the pages, without the hair line
+    readonly property bool liquid: hb.mobile && Theme.glass && Qt.platform.os === "ios"
+    // iPhone: the Catalog and the bell are UIKit's own Liquid Glass buttons (NativeBars.qml) at the place of these
+    readonly property bool nativeOn: hb.liquid && Platform.nativeBars === true
+    function nativeButtons() {
+        const out = []
+        const put = (b, id, title, symbol, label, right) => {
+            const vis = b.visible && b.width > 0 && b.height > 0
+            const p = vis ? b.mapToItem(null, 0, 0) : Qt.point(0, 0)
+            const h = Math.min(b.height, 38)
+            out.push({ id: id, title: title, symbol: symbol, label: label, symbolRight: !!right, visible: vis,
+                       x: p.x, y: p.y + (b.height - h) / 2, w: Math.max(b.width, h), h: h })
+        }
+        put(catBtn, "catalog", catBtn.label, "chevron.down", Core.tr(Core.uiLang, "Catalog"), true)
+        out[out.length - 1].menu = hb.catalogMenu()
+        put(bellBtn, "bell", bellBtn.count > 0 ? "" + bellBtn.count : "", bellBtn.count > 0 ? "bell.badge" : "bell", Core.tr(Core.uiLang, "Notifications"))
+        return out
+    }
+    // the Catalog as Apple's own menu: Platforms (Everything + the ones found) and Categories (Anime, Movies, Series)
+    property var catCache: ({})
+    function catalogMenu() {
+        if (hb.catCache.anime === undefined) hb.catCache = Core.state("categories") || ({})
+        const plats = [{ id: "plat:", label: Core.tr(Core.uiLang, "Everything"), checked: hb.platform === "" }]
+        for (let i = 0; i < hb.platforms.length; ++i) plats.push({ id: "plat:" + hb.platforms[i], label: hb.platforms[i], checked: hb.platform === hb.platforms[i] })
+        const kinds = [["anime", "Anime", "sparkles.tv"], ["movie", "Movies", "film"], ["series", "Series", "tv"]]
+        const cats = kinds.map(k => ({ label: Core.tr(Core.uiLang, k[1]), symbol: k[2],
+            menu: (hb.catCache[k[0]] || []).map(c => ({ id: "cat:" + k[0] + ":" + c, label: Core.tr(Core.uiLang, c) })) }))
+        return [{ label: Core.tr(Core.uiLang, "Platforms"), symbol: "rectangle.stack.badge.play", menu: plats },
+                { label: Core.tr(Core.uiLang, "Categories"), symbol: "square.grid.2x2", menu: cats }]
+    }
+    function nativeTap(id) {
+        if (id.indexOf("plat:") === 0) { hb.platformChosen(id.substring(5)); return }
+        if (id.indexOf("cat:") === 0) { const r = id.substring(4); const c = r.indexOf(":"); hb.categoryChosen(r.substring(c + 1), r.substring(0, c)); return }
+        if (id === "catalog") { if (catPop.opened) catPop.close(); else catPop.openBelow(catBtn) }
+        else if (id === "bell") { if (bellPop.opened) bellPop.close(); else bellPop.openBelow(bellBtn, true) }
+    }
+    color: side || floating || liquid ? "transparent" : Theme.c.headerbar
+    Glass { visible: hb.liquid && !hb.side && !hb.floating; anchors.fill: parent; radius: 0; level: "thin"; bordered: false; solid: Theme.c.headerbar }
 
-    Rectangle { visible: !hb.side && !hb.floating; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.c.headerLine }
+    Rectangle { visible: !hb.side && !hb.floating && !hb.liquid; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.c.headerLine }
 
     // dragging and maximizing like a title bar (floating: only over the pane, the rest belongs to the page)
     MouseArea {
@@ -106,10 +148,11 @@ Rectangle {
             color: Theme.c.text
             font.pixelSize: hb.mobile ? 22 : 20; font.weight: Font.Bold; font.family: Theme.type.display || Theme.type.family
         }
-        FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !(hb.floating && hb.mobile); kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
+        FlatButton { visible: hb.mobile && hb.phoneBack && !hb.inner && !hb.deep && !hb.floating; kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)"); onClicked: hb.phoneBackClicked() }
+        FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !hb.mobile; kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
         MenuLabel {
             id: modeBtn
-            visible: hb.chrome && !hb.deep && !hb.side && !(hb.floating && hb.mobile)
+            visible: hb.chrome && !hb.deep && !hb.side && !hb.mobile   // a phone switches modes in More
             label: ({video: Core.tr(Core.uiLang, "Video"), images: Core.tr(Core.uiLang, "Images"), text: Core.tr(Core.uiLang, "Text"), study: Core.tr(Core.uiLang, "Study"), research: Core.tr(Core.uiLang, "Research")})[Core.manga.mode || "video"] || Core.tr(Core.uiLang, "Mode")
             ToolTip.visible: hovered && !modePop.visible
             ToolTip.text: Core.tr(Core.uiLang, "Video, Images (manga and comics) or Text (novels)")
@@ -138,13 +181,17 @@ Rectangle {
         }
         MenuLabel {
             id: catBtn
-            visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.mobile
+            opacity: hb.nativeOn ? 0 : 1
+            // a phone: the Catalog sits where the mode menu was (HP 2026-12-02)
+            // not over a detail page on a phone: its back and cover buttons float there (HP 2026-12-03)
+            visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.deep && !(hb.mobile && hb.inner)
             label: hb.platform === "" ? Core.tr(Core.uiLang, "Catalog") : hb.platform
             ToolTip.visible: hovered && !catPop.visible
             ToolTip.text: Core.tr(Core.uiLang, "Choose a streaming platform for Discover, or browse anime, movies and series by category")
             onClicked: catPop.openBelow(catBtn)
             CatalogPopover {
                 id: catPop
+                compact: true
                 platform: hb.platform
                 platforms: hb.platforms
                 onPlatformChosen: function(name) { hb.platformChosen(name) }
@@ -308,7 +355,8 @@ Rectangle {
         PomodoroButton { visible: hb.chrome && !hb.side && !hb.mobile; anchors.verticalCenter: parent.verticalCenter }
         FlatButton {
             id: bellBtn
-            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))
+            opacity: hb.nativeOn ? 0 : 1
+            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))   // HP: the bell stays at the top right on the iPhone too
             kind: "flat"
             readonly property int count: Core.notices.items !== undefined ? Core.notices.items.length : 0
             implicitWidth: bellRow.implicitWidth + 20
@@ -337,7 +385,7 @@ Rectangle {
         }
         FlatButton {
             id: menuBtn
-            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))
+            visible: hb.chrome && !hb.side && !hb.mobile   // a phone has Preferences and About in More
             kind: "flat"
             glyph: "menu"
             iconSize: 22

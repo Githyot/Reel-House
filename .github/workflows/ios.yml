@@ -1,0 +1,243 @@
+# Builds the iOS app on GitHub's macOS machines, in two jobs that run side by side:
+#  * ipa: arm64 device build, UNSIGNED, with the Java VM that runs manga extensions inside the app when
+#    ios-jvm.yml has built it (cache or its latest artifact; see src/exthost_ios.rs),: ReelHouse-ios-unsigned.ipa (a zip with Payload/). It does not install as it is:
+#    sign it on install with AltStore / Sideloadly (free Apple ID, 7 days) or with an Apple Developer account.
+#  * simulator: the same app for the iOS simulator, started there with the test server on (ci/ios-sim-test.py): it
+#    walks the main pages and plays a video; the report and logs are uploaded as "ios-simulator-test".
+# libmpv comes from MPVKit (fetch-mpvkit.sh): static libraries linked into the app, Rust feature mpv-static.
+name: Build iOS
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Attach the unsigned .ipa to the Release with this version (e.g. v0.9.0); leave empty for a plain build"
+        required: false
+        default: ""
+  push:
+    branches: ["ci/ios-ipa", "ci/ios-extensions", "ci/ios-glass"]
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  QT_VERSION: 6.8.3
+  # the version the app reports and compares with the Releases (src/updater.rs): the release tag, else Cargo.toml
+  REELHOUSE_RELEASE: ${{ inputs.release || '' }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: ipa
+            triple: aarch64-apple-ios
+            sdk: iphoneos
+            arch: arm64
+            runner: macos-latest
+          # Qt's iOS binaries carry the simulator as x86_64 only (no arm64 simulator slice), so the simulator app is
+          # x86_64: built and run on GitHub's Intel Mac (also spares the often full Apple silicon pool).
+          - kind: simulator
+            triple: x86_64-apple-ios
+            sdk: iphonesimulator
+            arch: x86_64
+            runner: macos-15-intel
+    name: ${{ matrix.kind }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Qt for the host (tools of the iOS build)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: desktop
+          arch: clang_64
+          modules: qtshadertools
+          dir: ${{ runner.temp }}/qt
+          cache: true
+      - name: Qt for iOS
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: ios
+          arch: ios
+          modules: qtshadertools
+          dir: ${{ runner.temp }}/qt
+          cache: true
+      - name: Rust for iOS
+        run: rustup target add ${{ matrix.triple }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target-ios
+          key: ios-${{ matrix.kind }}-${{ hashFiles('qtbridge/Cargo.lock', 'Cargo.lock') }}
+          restore-keys: ios-${{ matrix.kind }}-
+      - uses: actions/cache@v4
+        with:
+          path: qt/third_party/mpvkit
+          key: mpvkit-${{ hashFiles('fetch-mpvkit.sh') }}
+      - name: MPVKit (libmpv for iOS)
+        run: |
+          bash fetch-mpvkit.sh
+          ls qt/third_party/mpvkit
+          f=qt/third_party/mpvkit/Libmpv.xcframework; ls "$f"; file "$(find "$f" -path '*ios-arm64/*' -type f -name Libmpv | head -n1)"
+      # The Java VM for the manga extensions (ios-jvm.yml takes hours, so it is reused): the cache first, else the
+      # artifact of its latest good run. Without either the app is built as before (sources from a Suwayomi server).
+      - name: iOS Java runtime (cache)
+        if: matrix.kind == 'ipa'
+        id: jvmcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ios-jvm
+          key: ios-jvm-none
+          restore-keys: ios-jvm-
+      - name: iOS Java runtime (artifact of the last build)
+        if: matrix.kind == 'ipa'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f ios-jvm/libopenj9.a ]; then
+            for br in "${{ github.ref_name }}" ci/ios-extensions; do
+              id="$(gh run list -R "${{ github.repository }}" --workflow ios-jvm.yml --branch "$br" --status success -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
+              if [ -n "$id" ]; then gh run download "$id" -R "${{ github.repository }}" -n ios-jvm -D ios-jvm && break; fi
+            done
+          fi
+          if [ -f ios-jvm/libopenj9.a ] && [ -f ios-jvm/jre/lib/modules ]; then
+            echo "JVM=1" >> "$GITHUB_ENV"; du -sh ios-jvm/libopenj9.a ios-jvm/jre ios-jvm/host; cat ios-jvm/oneechan-runtime.commit || true
+          else
+            echo "::warning::No iOS Java runtime yet (run ios-jvm.yml): this .ipa has no extensions inside the app"
+          fi
+      - uses: actions/setup-java@v4
+        if: matrix.kind == 'ipa' && env.JVM == '1'
+        with:
+          distribution: temurin
+          java-version: "21"
+      # Libdovi (Rust, inside MPVKit) carries its own copy of the Rust std's rust_eh_personality; with the Java VM
+      # linked in, ld loads it next to the core's and stops on a duplicate symbol. Made weak, the core's copy wins.
+      - name: "MPVKit, weaken the rust_eh_personality of Libdovi"
+        run: |
+          OC="$(ls /opt/homebrew/opt/llvm*/bin/llvm-objcopy 2>/dev/null | head -n1 || true)"
+          if [ -z "$OC" ]; then brew install --quiet llvm >/dev/null 2>&1 || true; OC="$(ls /opt/homebrew/opt/llvm*/bin/llvm-objcopy | head -n1)"; fi
+          for f in $(find qt/third_party/mpvkit/Libdovi.xcframework -type f -name Libdovi); do
+            "$OC" --weaken-symbol=_rust_eh_personality "$f" "$f.tmp" && mv "$f.tmp" "$f"
+            nm -m "$f" 2>/dev/null | grep " _rust_eh_personality" || true
+          done
+      - name: Fetch the Anime4K shaders into assets/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash fetch-assets.sh shaders
+      # libc is pinned at 0.2.189 in the Cargo.lock files: 0.2.190 declares mach_*/proc_* only for macOS, which breaks
+      # rand_jitter and sysinfo (both under arti) on iOS. Keep it there until libc fixes that.
+      - name: Rust core (${{ matrix.triple }})
+        env:
+          IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+        run: |
+          # bindgen (QuickJS) parses the iOS SDK headers: tell libclang where they are
+          export SDKROOT="$(xcrun --sdk ${{ matrix.sdk }} --show-sdk-path)"
+          T="$(echo '${{ matrix.triple }}' | tr '-' '_')"
+          # tell libclang it is the simulator (Apple's own spelling of the target)
+          EXTRA="-isysroot $SDKROOT"
+          if [ "${{ matrix.kind }}" = simulator ]; then EXTRA="$EXTRA --target=x86_64-apple-ios15.0-simulator"; fi
+          export "BINDGEN_EXTRA_CLANG_ARGS_${T}=$EXTRA"
+          FEATURES="mobile,js-bindgen,torrent-embed,mpv-static"
+          if [ "$JVM" = 1 ]; then FEATURES="$FEATURES,ios-jvm"; fi
+          cargo build --release --target ${{ matrix.triple }} \
+            --manifest-path qtbridge/Cargo.toml --target-dir target-ios \
+            --no-default-features --features "$FEATURES"
+          ls -la target-ios/${{ matrix.triple }}/release/libreelhouse_qtbridge.a
+      - name: Configure (Xcode project)
+        run: |
+          "${{ runner.temp }}/qt/Qt/${{ env.QT_VERSION }}/ios/bin/qt-cmake" -S qt -B build-ios -G Xcode \
+            -DQT_HOST_PATH="${{ runner.temp }}/qt/Qt/${{ env.QT_VERSION }}/macos" \
+            -DCMAKE_OSX_SYSROOT=${{ matrix.sdk }} \
+            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DREELHOUSE_IOS_SIMULATOR=${{ matrix.kind == 'simulator' && 'ON' || 'OFF' }} \
+            -DREELHOUSE_BUILD_RUST=OFF \
+            ${JVM:+-DREELHOUSE_IOS_JVM_DIR="$PWD/ios-jvm" -DREELHOUSE_JNI_INCLUDE="$JAVA_HOME/include"} \
+            -DREELHOUSE_RUST_LIB="$PWD/target-ios/${{ matrix.triple }}/release/libreelhouse_qtbridge.a" 2>&1 | tee configure-ios.log
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          cmake --build build-ios --config Release -- -sdk ${{ matrix.sdk }} -arch ${{ matrix.arch }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -quiet 2>&1 | tee build-ios.log | grep -E "error:|Undefined symbol|\*\* BUILD" || true
+          if grep -q "BUILD FAILED" build-ios.log; then
+            grep -E -B3 -A25 "^ld: |Undefined symbols|ld: warning: ignoring|building for" build-ios.log | cut -c1-400 | head -n 150
+            exit 1
+          fi
+          app="$(find build-ios -type d -name 'reelhouse-qt.app' -path '*Release-${{ matrix.sdk }}*' | head -n1)"
+          test -n "$app" -a -f "$app/reelhouse-qt" || { tail -n 80 build-ios.log; exit 1; }
+          echo "APP=$app" >> "$GITHUB_ENV"
+          du -sh "$app"; nm -gU "$app/reelhouse-qt" 2>/dev/null | grep -c " _mpv_" || true
+          if [ "$JVM" = 1 ]; then
+            nm -gU "$app/reelhouse-qt" | grep -E " _(JNI_CreateJavaVM|JNI_OnLoad_java|rh_extjvm_reply)$" || { echo "::error::the Java VM is not in the app"; exit 1; }
+            du -sh "$app/jvm"
+          fi
+      - name: Package (unsigned .ipa)
+        if: matrix.kind == 'ipa'
+        run: |
+          mkdir -p dist/Payload
+          cp -R "$APP" dist/Payload/ReelHouse.app
+          cd dist && zip -qr ReelHouse-ios-unsigned.ipa Payload && ls -la ReelHouse-ios-unsigned.ipa
+      - name: Test in the simulator
+        if: matrix.kind == 'simulator'
+        run: |
+          softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
+          command -v ffmpeg >/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1 || true
+          python3 ci/ios-sim-test.py "$APP" org.reelhouse.app sim-report
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: always()
+        with:
+          name: ios-${{ matrix.kind }}-build-log
+          path: |
+            configure-ios.log
+            build-ios.log
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: always() && matrix.kind == 'simulator'
+        with:
+          name: ios-simulator-test
+          path: sim-report
+      # the pictures also go to the branch ci/ios-screens (replaced each run), where they can be read without the
+      # artifact store
+      - name: Publish the screen pictures
+        if: always() && matrix.kind == 'simulator' && github.event_name == 'push'
+        continue-on-error: true
+        run: |
+          [ -d sim-report/screens ] && ls sim-report/screens/*.png >/dev/null 2>&1 || exit 0
+          d=$(mktemp -d); cp sim-report/screens/*.png "$d"/
+          cd "$d"; git init -q; git checkout -q -b ci/ios-screens
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com add .
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "iPhone 14 Pro screens from ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci/ios-screens
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: always() && matrix.kind == 'simulator'
+        with:
+          name: iPhone-14-Pro-telas
+          path: sim-report/screens
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        if: matrix.kind == 'ipa'
+        with:
+          name: ReelHouse-ios-unsigned
+          path: dist/ReelHouse-ios-unsigned.ipa
+      - name: Release
+        if: matrix.kind == 'ipa' && startsWith(inputs.release, 'v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release }}
+          target_commitish: ${{ github.sha }}
+          files: dist/ReelHouse-ios-unsigned.ipa
+          append_body: true
+          body: |
+            **iOS:** `ReelHouse-ios-unsigned.ipa` não vem assinado: instale com AltStore ou Sideloadly (Apple ID grátis,
+            renovar a cada 7 dias) ou assine com uma conta Apple Developer.

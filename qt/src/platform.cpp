@@ -6,6 +6,7 @@
 #include <QScreen>
 #include <QStandardPaths>
 #include <QDebug>
+#include <functional>
 
 extern "C" {
 #include "bridge.h"
@@ -21,6 +22,11 @@ extern "C" {
 // platform_ios.mm (Objective-C++): the safe area of the UIWindow and the idle timer.
 QMarginsF reelhouseIosSafeArea();
 void reelhouseIosKeepScreenOn(bool on);
+void reelhouseIosLandscape(bool on);
+// nativebars_ios.mm: the tab bar and the top buttons in UIKit's Liquid Glass
+void reelhouseIosTabBar(const QVariantMap &spec, std::function<void(const QString &)> onTap);
+void reelhouseIosButtons(const QVariantList &spec, std::function<void(const QString &)> onTap);
+void reelhouseIosActionSheet(const QString &title, const QVariantList &items, std::function<void(int)> onPick);
 #endif
 
 Platform::Platform(QObject *parent) : QObject(parent) {
@@ -122,6 +128,20 @@ void Platform::keepScreenOn(bool on) {
 #endif
 }
 
+void Platform::videoLandscape(bool on) {
+#if defined(Q_OS_ANDROID)
+    // SCREEN_ORIENTATION_SENSOR_LANDSCAPE (6) while a video plays, back to the user's choice (UNSPECIFIED, -1) after
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([on] {
+        QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (activity.isValid()) activity.callMethod<void>("setRequestedOrientation", "(I)V", jint(on ? 6 : -1));
+    });
+#elif defined(Q_OS_IOS)
+    reelhouseIosLandscape(on);
+#else
+    Q_UNUSED(on);
+#endif
+}
+
 bool Platform::installApk(const QString &path) {
 #if defined(Q_OS_ANDROID)
     QJniObject ctx = QNativeInterface::QAndroidApplication::context();
@@ -161,4 +181,40 @@ QVariantMap Platform::folders() const {
             {"temp", loc(QStandardPaths::TempLocation)},        {"downloads", loc(QStandardPaths::DownloadLocation)},
             {"movies", loc(QStandardPaths::MoviesLocation)},    {"pictures", loc(QStandardPaths::PicturesLocation)},
             {"documents", loc(QStandardPaths::DocumentsLocation)}};
+}
+
+bool Platform::nativeBars() const {
+#ifdef Q_OS_IOS
+    return qEnvironmentVariable("REELHOUSE_NATIVE_BARS") != QLatin1String("0");
+#else
+    return false;
+#endif
+}
+
+void Platform::setNativeTabBar(const QVariantMap &spec) {
+#ifdef Q_OS_IOS
+    QPointer<Platform> self(this);
+    reelhouseIosTabBar(spec, [self](const QString &id) { if (self) emit self->nativeTab(id); });
+#else
+    Q_UNUSED(spec);
+#endif
+}
+
+void Platform::setNativeButtons(const QVariantList &spec) {
+#ifdef Q_OS_IOS
+    QPointer<Platform> self(this);
+    reelhouseIosButtons(spec, [self](const QString &id) { if (self) emit self->nativeButton(id); });
+#else
+    Q_UNUSED(spec);
+#endif
+}
+
+void Platform::nativeMenu(int token, const QString &title, const QVariantList &items) {
+#ifdef Q_OS_IOS
+    QPointer<Platform> self(this);
+    reelhouseIosActionSheet(title, items, [self, token](int i) { if (self) emit self->nativeMenuPicked(token, i); });
+#else
+    Q_UNUSED(title); Q_UNUSED(items);
+    QMetaObject::invokeMethod(this, [this, token]() { emit nativeMenuPicked(token, -1); }, Qt::QueuedConnection);
+#endif
 }

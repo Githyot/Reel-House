@@ -42,6 +42,9 @@ pub mod pagedb;
 #[cfg(feature = "webp")]
 pub mod webpstore;
 pub mod exthost;
+/// iPhone: extensions on an embedded Java VM, served like the Android host (built for tests everywhere).
+#[cfg(any(test, all(target_os = "ios", feature = "ios-jvm")))]
+pub mod exthost_ios;
 pub mod suwayomi;
 pub mod suwayomi_host;
 pub mod model;

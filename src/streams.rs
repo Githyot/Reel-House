@@ -345,9 +345,24 @@ pub fn rank(streams: &mut [Stream], preferred: u32) {
     streams.sort_by_cached_key(|s| {
         let band: i64 = if s.res == 0 { 0 } else if s.res <= preferred { 2 } else { 1 };
         let res_key: i64 = if s.res == 0 || s.res <= preferred { s.res as i64 } else { -(s.res as i64) };
-        let alive = (s.seeders > 0 || s.url.is_some() || s.local.is_some()) as i64;
-        std::cmp::Reverse((band, res_key, !s.pack as i64, alive, lang_count(s) as i64, s.score as i64, s.seeders as i64, s.url.is_some() as i64))
+        std::cmp::Reverse((band, res_key, health(s), !s.pack as i64, lang_count(s) as i64, s.score as i64, s.seeders as i64, s.url.is_some() as i64))
     });
+}
+
+/// How well a stream will start, in steps of seeders: 0 none, 1 under 5, 2 under 20, 3 under 100, 4 more (a link
+/// or a copy on disk counts as the best). Within one quality a better step comes before a pack or more languages:
+/// a release with 212 seeders was listed under one with 36 because it was a season pack (HP, 2026-11-14).
+pub fn health(s: &Stream) -> i64 {
+    if s.url.is_some() || s.local.is_some() {
+        return 4;
+    }
+    match s.seeders {
+        0 => 0,
+        1..=4 => 1,
+        5..=19 => 2,
+        20..=99 => 3,
+        _ => 4,
+    }
 }
 
 /// How many languages (flags) a stream's name says it carries; "Dual"/"Multi" alone counts as two.
@@ -636,5 +651,23 @@ mod tests {
         mark_big_packs(&mut big);
         assert!(big[0].pack && big[0].size_text().is_empty() && big[0].needs_file_size());
         assert_eq!(st.size_text(), "1.4 GB");
+    }
+
+    #[test]
+    fn seeders_come_before_pack_and_languages() {
+        let mut few = s("1080p", "👤 36", Some("a"));
+        few.res = 1080;
+        few.seeders = 36;
+        let mut many = s("1080p", "👤 212", Some("b"));
+        many.res = 1080;
+        many.seeders = 212;
+        many.pack = true;
+        let mut list = vec![few, many];
+        rank(&mut list, 1080);
+        assert_eq!(list[0].info_hash.as_deref(), Some("b"));
+        // the same step of seeders: the single episode still comes before the pack
+        list[0].seeders = 50;
+        rank(&mut list, 1080);
+        assert_eq!(list[0].info_hash.as_deref(), Some("a"));
     }
 }

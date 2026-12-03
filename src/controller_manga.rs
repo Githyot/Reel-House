@@ -40,6 +40,91 @@ pub struct Reader {
     gen: u64,
 }
 
+/// One source's answer in "search every source" (Explore).
+#[derive(Clone, Debug, Default)]
+pub struct SearchGroup {
+    pub source: String,
+    pub items: Vec<Series>,
+    pub loading: bool,
+    pub error: String,
+}
+
+/// "Search every source" of Explore: the term and one group per source, in the order Explore lists them.
+#[derive(Clone, Debug, Default)]
+pub struct SearchAll {
+    pub query: String,
+    pub groups: Vec<SearchGroup>,
+    pub(super) gen: u64,
+}
+
+impl SearchAll {
+    /// Starts a new search: every source waits for its answer. Returns the sources to ask and the generation.
+    pub(super) fn start(&mut self, text: &str, sources: Vec<String>) -> (String, Vec<String>, u64) {
+        self.gen += 1;
+        self.query = text.trim().to_string();
+        let mut ids: Vec<String> = vec![];
+        for id in sources {
+            if !id.is_empty() && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if self.query.is_empty() {
+            ids.clear();
+        }
+        self.groups = ids.iter().map(|id| SearchGroup { source: id.clone(), loading: true, ..Default::default() }).collect();
+        (self.query.clone(), ids, self.gen)
+    }
+
+    pub(super) fn close(&mut self) {
+        self.gen += 1;
+        self.query.clear();
+        self.groups.clear();
+    }
+
+    /// One source answered. False when the answer belongs to an older search.
+    pub(super) fn answer(&mut self, gen: u64, source: &str, r: Result<Vec<Series>, String>) -> bool {
+        if gen != self.gen {
+            return false;
+        }
+        let Some(g) = self.groups.iter_mut().find(|g| g.source == source) else { return false };
+        g.loading = false;
+        match r {
+            Ok(items) => {
+                g.items.clear();
+                for s in items {
+                    if !g.items.iter().any(|x| x.id == s.id) {
+                        g.items.push(s);
+                    }
+                }
+            }
+            Err(e) => g.error = e,
+        }
+        true
+    }
+}
+
+/// How many sources are asked at the same time: more would only crowd the network (and the Suwayomi server).
+const SEARCH_ALL_WORKERS: usize = 5;
+
+/// Asks `job` for each source on a few threads at once; every answer is sent back as soon as it comes, so the
+/// fast sources show their titles while the slow ones are still working.
+pub(super) fn search_sources<F>(core: &Core, novel: bool, gen: u64, sources: Vec<String>, job: F)
+where
+    F: Fn(&HttpRef, &str) -> Result<Vec<Series>, String> + Send + Sync + 'static,
+{
+    let workers = sources.len().min(SEARCH_ALL_WORKERS);
+    let queue = std::sync::Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(sources)));
+    let job = std::sync::Arc::new(job);
+    for _ in 0..workers {
+        let (queue, job) = (queue.clone(), job.clone());
+        core.spawn(move |tx, http| loop {
+            let Some(source) = queue.lock().ok().and_then(|mut q| q.pop_front()) else { break };
+            let r = job(&http, &source);
+            send(tx, Msg::SearchAll(novel, gen, source, r));
+        });
+    }
+}
+
 /// When the library last looked for new chapters (see `manga_refresh_library_due`).
 static LAST_LIBRARY_REFRESH: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
@@ -148,6 +233,56 @@ impl Core {
         self.events.push(Event::MangaList);
     }
 
+    /// "Search every source": `sources` are the ids Explore shows (its language filter applies), in its order.
+    pub fn manga_search_all(&mut self, text: &str, sources: Vec<String>) {
+        let (q, ids, gen) = self.manga_search.start(text, sources);
+        self.events.push(Event::MangaList);
+        if ids.is_empty() {
+            return;
+        }
+        let lang = self.settings.general.manga_lang.clone();
+        let store = self.images_cache();
+        let srv = self.suwayomi_server();
+        let what = Browse::Search(q.clone());
+        search_sources(self, false, gen, ids, move |http, source| {
+            let key = list_key(source, &lang, &what, 0);
+            let cached = store.get(&key);
+            if let Some((l, _)) = cached.as_ref().filter(|h| readcache::fresh(h.age, readcache::LIST_TTL)).and_then(|h| manga::list_from_json(&h.data)) {
+                return Ok(l);
+            }
+            let stale = cached.and_then(|h| manga::list_from_json(&h.data)).map(|(l, _)| l);
+            if !crate::connectivity::online() {
+                return stale.ok_or_else(|| "No internet connection.".to_string());
+            }
+            let r = if source == "mangadex" {
+                manga::browse(&**http, &what, 0, &lang)
+            } else {
+                suwayomi::browse(&**http, &srv, source, suwayomi::Kind::Search, 1, &q)
+            };
+            match r {
+                Ok((items, more)) => {
+                    if !items.is_empty() {
+                        store.put(&key, manga::list_to_json(&items, more));
+                    }
+                    Ok(items)
+                }
+                Err(e) => stale.ok_or(e),
+            }
+        });
+    }
+
+    pub fn manga_search_all_close(&mut self) {
+        self.manga_search.close();
+        self.events.push(Event::MangaList);
+    }
+
+    pub(super) fn on_search_all(&mut self, novel: bool, gen: u64, source: String, r: Result<Vec<Series>, String>) {
+        let st = if novel { &mut self.novel_search } else { &mut self.manga_search };
+        if st.answer(gen, &source, r) {
+            self.events.push(if novel { Event::NovelList } else { Event::MangaList });
+        }
+    }
+
     /// The cache of what the Images mode read from its sources (lists, series, chapter pictures).
     pub(super) fn images_cache(&self) -> readcache::Store {
         readcache::prune_once(&self.data_dir);
@@ -156,12 +291,19 @@ impl Core {
 
     // ----- Suwayomi -----
 
+    /// The app runs the extensions itself (its own Suwayomi on a computer, its extension host on Android, the same
+    /// host protocol on a Java VM inside the app on iPhone builds made with `ios-jvm`). An iPhone build without it
+    /// cannot: there the sources always come from a Suwayomi server the user names.
+    pub(super) fn su_managed(&self) -> bool {
+        self.settings.general.suwayomi_managed && (!cfg!(target_os = "ios") || cfg!(feature = "ios-jvm"))
+    }
+
     pub fn suwayomi_server(&self) -> suwayomi::Server {
         let g = &self.settings.general;
-        if let Some(port) = self.ext_host_port.filter(|_| g.suwayomi_managed) {
+        if let Some(port) = self.ext_host_port.filter(|_| self.su_managed()) {
             return suwayomi::Server::local_host(port, self.suwayomi_repos(), self.ext_host_dir.clone());
         }
-        if g.suwayomi_managed {
+        if self.su_managed() {
             return suwayomi::Server::new(&format!("http://127.0.0.1:{}", self.suwayomi_port), "", "");
         }
         suwayomi::Server::new(&g.suwayomi_url, &g.suwayomi_user, &g.suwayomi_pass)
@@ -169,12 +311,12 @@ impl Core {
 
     /// True when the server (ours or the user's) can be asked things.
     pub fn suwayomi_ready(&self) -> bool {
-        !self.settings.general.suwayomi_managed || self.suwayomi_host.is_some() || self.ext_host_port.is_some()
+        !self.su_managed() || self.suwayomi_host.is_some() || self.ext_host_port.is_some()
     }
 
-    /// Android runs the extensions itself (no Suwayomi there): the host started by the app is used at once.
+    /// Android and the iPhone run the extensions themselves (no Suwayomi there): the host started by the app is used.
     fn uses_ext_host(&self) -> bool {
-        cfg!(target_os = "android") && self.settings.general.suwayomi_managed
+        (cfg!(target_os = "android") || cfg!(target_os = "ios")) && self.su_managed()
     }
 
     /// Called once the Android app's extension host listens (bridge command "ext_host").
@@ -194,7 +336,7 @@ impl Core {
 
     /// Starts the server of the app when the Images mode wants it: downloaded once, then started hidden.
     pub fn suwayomi_boot(&mut self) {
-        if !self.settings.general.suwayomi_managed || self.suwayomi_host.is_some() || self.suwayomi_booting {
+        if !self.su_managed() || self.suwayomi_host.is_some() || self.suwayomi_booting {
             return;
         }
         if self.uses_ext_host() {
@@ -255,7 +397,7 @@ impl Core {
 
     /// Called every tick: the server runs only while the Images mode is in use (a few minutes of grace when leaving it).
     pub fn suwayomi_tick(&mut self) {
-        if !self.settings.general.suwayomi_managed || self.uses_ext_host() {
+        if !self.su_managed() || self.uses_ext_host() {
             return;
         }
         if self.mode() == "images" {
@@ -279,7 +421,7 @@ impl Core {
     /// Reads the sources the server has (starting the server of the app first when needed).
     pub fn suwayomi_connect(&mut self) {
         self.suwayomi_boot_wanted = true;
-        if self.settings.general.suwayomi_managed && self.suwayomi_host.is_none() && self.ext_host_port.is_none() {
+        if self.su_managed() && self.suwayomi_host.is_none() && self.ext_host_port.is_none() {
             self.suwayomi_boot();
             return;
         }
@@ -1014,6 +1156,25 @@ fn fill_details(shown: &mut Series, cached: &Series) {
 #[cfg(test)]
 mod cache_tests {
     use super::*;
+
+    #[test]
+    fn search_all_keeps_order_and_drops_old_answers() {
+        let mut st = SearchAll::default();
+        let (q, ids, gen) = st.start("  one piece ", vec!["a".into(), "".into(), "b".into(), "a".into()]);
+        assert_eq!((q.as_str(), ids.clone()), ("one piece", vec!["a".to_string(), "b".to_string()]));
+        assert!(st.groups.iter().all(|g| g.loading));
+        let s = Series { id: "x".into(), title: "X".into(), ..Default::default() };
+        assert!(st.answer(gen, "b", Ok(vec![s.clone(), s.clone()])));
+        assert_eq!(st.groups[1].items.len(), 1);
+        assert!(!st.groups[1].loading && st.groups[0].loading);
+        let (_, _, gen2) = st.start("naruto", vec!["a".into()]);
+        assert!(!st.answer(gen, "a", Ok(vec![s])));
+        assert!(st.answer(gen2, "a", Err("down".into())));
+        assert_eq!(st.groups[0].error, "down");
+        assert!(st.start("   ", vec!["a".into()]).1.is_empty());
+        st.close();
+        assert!(st.query.is_empty() && st.groups.is_empty());
+    }
 
     #[test]
     fn list_keys_tell_sources_and_pages_apart() {

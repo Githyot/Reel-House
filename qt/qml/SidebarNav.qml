@@ -71,7 +71,7 @@ Item {
     // traffic lights: close, minimise, zoom (the symbols show when the pointer is over them)
     Row {
         id: lights
-        visible: !sb.docked && !sb.adw
+        visible: !sb.docked && !sb.adw && Qt.platform.os !== "ios" && Qt.platform.os !== "android"
         x: 18; y: 17
         spacing: 8
         HoverHandler { id: lightsHover }
@@ -275,6 +275,9 @@ Item {
         id: sideBottom
         anchors { left: parent.left; right: parent.right; bottom: reloadBar.visible ? reloadBar.top : foot.top; leftMargin: 12; rightMargin: 12; bottomMargin: 8 }
         spacing: 8
+        // the downloads, docked here instead of floating over the page (HP, 2026-11-29); Main.qml hides the floating
+        // panel while this sidebar is shown
+        DownloadsDock { width: parent.width }
         SoundVolumeBox {
             id: soundVol
             width: parent.width
