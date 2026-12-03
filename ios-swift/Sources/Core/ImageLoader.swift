@@ -1,0 +1,108 @@
+import ImageIO
+import SwiftUI
+import UIKit
+
+/// Posters and wallpapers: fetched once (memory + disk cache), decoded and shrunk to the size they are shown at, off
+/// the main thread, so long lists scroll without stutter. With the IP protection on, the requests go through the
+/// core's local gateway (SOCKS5 on 127.0.0.1), as the Qt app's do.
+final class ImageLoader: @unchecked Sendable {
+    static let shared = ImageLoader()
+    private let memory = NSCache<NSString, UIImage>()
+    private var session: URLSession
+    private var port = 0
+    private let lock = NSLock()
+
+    private init() {
+        memory.totalCostLimit = 160 * 1024 * 1024
+        session = ImageLoader.makeSession(port: 0)
+    }
+
+    private static func makeSession(port: Int) -> URLSession {
+        let cfg = URLSessionConfiguration.default
+        cfg.urlCache = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 400 * 1024 * 1024)
+        cfg.requestCachePolicy = .returnCacheDataElseLoad
+        cfg.timeoutIntervalForRequest = 30
+        cfg.httpMaximumConnectionsPerHost = 6
+        if port > 0 {
+            cfg.connectionProxyDictionary = [
+                "SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port,
+            ]
+        }
+        return URLSession(configuration: cfg)
+    }
+
+    func setProxyPort(_ p: Int) {
+        lock.lock(); defer { lock.unlock() }
+        if p == port { return }
+        port = p
+        session = ImageLoader.makeSession(port: p)
+    }
+
+    func cached(_ url: URL, px: Int) -> UIImage? {
+        memory.object(forKey: "\(px)|\(url.absoluteString)" as NSString)
+    }
+
+    /// The picture at `url`, shrunk so its longer side is at most `px` pixels.
+    func load(_ url: URL, px: Int) async -> UIImage? {
+        let key = "\(px)|\(url.absoluteString)" as NSString
+        if let hit = memory.object(forKey: key) { return hit }
+        var data: Data?
+        if url.isFileURL {
+            data = try? Data(contentsOf: url)
+        } else {
+            lock.lock(); let s = session; lock.unlock()
+            var req = URLRequest(url: url)
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
+            data = try? await s.data(for: req).0
+        }
+        guard let data, let img = ImageLoader.decode(data, px: px) else { return nil }
+        memory.setObject(img, forKey: key, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
+        return img
+    }
+
+    static func decode(_ data: Data, px: Int) -> UIImage? {
+        let opts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let src = CGImageSourceCreateWithData(data as CFData, opts) else { return UIImage(data: data) }
+        let thumb = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(64, px),
+        ] as CFDictionary
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, thumb) else { return UIImage(data: data) }
+        return UIImage(cgImage: cg)
+    }
+}
+
+/// A picture from the web that fills its frame (cropped), with a soft placeholder while it loads.
+struct RemoteImage: View {
+    let url: URL?
+    var contentMode: ContentMode = .fill
+    var placeholder: Color = Color(.secondarySystemFill)
+    @Environment(\.displayScale) private var scale
+    @State private var image: UIImage?
+
+    var body: some View {
+        GeometryReader { geo in
+            let px = Int(max(geo.size.width, geo.size.height) * scale)
+            ZStack {
+                placeholder
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: contentMode)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+            .task(id: "\(url?.absoluteString ?? "")|\(px)") {
+                guard let url, px > 0 else { image = nil; return }
+                if let hit = ImageLoader.shared.cached(url, px: px) { image = hit; return }
+                let img = await ImageLoader.shared.load(url, px: px)
+                withAnimation(.easeOut(duration: 0.2)) { image = img }
+            }
+        }
+    }
+}

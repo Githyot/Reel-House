@@ -1,0 +1,114 @@
+import SwiftUI
+
+enum AppTab: Hashable { case discover, library, more, search }
+
+/// The app's frame: Apple's own tab bar (Liquid Glass on iOS 26), the player over everything while it plays, the
+/// toasts, and the layout grid when asked for.
+struct RootView: View {
+    @State private var tab: AppTab = {
+        switch TestEnv.tab {
+        case "library": return .library
+        case "more": return .more
+        case "search": return .search
+        default: return .discover
+        }
+    }()
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            Tab(T("Discover"), systemImage: "play.house.fill", value: AppTab.discover) {
+                DiscoverScreen()
+            }
+            Tab(T("Library"), systemImage: "books.vertical.fill", value: AppTab.library) {
+                LibraryScreen()
+            }
+            Tab(T("More"), systemImage: "ellipsis.circle.fill", value: AppTab.more) {
+                MoreScreen()
+            }
+            Tab(value: AppTab.search, role: .search) {
+                SearchScreen()
+            }
+        }
+        .modifier(MinimizingTabBar())
+        .fullScreenCover(isPresented: Binding(
+            get: { core.player["active"].bool },
+            set: { if !$0 { core.cmd(["cmd": "close_player"]) } }
+        )) {
+            PlayerScreen()
+        }
+        .overlay(alignment: .bottom) { ToastView() }
+        .overlay { if TestEnv.grid { GridOverlay() } }
+    }
+}
+
+/// iOS 26: the tab bar shrinks while a page scrolls down, as in Apple's own apps.
+struct MinimizingTabBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            content
+        }
+    }
+}
+
+/// The core's short messages ("Added to the library"...), above the tab bar for three seconds.
+struct ToastView: View {
+    @State private var shown: String?
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        Group {
+            if let shown {
+                Text(shown)
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .glassCapsule()
+                    .padding(.horizontal, Grid.margin)
+                    .padding(.bottom, 96)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.35), value: shown)
+        .onChange(of: core.toast) { _, t in
+            guard let t else { return }
+            shown = t
+            core.toast = nil
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                if shown == t { shown = nil }
+            }
+        }
+    }
+}
+
+extension View {
+    /// Apple's Liquid Glass on iOS 26, the thin material before it.
+    @ViewBuilder func glassCapsule(interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            if interactive { self.glassEffect(.regular.interactive(), in: Capsule()) } else { self.glassEffect(.regular, in: Capsule()) }
+        } else {
+            self.background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
+    @ViewBuilder func glassRect(_ radius: CGFloat, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            if interactive { self.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: radius, style: .continuous)) } else { self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous)) }
+        } else {
+            self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        }
+    }
+
+    @ViewBuilder func glassCircle(interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            if interactive { self.glassEffect(.regular.interactive(), in: Circle()) } else { self.glassEffect(.regular, in: Circle()) }
+        } else {
+            self.background(.ultraThinMaterial, in: Circle())
+        }
+    }
+}

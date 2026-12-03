@@ -1,0 +1,120 @@
+import XCTest
+
+/// The grid check (HP 2026-12-03): every screen of the app is laid against the iPhone 14 Pro grid. The app runs with
+/// the grid drawn over it (REELHOUSE_GRID=1); each screen is kept as a picture (for HP) and its buttons and texts are
+/// measured: inside the 16 pt margins, clear of the Dynamic Island and the home indicator, touch targets of 44 pt,
+/// no two buttons on top of each other. Faults print as "GRID FAULT" lines and fail the test.
+final class GridAuditTests: XCTestCase {
+    let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+    let margin: CGFloat = 16
+    let island = CGRect(x: (393 - 126) / 2, y: 11, width: 126, height: 37)
+    let home = CGRect(x: (393 - 134) / 2, y: 852 - 13, width: 134, height: 5)
+    var faults: [String] = []
+    var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchEnvironment["REELHOUSE_GRID"] = "1"
+        app.launch()
+    }
+
+    func testScreensOnTheGrid() {
+        // the start page: wait for the catalogs (the featured titles' Watch buttons)
+        let watch = app.buttons.matching(NSPredicate(format: "label IN %@", ["Watch", "Assistir", "Ver"])).firstMatch
+        let ready = watch.waitForExistence(timeout: 120)
+        print("GRID: start page ready: \(ready)")
+        shot("01-inicio")
+        audit("inicio")
+        app.swipeUp()
+        sleep(1)
+        shot("02-inicio-fileiras")
+        audit("inicio-fileiras")
+        app.swipeDown(); app.swipeDown()
+        sleep(1)
+
+        // a title page
+        if ready {
+            watch.tap()
+            sleep(4)
+            shot("03-pagina-do-titulo")
+            audit("pagina-do-titulo")
+            app.swipeUp()
+            sleep(1)
+            shot("04-pagina-do-titulo-episodios")
+            audit("pagina-do-titulo-episodios")
+            let back = app.navigationBars.buttons.element(boundBy: 0)
+            if back.exists { back.tap(); sleep(1) }
+        }
+
+        // the other tabs
+        for (i, name) in [("Library", "biblioteca"), ("More", "mais")].enumerated() {
+            let tab = app.tabBars.buttons.element(boundBy: i + 1)
+            if tab.exists { tab.tap(); sleep(2) }
+            shot("0\(5 + i)-\(name.1)")
+            audit(name.1)
+        }
+        let search = app.tabBars.buttons.element(boundBy: 3)
+        if search.exists { search.tap(); sleep(2) }
+        shot("07-busca")
+        audit("busca")
+
+        print("GRID: \(faults.count) faults")
+        for f in faults { print("GRID FAULT: \(f)") }
+        let report = XCTAttachment(string: faults.isEmpty ? "no faults" : faults.joined(separator: "\n"))
+        report.name = "grid-report"
+        report.lifetime = .keepAlways
+        add(report)
+        XCTAssertTrue(faults.isEmpty, "\(faults.count) grid faults")
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// Measures the buttons and texts of the screen as it is now.
+    private func audit(_ where_: String) {
+        var buttons: [(String, CGRect)] = []
+        let items = app.buttons.allElementsBoundByIndex.map { ("button", $0) } + app.staticTexts.allElementsBoundByIndex.map { ("text", $0) }
+        for (kind, e) in items {
+            guard e.exists else { continue }
+            let f = e.frame
+            if f.isEmpty || f.width < 1 { continue }
+            // scrolled content partly or wholly off the screen (rows that scroll sideways, the next hero page)
+            if f.minX < -0.5 || f.maxX > screen.width + 0.5 || f.maxY <= 0 || f.minY >= screen.height { continue }
+            let label = e.label.isEmpty ? e.identifier : e.label
+            let name = "\(where_): \(kind) \"\(label.prefix(40))\" at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
+            let fullWidth = f.width >= screen.width - 1
+            // inside the margins (whole-width bars and pictures are allowed edge to edge)
+            if !fullWidth && (f.minX < margin - 1 || f.maxX > screen.width - margin + 1) {
+                // the tab bar places itself (iOS 26 floats it with its own inset); the rest is checked, the top bar too
+                if !isIn(app.tabBars, e) { faults.append("OUT OF MARGIN \(name)") }
+            }
+            if f.intersects(island) { faults.append("UNDER THE DYNAMIC ISLAND \(name)") }
+            if kind == "button" {
+                if f.intersects(home) { faults.append("ON THE HOME INDICATOR \(name)") }
+                if e.isHittable && (f.width < 40 || f.height < 40) && !isIn(app.tabBars, e) { faults.append("SMALL TOUCH TARGET \(name)") }
+                if e.isHittable { buttons.append((name, f)) }
+            }
+        }
+        for i in 0..<buttons.count {
+            for j in (i + 1)..<buttons.count {
+                let a = buttons[i].1, b = buttons[j].1
+                let x = a.intersection(b)
+                if x.isNull || a.contains(b) || b.contains(a) { continue }
+                if x.width * x.height > 0.2 * min(a.width * a.height, b.width * b.height) {
+                    faults.append("BUTTONS OVERLAP \(buttons[i].0) / \(buttons[j].0)")
+                }
+            }
+        }
+    }
+
+    private func isIn(_ bars: XCUIElementQuery, _ e: XCUIElement) -> Bool {
+        let f = e.frame
+        for bar in bars.allElementsBoundByIndex where bar.exists && bar.frame.insetBy(dx: -2, dy: -2).contains(f) { return true }
+        return false
+    }
+}

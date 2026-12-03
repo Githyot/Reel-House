@@ -1,0 +1,250 @@
+import AVFoundation
+import Foundation
+import Observation
+import UIKit
+
+/// The Rust core (the same static library as the Qt app, C interface in qt/src/bridge.h), seen by SwiftUI.
+/// Every call into the core runs on one serial queue, off the main thread, so the interface never waits for it.
+/// Like the Qt bridge (qt/src/corebridge.cpp) it polls the core 20 times a second, and refetches only the states
+/// whose events came in.
+@Observable @MainActor
+final class Core {
+    static let shared = Core()
+
+    var home: JSON = .null
+    var search: JSON = .null
+    var library: JSON = .null
+    var detail: JSON = .null
+    var player: JSON = .null
+    var settings: JSON = .null
+    var prefs: JSON = .null
+    var notices: JSON = .null
+    var genre: JSON = .null
+    var manga: JSON = .null
+    var study: JSON = .null
+    var tasks: JSON = .null
+    var profiles: JSON = .null
+    var calendar: JSON = .null
+    var toast: String?
+    var banner: JSON = .null
+    var started = false
+    var playing = false
+    /// grows each time the core opened a title page by itself (a notice, the next episode...)
+    var detailOpened = 0
+
+    var mode: String { manga["mode"].text ?? "video" }
+    var uiLang: String { prefs["uiLang"].text ?? String(Locale.preferredLanguages.first?.prefix(2) ?? "en") }
+
+    @ObservationIgnored nonisolated(unsafe) var bridge: OpaquePointer?
+    @ObservationIgnored nonisolated let queue = DispatchQueue(label: "org.reelhouse.core", qos: .userInitiated)
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var ticks = 0
+    @ObservationIgnored private var polling = false
+    @ObservationIgnored private var tasksRaw = ""
+    @ObservationIgnored private var trCache: [String: String] = [:]
+    @ObservationIgnored var frameHandler: (() -> Void)?
+
+    /// The data folder of the Qt app (Qt's AppDataLocation on iOS), so the library, progress and settings carry over.
+    nonisolated static var dataDir: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("Reelhouse/Reelhouse", isDirectory: true)
+    }
+
+    func start() {
+        guard !started else { return }
+        started = true
+        let fm = FileManager.default
+        let data = Core.dataDir
+        try? fm.createDirectory(at: data, withIntermediateDirectories: true)
+        setenv("REELHOUSE_DATA", data.path, 0)
+        setenv("REELHOUSE_SYSTEM_LANG", Locale.current.identifier, 0)
+        setenv("TMPDIR", NSTemporaryDirectory(), 0)
+        Core.copyBundled(to: data)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
+        queue.async {
+            let b = rh_new()
+            Task { @MainActor in
+                Core.shared.bridge = b
+                Core.shared.afterStart()
+            }
+        }
+    }
+
+    private func afterStart() {
+        guard let b = bridge else { toast = "The core could not start."; return }
+        ImageLoader.shared.setProxyPort(Int(rh_privacy_port()))
+        rh_set_frame_callback(b, { _ in
+            Task { @MainActor in Core.shared.frameHandler?() }
+        }, nil)
+        refresh(["settings", "prefs", "notices", "profiles", "manga", "library", "study"])
+        cmd(["cmd": "load_home"])
+        Player.shared.prepare()
+        if let extra = ProcessInfo.processInfo.environment["REELHOUSE_TEST_CMDS"],
+           let arr = try? JSONSerialization.jsonObject(with: Data(extra.utf8)) as? [[String: Any]] {
+            for (i, c) in arr.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i)) { Core.shared.cmd(c) }
+            }
+        }
+        let t = Timer(timeInterval: 0.05, repeats: true) { _ in Task { @MainActor in Core.shared.tick() } }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    // MARK: commands and states
+
+    /// Sends a command (the same JSON the QML pages send). `then` gets the core's answer on the main thread.
+    func cmd(_ c: [String: Any], then: (@MainActor (JSON) -> Void)? = nil) {
+        guard let b = bridge,
+              let data = try? JSONSerialization.data(withJSONObject: c),
+              let s = String(data: data, encoding: .utf8) else { return }
+        queue.async {
+            let r = s.withCString { Core.take(rh_cmd(b, $0)) }
+            if let then { Task { @MainActor in then(r) } }
+        }
+    }
+
+    /// One state of the core, fetched now.
+    func state(_ name: String) async -> JSON {
+        guard let b = bridge else { return .null }
+        return await withCheckedContinuation { cont in
+            queue.async { cont.resume(returning: name.withCString { Core.take(rh_state(b, $0)) }) }
+        }
+    }
+
+    func refresh(_ names: [String]) {
+        guard let b = bridge else { return }
+        queue.async {
+            var out: [String: JSON] = [:]
+            for n in names { out[n] = n.withCString { Core.take(rh_state(b, $0)) } }
+            Task { @MainActor in Core.shared.assign(out) }
+        }
+    }
+
+    /// The interface's words in the user's language (the core's own table, src/i18n.rs).
+    func tr(_ text: String) -> String {
+        let lang = uiLang
+        let key = lang + "\u{1}" + text
+        if let hit = trCache[key] { return hit }
+        var out = text
+        lang.withCString { l in text.withCString { t in
+            if let r = rh_tr(l, t) { out = String(cString: r); rh_free_str(r) }
+        } }
+        trCache[key] = out
+        return out
+    }
+
+    nonisolated static func take(_ p: UnsafeMutablePointer<CChar>?) -> JSON {
+        guard let p else { return .null }
+        let s = String(cString: p)
+        rh_free_str(p)
+        return JSON(text: s)
+    }
+
+    // MARK: the poll
+
+    private func tick() {
+        guard let b = bridge, !polling else { return }
+        polling = true
+        ticks += 1
+        let n = ticks
+        queue.async {
+            let r = Core.take(rh_poll(b))
+            var want = Set<String>()
+            var others: [JSON] = []
+            for e in r["events"].arr {
+                switch e["e"].str {
+                case "home", "progress": want.insert("home")
+                case "search": want.insert("search")
+                case "library": want.insert("library")
+                case "detail", "mal": want.insert("detail")
+                case "player": want.insert("player")
+                case "notices": want.formUnion(["notices", "home", "library"])
+                case "genre": want.insert("genre")
+                case "calendar": want.insert("calendar")
+                case "manga": want.insert("manga")
+                case "mode": want.formUnion(["manga", "prefs"])
+                case "study": want.insert("study")
+                case "profiles": want.insert("profiles")
+                case "downloads": want.insert("detail")
+                case "info": want.insert("prefs")
+                case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings"])
+                default: others.append(e)
+                }
+            }
+            let playing = r["playing"].bool
+            if playing && n % 5 == 0 { want.insert("player") }
+            var states: [String: JSON] = [:]
+            for w in want { states[w] = w.withCString { Core.take(rh_state(b, $0)) } }
+            var tasks: String?
+            if n % 10 == 0, let raw = rh_state(b, "tasks") { tasks = String(cString: raw); rh_free_str(raw) }
+            Task { @MainActor in
+                let c = Core.shared
+                c.polling = false
+                c.playing = playing
+                c.assign(states)
+                if let tasks, tasks != c.tasksRaw { c.tasksRaw = tasks; c.tasks = JSON(text: tasks) }
+                for e in others { c.handle(e) }
+            }
+        }
+    }
+
+    private func assign(_ states: [String: JSON]) {
+        for (k, v) in states {
+            switch k {
+            case "home": home = v
+            case "search": search = v
+            case "library": library = v
+            case "detail": detail = v
+            case "player": player = v
+            case "settings": settings = v
+            case "prefs": prefs = v; trCache.removeAll()
+            case "notices": notices = v
+            case "genre": genre = v
+            case "calendar": calendar = v
+            case "manga": manga = v
+            case "study": study = v
+            case "profiles": profiles = v
+            default: break
+            }
+        }
+    }
+
+    private func handle(_ e: JSON) {
+        switch e["e"].str {
+        case "toast": toast = e["text"].text
+        case "banner": banner = e
+        case "open_detail": detailOpened += 1; refresh(["detail"])
+        case "open_url": if let u = e["url"].url { UIApplication.shared.open(u) }
+        case "privacy": ImageLoader.shared.setProxyPort(e["proxy_port"].int)
+        case "playback": refresh(["player"])
+        default: break
+        }
+    }
+
+    // MARK: files that ride inside the app
+
+    /// The course packs and kana sounds (assets/learn, assets/kana) are copied to the data folder, where the core
+    /// looks for them, when missing or changed (as main.cpp does for the Qt app).
+    nonisolated static func copyBundled(to data: URL) {
+        let fm = FileManager.default
+        guard let res = Bundle.main.resourceURL?.appendingPathComponent("Resources/bundled") else { return }
+        for sub in ["learn", "kana"] {
+            let from = res.appendingPathComponent(sub), to = data.appendingPathComponent(sub)
+            guard let files = try? fm.contentsOfDirectory(at: from, includingPropertiesForKeys: [.fileSizeKey]) else { continue }
+            try? fm.createDirectory(at: to, withIntermediateDirectories: true)
+            for f in files {
+                let dst = to.appendingPathComponent(f.lastPathComponent)
+                let a = (try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+                let b = (try? dst.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -2
+                if a == b { continue }
+                try? fm.removeItem(at: dst)
+                try? fm.copyItem(at: f, to: dst)
+            }
+        }
+    }
+}
+
+/// Shorthand for the interface's words.
+@MainActor func T(_ s: String) -> String { Core.shared.tr(s) }
