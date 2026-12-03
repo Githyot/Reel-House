@@ -121,7 +121,16 @@ jobs:
           mkdir -p grid-shots
           xcrun xcresulttool export attachments --path grid.xcresult --output-path grid-shots >/dev/null 2>&1 || true
           ls grid-shots | head -n 40
-          grep -q "TEST SUCCEEDED" test-swift.log || { grep -E -B2 -A12 "error:|Undefined symbols" test-swift.log | head -n 120; exit 1; }
+          if ! grep -q "TEST SUCCEEDED" test-swift.log; then
+            grep -E -B2 -A12 "error:|Undefined symbols" test-swift.log | head -n 120
+            echo "----- last lines of the test log -----"
+            grep -v "^\s*$" test-swift.log | tail -n 80 | cut -c1-400
+            echo "----- crash reports -----"
+            for f in $(ls -t ~/Library/Logs/DiagnosticReports/ReelHouse* 2>/dev/null | head -n 2); do echo "== $f"; head -c 6000 "$f"; echo; done
+            echo "----- test summary -----"
+            xcrun xcresulttool get test-results summary --path grid.xcresult 2>/dev/null | head -c 4000 || true
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: matrix.kind == 'ipa' && success()
         with:
