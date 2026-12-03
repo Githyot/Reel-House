@@ -173,7 +173,7 @@ else:
     save("01-app_info.txt", tool("app_info"))
     tool("wait", ms=4000)
     save("02-ui_tree-home.txt", tool("ui_tree"))
-    for mode in ["video", "images", "text", "study", "research"]:
+    for mode in ["video", "images", "text", "study"]:   # no Research (browser) mode on the iPhone (HP 2026-12-03)
         r = tool("run_command", command={"cmd": "set_mode", "mode": mode})
         tool("wait", ms=2500)
         save(f"03-mode-{mode}.txt", r + "\n\n" + tool("app_info") + "\n\n" + tool("ui_tree", max_items=150))
@@ -232,6 +232,16 @@ else:
                 ev("win.tab = 'discover'")
         except Exception as e:
             log("liquid glass read failed:", e)
+        # HP (2026-12-03): no Research mode on the iPhone: asking for it lands back on Video
+        try:
+            ev("Core.cmd({cmd:'set_mode', mode:'research'})")
+            time.sleep(2)
+            m = ev_json("JSON.stringify(Core.manga.mode || 'video')")
+            log("research mode asked -> mode:", m)
+            if m != "video":
+                problems.append(f"the Research mode still opens on the iPhone (mode {m})")
+        except Exception as e:
+            log("research check failed:", e)
         safe = (geo or {}).get("safe") or {}
         st, sb = float(safe.get("top") or 0), float(safe.get("bottom") or 0)
         screens = [("video", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"),
@@ -241,7 +251,7 @@ else:
                    ("images history", "win.modeTab('history')"), ("images library", "win.modeTab('library')"),
                    ("text", "Core.cmd({cmd:'set_mode', mode:'text'})"), ("text explore", "win.modeTab('explore')"),
                    ("text history", "win.modeTab('history')"), ("text library", "win.modeTab('library')"),
-                   ("study", "Core.cmd({cmd:'set_mode', mode:'study'})"), ("research", "Core.cmd({cmd:'set_mode', mode:'research'})"),
+                   ("study", "Core.cmd({cmd:'set_mode', mode:'study'})"),
                    ("back to video", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'")]
         # every page of Preferences, as its own list names them
         screens.append(("prefs", "win.openPrefs('general')"))
@@ -264,7 +274,7 @@ else:
             sh("xcrun", "simctl", "io", UDID, "screenshot", "--type=png",
                os.path.join(shots, f"{shot_n[0]:02d}-{label.replace(' ', '-').replace('/', '-')}.png"), check=False)
         want_shot = {"video discover", "video library", "video calendar", "video search", "images", "images explore",
-                     "text", "text explore", "study", "research", "prefs"}
+                     "text", "text explore", "study", "prefs"}
         faults = 0
         for label, expr in screens:
             r = ev(expr)

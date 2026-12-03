@@ -103,6 +103,8 @@ ApplicationWindow {
     readonly property bool studySession: study && Core.study.session !== undefined && Core.study.session !== null
     readonly property bool texts: (Core.manga.mode || "video") === "text"       // Text mode (novels) replaces the video pages
     readonly property bool research: (Core.manga.mode || "video") === "research" // Research mode (the built-in browser)
+    // HP (2026-12-03): the iPhone has no Research mode; a saved or requested one goes back to Video
+    onResearchChanged: if (research && Qt.platform.os === "ios") Qt.callLater(() => Core.cmd({cmd: "set_mode", mode: "video"}))
     // The player's quick search hands a page over to Research mode.
     function researchOpen(url) { win.needResearch().openUrl(url); showToast(Core.tr(Core.uiLang, "Opened in Research mode")) }
     // the browser page, for the browser part of the sidebar (ResearchSidebar.qml finds it here)
@@ -436,7 +438,7 @@ ApplicationWindow {
             }
         }
     }
-    Component.onCompleted: { Core.refreshPrefs(); applyTheme(); fitScale(); navCur = navKey() }
+    Component.onCompleted: { Core.refreshPrefs(); applyTheme(); fitScale(); navCur = navKey(); if (research && Qt.platform.os === "ios") Core.cmd({cmd: "set_mode", mode: "video"}) }
     // The look of the app (Preferences > Appearance > Style): the theme file is read again when it changes.
     readonly property string wantTheme: Core.settings.theme !== undefined && Core.settings.theme !== "" ? Core.settings.theme : Theme.systemId
     onWantThemeChanged: applyTheme()

@@ -192,7 +192,8 @@ Rectangle {
                             m.push({key: "mode:images", label: lbl.images, icon: "image", on: bn.mode === "images"})
                             m.push({key: "mode:text", label: lbl.text, icon: "list", on: bn.mode === "text"})
                             m.push({key: "mode:study", label: Core.tr(Core.uiLang, "Study"), icon: "study", on: bn.mode === "study"})
-                            m.push({key: "mode:research", label: Core.tr(Core.uiLang, "Research"), icon: "globe", on: bn.mode === "research"})
+                            // HP (2026-12-03): no Research mode (the built-in browser) on the iPhone
+                            if (Qt.platform.os !== "ios") m.push({key: "mode:research", label: Core.tr(Core.uiLang, "Research"), icon: "globe", on: bn.mode === "research"})
                             m.push({key: "sep", label: "", icon: "", on: false})
                             // HP (2026-12-02): More holds the modes and Preferences; the rest is in Preferences > General
                             m.push({key: "prefs", label: Core.tr(Core.uiLang, "Preferences"), icon: "settings", on: false})
