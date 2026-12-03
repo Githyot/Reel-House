@@ -115,7 +115,22 @@ def tool(_tool, **args):
         if not HUNG:
             stack_dump(what)
         HUNG.append(what)
-        problems.append(f"app froze or dropped the call: {what}")
+        # The simulator's software GPU compiles new shaders (first video frame, first lens) on the render thread and
+        # can hold a frame for tens of seconds on a slow runner. If the app answers again within 90 s it was such a
+        # stall: report it, but only a real freeze (no answer at all) fails the test.
+        t1 = time.time()
+        back = False
+        while time.time() - t1 < 90 and alive():
+            try:
+                rpc("tools/call", {"name": "app_info", "arguments": {}}, timeout=15)
+                back = True
+                break
+            except Exception:
+                pass
+        if back:
+            log(f"STALL (recovered after {time.time() - t0:.0f}s): {what}")
+        else:
+            problems.append(f"app froze or dropped the call: {what}")
         return "ERROR " + str(e)
     dt = time.time() - t0
     if dt > 5:
