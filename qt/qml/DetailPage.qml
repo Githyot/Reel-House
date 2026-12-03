@@ -79,8 +79,10 @@ Item {
             sourceSize.width: width > 1 ? Math.ceil(width * Math.max(1, Screen.devicePixelRatio) / 64) * 64 : 0
             sourceSize.height: height > 1 ? Math.ceil(height * Math.max(1, Screen.devicePixelRatio) / 64) * 64 : 0
         }
-        // behind the information column (left) the scrim is thicker than behind the streams
+        // behind the information column (left) the scrim is thicker than behind the streams; not on a phone (HP
+        // 2026-12-03: the art as it is, without a white veil)
         Rectangle {
+            visible: !Theme.mobile
             anchors.fill: parent
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -89,8 +91,19 @@ Item {
                 GradientStop { position: 1.0; color: page.lightScheme ? Theme.c.window65 : Theme.c.window0 }
             }
         }
-        // the art fades into the window toward the bottom of the page
+        // the art fades into the window toward the bottom of the page (a phone: only the lower part, the art stays clear)
         Rectangle {
+            visible: Theme.mobile
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.c.window0 }
+                GradientStop { position: 0.42; color: Theme.c.window0 }
+                GradientStop { position: 0.72; color: Theme.c.window86 }
+                GradientStop { position: 1.0; color: Theme.c.window }
+            }
+        }
+        Rectangle {
+            visible: !Theme.mobile
             anchors.fill: parent
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Theme.c.window0 }
@@ -153,12 +166,14 @@ Item {
         x: Theme.mobile ? 12 : Math.max(64, page.width * 0.078)
         y: Theme.mobile ? 52 + page.safeTop : 14
         width: page.stacked ? page.width - 24 : Math.min(page.width * 0.5, page.width - streamsPanel.width - x - (Theme.mobile ? 24 : 32))
-        height: page.stacked ? (page.streamsShown ? Math.round((page.height - y - 12) * 0.56) : page.height - y - 12 - (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0))
+        // a phone with Play at the bottom: the information ends above it, so Play never lies over an episode
+        height: page.stacked ? (page.streamsShown ? Math.round((page.height - y - 12) * 0.56) : page.height - y - 8 - 52 - 8 - (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0))
                              : page.height - y - (Theme.mobile ? 12 : 10)
         Behavior on height { enabled: page.stacked; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         radius: Theme.shape.large
-        color: Theme.c.panelInfo
-        border.width: 1
+        // a phone: no card over the art (HP 2026-12-03); the page's own fade keeps the text readable
+        color: Theme.mobile ? "transparent" : Theme.c.panelInfo
+        border.width: Theme.mobile ? 0 : 1
         border.color: Theme.c.glassBorder
         clip: true
 
@@ -167,7 +182,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 1
             contentWidth: width
-            contentHeight: info.implicitHeight + 40 + (page.thumbPlay ? 72 : 0)
+            contentHeight: info.implicitHeight + 40
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { }
 
@@ -517,8 +532,8 @@ Item {
         glyph: "play"
         text: playBtn.text
         implicitHeight: 52
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 28; rightMargin: 28
-                  bottomMargin: 20 + (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) }
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 16; rightMargin: 16
+                  bottomMargin: 8 + (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) }
         onClicked: playBtn.clicked()
     }
 

@@ -29,7 +29,7 @@ Item {
         for (let i = 0; i < ov.children.length; ++i) {
             const c = ov.children[i]
             if (!c.visible || c.opacity < 0.05 || c.width < 2 || c.height < 2) continue
-            if (String(c).indexOf("QQuickPopupItem") !== 0) continue
+            if (String(c).indexOf("QQuickPopupItem") !== 0 && c.nativeCover !== true) continue
             const p = c.mapToItem(null, 0, 0)
             out.push(Qt.rect(p.x + 4, p.y + 4, c.width - 8, c.height - 8))
         }

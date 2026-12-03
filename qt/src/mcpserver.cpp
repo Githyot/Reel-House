@@ -662,9 +662,14 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
     const QRectF winRect(0, 0, w->width(), w->height());
     const double safeTop = a.value("safe_top").toDouble(0), safeBottom = a.value("safe_bottom").toDouble(0);
     const int maxN = qBound(5, a.value("max").toInt(40), 500);
-    struct T { QQuickItem *it; QString text; QRectF r; QRectF raw; };
+    struct T { QQuickItem *it; QString text; QRectF r; QRectF raw; int order; };
     QList<T> texts;
-    struct C { QQuickItem *it; QRectF r; QString name; };
+    struct C { QQuickItem *it; QRectF r; QString name; int order; };
+    // what paints a solid surface (a panel, a bar, a picture, the glass): something drawn later over a text or a button
+    // hides it (HP 2026-12-03: the reader's Translation sheet opened under the header, its title covered)
+    struct S { QQuickItem *it; QRectF r; int order; };
+    QList<S> surfaces;
+    int order = 0;
     QList<C> controls;   // small things to tap (buttons, tap areas): two of them on top of each other is a fault
     QStringList zero, overflow, edge, elided, unsafeBand, broken, cutShort;
     int inScroll = 0;   // inside a Flickable: a text scrolled to the edge or under the home indicator is normal there
@@ -675,6 +680,16 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
         const QRectF box = it->mapRectToScene(QRectF(0, 0, it->width(), it->height()));
         if (it->clip()) clipR = clipR.intersected(box);
         if (clipR.isEmpty()) return;
+        const int myOrder = ++order;
+        if (it->width() >= 24 && it->height() >= 24) {
+            bool solid = false;
+            if (it->inherits("QQuickRectangle")) solid = it->property("color").value<QColor>().alphaF() * op >= 0.6;
+            else if (it->inherits("QQuickImage") || it->inherits("QQuickShaderEffect")) solid = op >= 0.6;
+            if (solid) {
+                const QRectF r = box.intersected(clipR);
+                if (r.width() >= 16 && r.height() >= 16) surfaces.append({it, r, myOrder});
+            }
+        }
         if (it->inherits("QQuickText") || it->inherits("QQuickTextInput") || it->inherits("QQuickTextEdit")) {
             const QString text = it->property("text").toString().simplified();
             if (!text.isEmpty()) {
@@ -694,7 +709,7 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                     // only when its box is on screen: a text scrolled out of a list is not a fault
                     if (box.intersects(clipR) || bw < 2 || bh < 2) zero << name + at(box) + QStringLiteral(" box %1x%2").arg(bw, 0, 'f', 0).arg(bh, 0, 'f', 0);
                 } else {
-                    texts.append({it, text, vis, raw});
+                    texts.append({it, text, vis, raw, myOrder});
                     if (it->property("truncated").toBool()) {
                         // a short label (a button, a tab, a heading) cut with … is a fault; a long title in a card may be cut
                         if (text.size() <= 24) cutShort << name + at(vis); else elided << name + at(vis);
@@ -738,12 +753,14 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                     };
                     nm = firstText(it->parentItem() && it->inherits("QQuickMouseArea") ? it->parentItem() : it);
                 }
-                controls.append({it, r, (nm.isEmpty() ? typeName(it) : "\"" + nm.left(30) + "\"")});
+                controls.append({it, r, (nm.isEmpty() ? typeName(it) : "\"" + nm.left(30) + "\""), myOrder});
             }
         }
         const bool scroller = it->inherits("QQuickFlickable");
         if (scroller) ++inScroll;
         QList<QQuickItem *> kids = it->childItems();
+        // in the order they are painted: by z, then as declared
+        std::stable_sort(kids.begin(), kids.end(), [](QQuickItem *x, QQuickItem *y) { return x->z() < y->z(); });
         for (QQuickItem *c : kids) walk(c, clipR, op);
         if (scroller) --inScroll;
     };
@@ -819,6 +836,52 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                            .arg(qRound(x.width())).arg(qRound(x.height()));
         }
     }
+    // COVERED: a text or a button with a solid surface painted after it on top (a bar over a sheet, a panel under the
+    // header). Pieces of the same control (its background, its highlight) do not count: the two must meet only further
+    // up than two levels over the text.
+    QStringList coveredBy;
+    auto near = [](QQuickItem *t, QQuickItem *s) {
+        QQuickItem *p = t->parentItem();
+        for (int i = 0; i < 2 && p; ++i, p = p->parentItem())
+            if (p == s || p->isAncestorOf(s)) return true;
+        return false;
+    };
+    auto label = [](QQuickItem *s) {
+        QString n = s->objectName();
+        QQuickItem *p = s;
+        for (int i = 0; i < 4 && n.isEmpty() && p; ++i, p = p->parentItem()) {
+            n = p->objectName();
+            if (n.isEmpty()) { const QString t = typeName(p); if (!t.startsWith("Q")) n = t; }
+        }
+        return (n.isEmpty() ? typeName(s) : n) + "/" + typeName(s);
+    };
+    auto checkCover = [&](QQuickItem *it, const QRectF &r, int ord, const QString &name) {
+        const double a = r.width() * r.height();
+        if (a < 20) return;
+        for (const S &s : surfaces) {
+            if (s.order <= ord || s.it->isAncestorOf(it) || it->isAncestorOf(s.it) || near(it, s.it)) continue;
+            const QRectF x = r.intersected(s.r);
+            if (x.width() * x.height() < a * 0.4) continue;
+            coveredBy << QStringLiteral("%1 under %2 at %3,%4 (%5x%6)").arg(name, label(s.it)).arg(qRound(x.x())).arg(qRound(x.y()))
+                             .arg(qRound(x.width())).arg(qRound(x.height()));
+            return;
+        }
+    };
+    for (const T &t : texts) checkCover(t.it, t.r, t.order, "\"" + t.text.left(40) + "\"");
+    for (const C &c : controls) checkCover(c.it, c.r, c.order, c.name);
+    // the native (UIKit) pieces are over every QML item: a text under one is hidden too
+    for (const QJsonValue &v : a.value("extra").toArray()) {
+        const QVariantMap m = v.toObject().toVariantMap();
+        const QRectF r(m.value("x").toDouble(), m.value("y").toDouble(), m.value("w").toDouble(), m.value("h").toDouble());
+        if (r.width() < 2 || r.height() < 2) continue;
+        for (const T &t : texts) {
+            const QRectF x = r.intersected(t.r);
+            if (x.isEmpty() || x.width() * x.height() < t.r.width() * t.r.height() * 0.4) continue;
+            // the QML twin of a native button lies under it on purpose (NativeBars), drawn unseen
+            coveredBy << QStringLiteral("\"%1\" under native %2 at %3,%4 (%5x%6)").arg(t.text.left(40), m.value("name").toString()).arg(qRound(x.x())).arg(qRound(x.y()))
+                             .arg(qRound(x.width())).arg(qRound(x.height()));
+        }
+    }
     QStringList out;
     auto section = [&](const QString &title, const QStringList &l) {
         if (l.isEmpty()) return;
@@ -827,6 +890,7 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
     };
     section("OVERLAP (texts drawn over each other)", over);
     section("TAP OVERLAP (buttons on top of each other)", tapOver);
+    section("COVERED (text or button under a panel, bar or native piece)", coveredBy);
     section("NO ROOM (text with zero or tiny size)", zero);
     section("OVERFLOW (text wider than its box)", overflow);
     section("OFF EDGE (text cut by the window edge)", edge);

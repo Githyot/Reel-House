@@ -21,13 +21,19 @@ Item {
     property real sheetWidth: 400
     property bool opened: false
 
+    // iPhone (HP 2026-12-03): a bottom sheet in the window's overlay, over the reader's pills and away from the app's
+    // bars (NativeBars hides the native pieces it covers), the content between the safe areas
+    readonly property bool phone: Theme.mobile === true
+    readonly property Item ov: Overlay.overlay
+    readonly property real safeTop: Theme.safe !== undefined && Theme.safe.top !== undefined ? Theme.safe.top : 0
+    readonly property real safeBottom: Theme.safe !== undefined && Theme.safe.bottom !== undefined ? Theme.safe.bottom : 0
     readonly property string tid: Theme.look
     readonly property bool floating: tid === "apple"
     readonly property real gap: floating ? 12 : 0
     readonly property real cornerR: tid === "apple" ? 20 : (tid === "android" ? 16 : 0)
     readonly property real panelW: Math.max(0, Math.min(sheetWidth, width - 24))
     // docked: there is room for the content beside the panel, which then moves over instead of being covered
-    readonly property bool docked: width - panelW - gap >= 560
+    readonly property bool docked: !phone && width - panelW - gap >= 560
     // 0 closed .. 1 open; the panel slides in from the left edge
     property real openFrac: opened ? 1 : 0
     Behavior on openFrac { NumberAnimation { duration: Theme.motion.normal; easing.type: Easing.OutCubic } }
@@ -49,7 +55,9 @@ Item {
     children: [
     // a narrow window: the panel lies over the content, a click beside it closes it
     MouseArea {
+        parent: sh.phone && sh.ov ? sh.ov : sh
         anchors.fill: parent
+        z: sh.phone ? 90 : 0
         enabled: sh.opened && !sh.docked
         visible: enabled
         onClicked: sh.close()
@@ -58,11 +66,17 @@ Item {
 
     Item {
         id: panel
-        x: sh.gap - (sh.panelW + sh.gap) * (1 - sh.openFrac)
-        y: sh.gap
-        width: sh.panelW
-        height: sh.height - 2 * sh.gap
-        opacity: sh.floating ? sh.openFrac : 1
+        readonly property bool nativeCover: true
+        parent: sh.phone && sh.ov ? sh.ov : sh
+        z: sh.phone ? 91 : 0
+        visible: sh.openFrac > 0
+        readonly property real phoneH: Math.min(titleBar.height + body.implicitHeight + 28 + sh.safeBottom,
+                                                (sh.ov ? sh.ov.height : sh.height) - sh.safeTop - 8)
+        x: sh.phone ? 8 : sh.gap - (sh.panelW + sh.gap) * (1 - sh.openFrac)
+        y: sh.phone ? (sh.ov ? sh.ov.height : sh.height) - (phoneH + 8) * sh.openFrac : sh.gap
+        width: sh.phone ? (sh.ov ? sh.ov.width : sh.width) - 16 : sh.panelW
+        height: sh.phone ? phoneH : sh.height - 2 * sh.gap
+        opacity: sh.floating && !sh.phone ? sh.openFrac : 1
 
         // nothing under the panel gets the clicks or the wheel
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } }
@@ -71,7 +85,7 @@ Item {
         Glass {
             visible: sh.tid === "apple"
             anchors.fill: parent
-            radius: sh.cornerR
+            radius: sh.phone ? 34 : sh.cornerR
             level: "thick"
             shadow: true
         }
@@ -79,10 +93,10 @@ Item {
         Rectangle {
             visible: sh.tid !== "apple"
             anchors.fill: parent
-            radius: sh.cornerR
+            radius: sh.phone ? 28 : sh.cornerR
             color: sh.tid === "android" ? Theme.c.surface : (sh.tid === "gnome" ? Theme.c.sidebar : (Theme.c.pane || Theme.c.popover))
             Rectangle {
-                visible: sh.cornerR > 0
+                visible: sh.cornerR > 0 && !sh.phone
                 anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
                 width: sh.cornerR
                 color: parent.color
@@ -90,7 +104,7 @@ Item {
         }
         // GNOME and Fluent: the line between the panel and the page
         Rectangle {
-            visible: sh.tid === "gnome" || sh.tid === "windows"
+            visible: (sh.tid === "gnome" || sh.tid === "windows") && !sh.phone
             anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
             width: 1
             color: sh.tid === "windows" ? Theme.c.controlStroke : Theme.c.border
@@ -143,7 +157,7 @@ Item {
         // ---- what the reader puts inside; scrolls when it is taller than the reader ----
         Flickable {
             id: scroller
-            anchors { left: parent.left; right: parent.right; top: titleBar.bottom; bottom: parent.bottom }
+            anchors { left: parent.left; right: parent.right; top: titleBar.bottom; bottom: parent.bottom; bottomMargin: sh.phone ? sh.safeBottom : 0 }
             contentWidth: width
             contentHeight: body.implicitHeight + 24
             clip: true

@@ -314,7 +314,8 @@ else:
                 log(f"layout {label}: could not open ({r[:160]})")
                 continue
             try:
-                extra = ev_json("JSON.stringify(nativeBars.lastButtons.length > 5 ? JSON.parse(nativeBars.lastButtons).filter(function(b) { return b.visible }).map(function(b) { return {name: b.id, x: b.x, y: b.y, w: b.w, h: b.h} }) : [])")
+                extra = ev_json("JSON.stringify((nativeBars.lastButtons.length > 5 ? JSON.parse(nativeBars.lastButtons).filter(function(b) { return b.visible }).map(function(b) { return {name: b.id, x: b.x, y: b.y, w: b.w, h: b.h} }) : [])"
+                                ".concat(nativeBars.lastTab.length > 5 && JSON.parse(nativeBars.lastTab).visible ? [(function(t) { return {name: 'tab bar', x: t.x, y: t.y, w: t.w, h: t.h} })(JSON.parse(nativeBars.lastTab))] : []))")
                 if not isinstance(extra, list):
                     extra = []
             except Exception:
@@ -327,7 +328,8 @@ else:
             bad = [l for l in lines if l.split(":")[0] in ("OVERLAP (texts drawn over each other)", "NO ROOM (text with zero or tiny size)",
                                                        "OFF EDGE (text cut by the window edge)", "UNSAFE (text under the notch / home indicator band)",
                                                        "OVERFLOW (text wider than its box)", "WORD BROKEN (a word split over two lines)",
-                                                       "CUT SHORT (a short label cut with …)", "TAP OVERLAP (buttons on top of each other)")]
+                                                       "CUT SHORT (a short label cut with …)", "TAP OVERLAP (buttons on top of each other)",
+                                                       "COVERED (text or button under a panel, bar or native piece)")]
             log(f"layout {label}: {lines[0] if lines else chk[:100]}")
             for l in lines[1:]:
                 log("   ", l[:230])
@@ -338,6 +340,108 @@ else:
                 problems.append(f"crashed on layout screen {label}")
                 break
         log(f"layout: {faults} screens with faults")
+
+        def native_extra():
+            try:
+                x = ev_json("JSON.stringify((nativeBars.lastButtons.length > 5 ? JSON.parse(nativeBars.lastButtons).filter(function(b) { return b.visible }).map(function(b) { return {name: b.id, x: b.x, y: b.y, w: b.w, h: b.h} }) : [])"
+                            ".concat(nativeBars.lastTab.length > 5 && JSON.parse(nativeBars.lastTab).visible ? [(function(t) { return {name: 'tab bar', x: t.x, y: t.y, w: t.w, h: t.h} })(JSON.parse(nativeBars.lastTab))] : []))")
+                return x if isinstance(x, list) else []
+            except Exception:
+                return []
+
+        def check_here(label, want_picture=False):
+            g = ev_json("JSON.stringify(Theme.safe)") or {}
+            chk = tool("layout_check", safe_top=float((g or {}).get("top") or 0), safe_bottom=float((g or {}).get("bottom") or 0), max=25, extra=native_extra())
+            save(f"08-{label.replace(' ', '-').replace('/', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
+            if want_picture:
+                shot(label)
+            lines = chk.splitlines()
+            log(f"check {label}: {lines[0] if lines else chk[:100]}")
+            for l in lines[1:]:
+                log("   ", l[:230])
+            bad = [l for l in lines if l.startswith(("OVERLAP", "TAP OVERLAP", "COVERED", "UNSAFE", "OFF EDGE", "CUT SHORT", "WORD BROKEN"))]
+            if bad:
+                problems.append(f"layout faults on {label}: " + "; ".join(bad))
+
+        # HP (2026-12-03): the reader's sheets (Translation...) opened under the header. A chapter from the built-in
+        # source, then every tool of the round button at the bottom right, each sheet checked for anything over it.
+        try:
+            ev("Core.cmd({cmd:'set_mode', mode:'images'})"); tool("wait", ms=1500)
+            ev("Core.cmd({cmd:'manga_browse', what:'popular'})")
+            first = None
+            for _ in range(20):
+                time.sleep(1)
+                first = ev_json("JSON.stringify(((Core.manga.list || {}).items || [])[0] || null)")
+                if first:
+                    break
+            if first:
+                ev("Core.cmd({cmd:'manga_open', series: Core.manga.list.items[0]})")
+                ch = None
+                for _ in range(20):
+                    time.sleep(1)
+                    ch = ev_json("JSON.stringify(((Core.manga.view || {}).chapters || []).length ? Core.manga.view.chapters[Core.manga.view.chapters.length - 1].id : null)")
+                    if ch:
+                        break
+                if ch:
+                    ev(f"Core.cmd({{cmd:'manga_read', id: {json.dumps(ch)}}})")
+                    for _ in range(25):
+                        time.sleep(1)
+                        if ev_json("JSON.stringify(!!win.readerItem && (Core.manga.reader || {}).pages && Core.manga.reader.pages.length > 0)") is True:
+                            break
+                    time.sleep(2)
+                    check_here("reader", True)
+                    tools = ev_json("JSON.stringify(win.readerItem ? win.readerItem.toolItems().map(function(t) { return t.id }) : [])") or []
+                    log("reader tools:", tools)
+                    for t in tools:
+                        if t in ("lock", "card"):
+                            continue
+                        ev(f"win.readerItem.runTool('{t}'); 'ok'"); tool("wait", ms=1200)
+                        check_here(f"reader sheet {t}", True)
+                        ev("win.readerItem.closeSheets(); 'ok'"); tool("wait", ms=800)
+                    ev("win.readerItem.barsOn = true; 'ok'"); tool("wait", ms=800)
+                    check_here("reader controls", True)
+                    # turning the phone in the reader (HP: the app closed when turned)
+                    ev("Platform.videoLandscape(true); 'ok'"); tool("wait", ms=3000)
+                    if not alive():
+                        problems.append("crashed turning the phone in the reader")
+                    else:
+                        check_here("reader landscape", True)
+                        ev("Platform.videoLandscape(false); 'ok'"); tool("wait", ms=3000)
+                        if not alive():
+                            problems.append("crashed turning the phone back in the reader")
+                    if alive():
+                        ev("Core.cmd({cmd:'manga_close_reader'})"); tool("wait", ms=1200)
+                        ev("Core.cmd({cmd:'manga_close'})"); tool("wait", ms=800)
+                else:
+                    log("reader test skipped: no chapters came")
+            else:
+                log("reader test skipped: the built-in source gave nothing (network?)")
+        except Exception as e:
+            log("reader test failed:", e)
+
+        # HP (2026-12-03): turning the phone closed the app. Each main screen in landscape and back, checked.
+        if alive():
+            for label, expr in [("video discover", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"),
+                                ("video library", "win.tab = 'library'"),
+                                ("detail", "var h = (Core.home.hero || []); var r = (Core.home.rows || []); for (var i = 0; i < r.length && h.length === 0; ++i) h = r[i].items || []; if (h.length) Core.cmd({cmd:'open_detail', item: h[0]})"),
+                                ("images", "win.back(); Core.cmd({cmd:'set_mode', mode:'images'})"),
+                                ("text", "Core.cmd({cmd:'set_mode', mode:'text'})"),
+                                ("prefs", "Core.cmd({cmd:'set_mode', mode:'video'}); win.openPrefs('general')")]:
+                ev(expr); tool("wait", ms=1500)
+                ev("Platform.videoLandscape(true); 'ok'"); tool("wait", ms=3000)
+                if not alive():
+                    problems.append(f"crashed turning the phone on {label}")
+                    log(f"rotate {label}: app DIED")
+                    break
+                check_here(f"landscape {label}", label in ("video discover", "detail"))
+                ev("Platform.videoLandscape(false); 'ok'"); tool("wait", ms=3000)
+                if not alive():
+                    problems.append(f"crashed turning the phone back on {label}")
+                    log(f"rotate back {label}: app DIED")
+                    break
+                log(f"rotate {label}: ok")
+            if alive():
+                ev("prefs.close(); 'ok'")
         # the menus: More over the tab bar, the Catalog in the header
         for what in ("more", "catalog"):
             ev("Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"); tool("wait", ms=1200)

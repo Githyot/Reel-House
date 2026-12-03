@@ -55,7 +55,9 @@ Rectangle {
         const w = rp.Window.window
         if (!w || w.readerImmersive === undefined) return
         w.readerImmersive = rp.visible && rp.immersive
-        w.readerBars = rp.barsOn
+        // iPhone (HP 2026-12-03): the app's top bar and tab bar never come back while reading; the back pill is at the
+        // top and the reader's tools are in the round button at the bottom right
+        w.readerBars = rp.immersive ? false : rp.barsOn
         w.readerItem = rp.visible && rp.immersive ? rp : null
     }
     onBarsOnChanged: pushChrome()
@@ -70,11 +72,39 @@ Rectangle {
         }
         put(backPill, "reader-back", "", "chevron.left", rp.tr("Back"))
         put(pagePill, "reader-page", pageLabel.text, "", rp.tr("Page"))
+        put(toolsFab, "reader-tools", "", "ellipsis", rp.tr("Reader tools"))
+        const last = out[out.length - 1]
+        last.symbolSize = 19
+        last.menu = rp.toolItems().map(function(t) { return { id: "reader-" + t.id, label: t.label, symbol: t.symbol, checked: t.on } })
         return out
     }
     function nativeTap(id) {
         if (id === "reader-back") rp.goBack()
         else if (id === "reader-page") rp.barsOn = !rp.barsOn
+        else if (id.indexOf("reader-") === 0) rp.runTool(id.substring(7))
+    }
+    // the reader's tools (on the desktop, the buttons of the header): on the iPhone they are the menu of the round
+    // button at the bottom right
+    function toolItems() {
+        const out = [
+            { id: "look", label: rp.tr("Themes & Settings"), symbol: "textformat.size", on: lookSheet.opened },
+            { id: "translate", label: rp.tr("Text of the pages and translation"), symbol: "translate", on: rp.trOn || rp.ocrOn },
+            { id: "upscale", label: rp.tr("Upscale the pages with AI"), symbol: "sparkles", on: rp.upOn },
+            { id: "edit", label: rp.tr("Edit the text boxes and the pictures"), symbol: "pencil.and.outline", on: rp.editMode !== "" && rp.editMode !== "card" },
+            { id: "card", label: rp.tr("Study card from a part of the page"), symbol: "graduationcap", on: rp.editMode === "card" }
+        ]
+        if (rp.pages.length > 0)
+            out.push({ id: "lock", label: rp.bubblesLocked ? rp.tr("Text boxes locked: a tap goes to the page") : rp.tr("Lock the text boxes (a tap goes to the page)"),
+                       symbol: rp.bubblesLocked ? "lock.fill" : "lock.open", on: rp.bubblesLocked })
+        return out
+    }
+    function runTool(t) {
+        if (t === "look") toggleSheet(lookSheet)
+        else if (t === "translate") toggleSheet(trPop)
+        else if (t === "upscale") toggleSheet(upPop)
+        else if (t === "edit") toggleSheet(editSheet)
+        else if (t === "card") editMode = editMode === "card" ? "" : "card"
+        else if (t === "lock") sideBubbleLock()
     }
     function goBack() { const w = rp.Window.window; if (w && w.modeClose) w.modeClose() }
     property bool translateAll: false
@@ -634,10 +664,10 @@ Rectangle {
     }
     ReaderProgress {
         id: progress
-        visible: rp.barsOn && rp.pages.length > 1 && !rp.sheetOn && rp.editMode === ""
+        visible: rp.barsOn && rp.pages.length > 1 && !rp.sheetOn && rp.editMode === "" && !(rp.immersive && rp.anySheet())
         z: 3
-        anchors { bottom: parent.bottom; bottomMargin: rp.immersive ? (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) + 82 : 6; horizontalCenter: pager.horizontalCenter }
-        width: Math.max(120, Math.min(640, pager.width - 160))
+        anchors { bottom: parent.bottom; bottomMargin: rp.immersive ? rp.bottomSafe + 8 + 52 + 12 : 6; horizontalCenter: rp.immersive ? parent.horizontalCenter : pager.horizontalCenter }
+        width: rp.immersive ? rp.width - 32 : Math.max(120, Math.min(640, pager.width - 160))
         current: rp.curPage + 1
         count: rp.pages.length
         ink: rp.light ? "#222222" : "#dddddd"
@@ -648,9 +678,9 @@ Rectangle {
     readonly property bool pillsNative: rp.immersive && Platform.nativeBars === true
     Rectangle {
         id: backPill
-        visible: rp.immersive && rp.visible && !rp.barsOn
+        visible: rp.immersive && rp.visible
         z: 6
-        x: 14; y: rp.topSafe + 6
+        x: 16; y: rp.topSafe + 6
         width: 44; height: 44; radius: 22
         color: "transparent"
         opacity: rp.pillsNative ? 0 : 1
@@ -662,9 +692,9 @@ Rectangle {
     }
     Rectangle {
         id: pagePill
-        visible: rp.immersive && rp.visible && !rp.barsOn && rp.pages.length > 0
+        visible: rp.immersive && rp.visible && rp.pages.length > 0
         z: 6
-        anchors { right: parent.right; rightMargin: 14 }
+        anchors { right: parent.right; rightMargin: 16 }
         y: rp.topSafe + 6
         width: Math.max(64, pageLabel.implicitWidth + 28); height: 44; radius: 22
         color: "transparent"
@@ -672,6 +702,31 @@ Rectangle {
         Glass { anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }
         Text { id: pageLabel; anchors.centerIn: parent; text: (rp.curPage + 1) + " / " + rp.pages.length; color: Theme.c.text; font.pixelSize: 15; font.weight: Font.DemiBold; font.family: Theme.type.family }
         MouseArea { anchors.fill: parent; onClicked: rp.barsOn = !rp.barsOn }
+    }
+
+    // the reader's tools in a round button at the bottom right, in the thumb zone (HP 2026-12-03): a tap opens Apple's
+    // own menu upwards (NativeBars); without native bars the same list comes as a QML menu
+    readonly property real bottomSafe: Theme.safe !== undefined && Theme.safe.bottom !== undefined ? Theme.safe.bottom : 0
+    Rectangle {
+        id: toolsFab
+        visible: rp.immersive && rp.visible && rp.editMode === "" && !rp.anySheet()
+        z: 6
+        anchors { right: parent.right; rightMargin: 16; bottom: parent.bottom; bottomMargin: rp.bottomSafe + 8 }
+        width: 52; height: 52; radius: 26
+        color: "transparent"
+        opacity: rp.pillsNative ? 0 : 1
+        Glass { anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }
+        Icon { anchors.centerIn: parent; name: "more"; size: 22; color: Theme.c.text }
+        MouseArea { anchors.fill: parent; enabled: !rp.pillsNative; onClicked: toolsMenu.popup(toolsFab, toolsFab.width - toolsMenu.width, -toolsMenu.height - 8) }
+        Accessible.role: Accessible.Button
+        Accessible.name: rp.tr("Reader tools")
+        Menu {
+            id: toolsMenu
+            Repeater {
+                model: toolsMenu.visible ? rp.toolItems() : []
+                MenuItem { text: modelData.label; checkable: true; checked: modelData.on; onTriggered: rp.runTool(modelData.id) }
+            }
+        }
     }
 
     // the first page says which chapter this is (HP 2026-12-03), a dark band under the pills
@@ -701,17 +756,23 @@ Rectangle {
 
     // ================= buttons on the screen =================
     component Round: ModeButton { }
-    // iPhone: the reader's buttons in one row at the bottom, under the thumb (HP 2026-12-03)
-    Row {
-        visible: rp.immersive && rp.barsOn && rp.editMode === "" && !rp.sheetOn
+    // iPhone: the reader's buttons in one row where the tab bar was, under the thumb (HP 2026-12-03), between the left
+    // margin and the tools button; the page slider sits above them
+    Item {
+        id: phoneRow
+        visible: rp.immersive && rp.barsOn && rp.editMode === "" && !rp.sheetOn && !rp.anySheet()
         z: 4
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0) + 130 }
-        spacing: 12
-        Round { glyph: "prev"; tip: rp.tr("Previous chapter"); enabledBtn: !!rp.r.hasPrev; onClicked: rp.chapter(-1) }
-        Round { glyph: "minus"; tip: rp.tr("Zoom out (-)"); onClicked: rp.zoom(-rp.zoomStep()) }
-        Round { glyph: "expand"; tip: rp.tr("Fit the page (0)"); onClicked: rp.setting("reader_zoom", 100) }
-        Round { glyph: "plus"; tip: rp.tr("Zoom in (+)"); onClicked: rp.zoom(rp.zoomStep()) }
-        Round { glyph: "next"; tip: rp.tr("Next chapter"); enabledBtn: !!rp.r.hasNext; onClicked: rp.chapter(1) }
+        anchors { left: parent.left; leftMargin: 16; right: parent.right; rightMargin: 16 + 52 + 8; bottom: parent.bottom; bottomMargin: rp.bottomSafe + 8 }
+        height: 52
+        Row {
+            anchors.centerIn: parent
+            spacing: Math.max(4, Math.min(12, (phoneRow.width - 5 * 48) / 4))
+            Round { diameter: 48; glyph: "prev"; tip: rp.tr("Previous chapter"); enabledBtn: !!rp.r.hasPrev; onClicked: rp.chapter(-1) }
+            Round { diameter: 48; glyph: "minus"; tip: rp.tr("Zoom out (-)"); onClicked: rp.zoom(-rp.zoomStep()) }
+            Round { diameter: 48; glyph: "expand"; tip: rp.tr("Fit the page (0)"); onClicked: rp.setting("reader_zoom", 100) }
+            Round { diameter: 48; glyph: "plus"; tip: rp.tr("Zoom in (+)"); onClicked: rp.zoom(rp.zoomStep()) }
+            Round { diameter: 48; glyph: "next"; tip: rp.tr("Next chapter"); enabledBtn: !!rp.r.hasNext; onClicked: rp.chapter(1) }
+        }
     }
     Column {
         visible: !!rp.g.reader_buttons && rp.barsOn && !rp.immersive
@@ -763,7 +824,7 @@ Rectangle {
         id: acts
         parent: rp.slot ? rp.slot : rp
         width: implicitWidth
-        visible: rp.visible && !rp.sideOn
+        visible: rp.visible && !rp.sideOn && !rp.immersive
         columns: 99
         rowSpacing: 2
         columnSpacing: 2
