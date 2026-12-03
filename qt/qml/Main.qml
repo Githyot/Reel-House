@@ -736,6 +736,7 @@ ApplicationWindow {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         z: 6
         tab: win.tab === "search" ? "discover" : win.tab
+        searchOn: win.searchOpen || win.tab === "search"
         mtab: win.mtab
         platform: win.platform
         platforms: header.platforms

@@ -25,6 +25,7 @@ Rectangle {
     signal tabSelected(string id)
     signal modeTabSelected(string id)
     signal searchToggled()
+    property bool searchOn: false
     signal platformChosen(string name)
     signal categoryChosen(string name, string kind)
     signal prefsRequested()
@@ -66,13 +67,20 @@ Rectangle {
             const t = bn.tabs[i]
             out.push({ id: t.id, label: t.label, symbol: bn.symbols[t.icon] || "circle", sel: bn.selOf(t.id) })
         }
-        if (!bn.modal) out.push({ id: "search", label: Core.tr(Core.uiLang, "Search"), symbol: bn.symbols.search, sel: bn.tab === "search" })
+        if (!bn.modal && !bn.searchApart) out.push({ id: "search", label: Core.tr(Core.uiLang, "Search"), symbol: bn.symbols.search, sel: bn.tab === "search" })
         // the More tab opens Apple's own menu (UIMenu) with the modes and Preferences
         const menu = bn.moreItems.map(m => ({ id: m.key, label: m.label, symbol: bn.moreSymbols[m.icon] || "", checked: m.on === true, sep: m.key === "sep" }))
         out.push({ id: "more", label: Core.tr(Core.uiLang, "More"), symbol: bn.symbols.more, sel: false, menu: menu })
         return out
     }
     // where the glass capsule is in the window
+    // the separate search circle (native bar), in window points; null when Search sits in the bar
+    function searchSpec() {
+        if (!bn.searchApart) return null
+        const r = capsuleRect()
+        return { x: r.x + r.width + bn.capGap, y: r.y, w: bn.capH, h: bn.capH, label: Core.tr(Core.uiLang, "Search"),
+                 symbol: bn.symbols.search, sel: bn.searchOn === true }
+    }
     function capsuleRect() { const p = capsule.mapToItem(null, 0, 0); return Qt.rect(p.x, p.y, capsule.width, capsule.height) }
     readonly property var moreItems: {
         var m = []
@@ -110,9 +118,15 @@ Rectangle {
         else if (bn.modal) bn.modeTabSelected(id)
         else bn.tabSelected(id)
     }
+    // Apple's own tab bar on an iPhone 14 Pro (iOS 26, measured in the simulator, HP 2026-12-03 "fora do padrão"):
+    // a 62 pt capsule 21 pt from the sides and 21 pt over the bottom edge, and Search as a 62 pt glass circle beside
+    // it, 8 pt apart. The same place on every page and after turning the phone.
     readonly property real capH: 62
-    readonly property real capSide: 16
-    height: liquid ? capH + Math.max(10, safeBottom) : barH + safeBottom
+    readonly property real capSide: 21
+    readonly property real capGap: 8
+    readonly property bool searchApart: bn.nativeOn && !bn.modal && !bn.study
+    readonly property real capBottom: safeBottom > 0 ? 21 : 10
+    height: liquid ? capH + capBottom : barH + safeBottom
     color: liquid ? "transparent" : (Theme.c.tabBar !== undefined ? Theme.c.tabBar : Theme.c.surface)
     // iOS: the hair line along the top of the tab bar
     Rectangle { visible: bn.ios && !bn.liquid; anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.c.separator !== undefined ? Theme.c.separator : Theme.c.divider }
@@ -120,7 +134,7 @@ Rectangle {
         id: capsule
         visible: bn.liquid && !bn.nativeOn
         x: bn.capSide
-        width: bn.width - 2 * bn.capSide
+        width: bn.width - 2 * bn.capSide - (bn.searchApart ? bn.capH + bn.capGap : 0)
         height: bn.capH
         radius: height / 2
         level: "regular"

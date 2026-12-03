@@ -108,6 +108,10 @@ static NSString *rhCapsule(UIView *v, CGFloat r) {
 @interface RHNativeBars : NSObject
 @property (nonatomic, strong) UIVisualEffectView *tabGlass;
 @property (nonatomic, strong) UIView *tabDrop;
+// Search as its own glass circle beside the bar, like Apple's tab bar with a search tab (iOS 26, Apple Music)
+@property (nonatomic, strong) UIVisualEffectView *searchGlass;
+@property (nonatomic, strong) UIButton *searchButton;
+@property (nonatomic, copy) NSString *searchCfg;
 @property (nonatomic, strong) NSMutableArray<UIButton *> *tabButtons;
 @property (nonatomic, strong) NSArray<NSString *> *tabIds;
 @property (nonatomic, copy) NSString *tabKey;
@@ -130,6 +134,47 @@ static NSString *rhCapsule(UIView *v, CGFloat r) {
 - (UIView *)host {
     UIWindow *w = rhWindow();
     return w.rootViewController.view ?: w;
+}
+
+- (void)searchTapped:(UIButton *)b {
+    if (rhTabTap) rhTabTap(QStringLiteral("search"));
+}
+
+// the search circle: shown at spec.search {x, y, w, h, label, symbol, sel}, hidden without it
+- (void)applySearch:(const QVariantMap &)spec host:(UIView *)host visible:(bool)visible {
+    const QVariantMap m = spec.value("search").toMap();
+    if (!self.searchGlass) {
+        self.searchGlass = [[UIVisualEffectView alloc] initWithEffect:rhGlass(NO, nil)];
+        self.searchGlass.accessibilityIdentifier = @"reelhouse.search";
+        rhCapsule(self.searchGlass, 31);
+        self.searchButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [self.searchButton addTarget:self action:@selector(searchTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.searchGlass.contentView addSubview:self.searchButton];
+    }
+    if (self.searchGlass.superview != host) [host addSubview:self.searchGlass];
+    else [host bringSubviewToFront:self.searchGlass];
+    if (!visible || m.isEmpty()) { self.searchGlass.hidden = YES; return; }
+    const CGRect f = CGRectMake(m.value("x").toDouble(), m.value("y").toDouble(), m.value("w").toDouble(), m.value("h").toDouble());
+    [UIView performWithoutAnimation:^{
+        self.searchGlass.frame = f;
+        self.searchGlass.layer.cornerRadius = f.size.height / 2;
+        self.searchButton.frame = self.searchGlass.bounds;
+        [self.searchGlass layoutIfNeeded];
+    }];
+    const bool dark = spec.value("dark").toBool();
+    self.searchGlass.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    const bool sel = m.value("sel").toBool();
+    NSString *cfg = [NSString stringWithFormat:@"%@|%d|%@|%@", ns(m.value("symbol").toString()), sel, ns(spec.value("accent").toString()), ns(spec.value("ink").toString())];
+    if (![cfg isEqualToString:self.searchCfg]) {
+        UIButtonConfiguration *c = [UIButtonConfiguration plainButtonConfiguration];
+        c.image = [UIImage systemImageNamed:ns(m.value("symbol").toString())
+                          withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:22 weight:sel ? UIImageSymbolWeightSemibold : UIImageSymbolWeightMedium]];
+        c.baseForegroundColor = sel ? uiColor(spec.value("accent"), UIColor.systemBlueColor) : uiColor(spec.value("ink"), UIColor.labelColor);
+        self.searchButton.configuration = c;
+        self.searchButton.accessibilityLabel = ns(m.value("label").toString());
+        self.searchCfg = cfg;
+    }
+    self.searchGlass.hidden = NO;
 }
 
 - (void)tabTapped:(UIButton *)b {
@@ -174,6 +219,7 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
     }
     if (self.tabGlass.superview != host) [host addSubview:self.tabGlass];
     else [host bringSubviewToFront:self.tabGlass];
+    [self applySearch:spec host:host visible:visible];
     if (!visible) { self.tabGlass.hidden = YES; return; }
 
     // shape and place first, then show: never a frame of the glass at an old size or without its corners

@@ -251,6 +251,19 @@ else:
             if isinstance(nb, dict) and nb.get("on"):
                 if nb.get("tab") is not True:
                     problems.append("the native tab bar is not shown on the start page")
+                # Apple's own bar on this phone (measured with the Swift app's XCUITest): a 62 pt capsule 21 pt from the
+                # left and 21 pt over the bottom, Search as a 62 pt circle 21 pt from the right
+                try:
+                    tb = ev_json("JSON.stringify(JSON.parse(nativeBars.lastTab))")
+                    H = float((geo or {}).get("h") or 852)
+                    log("tab bar frame:", {k: tb.get(k) for k in ("x", "y", "w", "h")}, "search:", tb.get("search"))
+                    if abs(tb["x"] - 21) > 1 or abs(tb["h"] - 62) > 1 or abs(tb["y"] + tb["h"] - (H - 21)) > 1:
+                        problems.append(f"tab bar not where Apple's is: x {tb['x']} y {tb['y']} h {tb['h']} (want x 21, h 62, bottom {H - 21})")
+                    s2 = tb.get("search") or {}
+                    if not s2 or abs(s2.get("x", 0) + s2.get("w", 0) - (float((geo or {}).get("w") or 393) - 21)) > 1:
+                        problems.append(f"search circle not where Apple's is: {s2}")
+                except Exception as e:
+                    log("tab bar frame read failed:", e)
                 ev("win.tab = 'discover'; Platform.nativeTab('library')")
                 time.sleep(1)
                 landed = ev_json("JSON.stringify(win.tab)")

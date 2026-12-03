@@ -54,6 +54,8 @@ Item {
         const r = nav.capsuleRect()
         const tab = { visible: nav.visible && nav.opacity > 0.05 && free(r, cov), x: r.x, y: r.y, w: r.width, h: r.height,
                       dark: dark, accent: "" + Theme.c.accent, ink: "" + Theme.c.textDim, items: nav.nativeItems() }
+        const ss = nav.searchSpec ? nav.searchSpec() : null
+        if (ss && free(Qt.rect(ss.x, ss.y, ss.w, ss.h), cov)) tab.search = ss
         const k = JSON.stringify(tab)
         if (k !== nb.lastTab) { nb.lastTab = k; Platform.setNativeTabBar(tab) }
 
