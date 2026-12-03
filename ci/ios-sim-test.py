@@ -170,7 +170,20 @@ if not ok_server:
     log("app alive:", alive())
 else:
     log("test server answered")
-    save("01-app_info.txt", tool("app_info"))
+    # First frame: the simulator draws with a software GPU that JIT-compiles every shader on the main thread
+    # (libGLVMPlugin/LLVM in the stack), which can hold it 40+ s once on a cold simulator. A real iPhone uses
+    # Metal and does not do this. Give that one warm-up up to 2 min; a freeze after it still counts.
+    t0 = time.time()
+    first = None
+    while time.time() - t0 < 120 and alive():
+        try:
+            r = rpc("tools/call", {"name": "app_info", "arguments": {}}, timeout=40)
+            first = "\n".join(c.get("text", "") for c in r.get("result", {}).get("content", []) if c.get("type") == "text")
+            break
+        except Exception as e:
+            log(f"warm-up: first frame not drawn yet after {time.time() - t0:.0f}s ({e})")
+    log(f"warm-up done after {time.time() - t0:.0f}s")
+    save("01-app_info.txt", first if first is not None else tool("app_info"))
     tool("wait", ms=4000)
     save("02-ui_tree-home.txt", tool("ui_tree"))
     for mode in ["video", "images", "text", "study"]:   # no Research (browser) mode on the iPhone (HP 2026-12-03)
