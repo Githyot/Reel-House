@@ -552,9 +552,13 @@ Item {
     Rectangle {
         id: streamsPanel
         visible: page.streamsShown
-        anchors { left: page.stacked ? parent.left : undefined; leftMargin: 12; right: parent.right; rightMargin: Theme.mobile ? 12 : 17; top: page.stacked ? infoPanel.bottom : parent.top; topMargin: page.stacked ? 10 : (Theme.mobile ? infoPanel.y : (page.winButtons ? 46 : 14)); bottom: parent.bottom; bottomMargin: Theme.mobile ? 12 : 18 }
+        // x and width set outright, not by switching the left anchor on and off: after a turn of the phone the panel
+        // kept the width it had while anchored on both sides and slid off the left edge, over the information
+        readonly property real rightGap: Theme.mobile ? 12 : 17
+        x: page.stacked ? 12 : page.width - width - rightGap
+        anchors { top: page.stacked ? infoPanel.bottom : parent.top; topMargin: page.stacked ? 10 : (Theme.mobile ? infoPanel.y : (page.winButtons ? 46 : 14)); bottom: parent.bottom; bottomMargin: Theme.mobile ? 12 : 18 }
         // a phone on its side: never wider than what is left beside the information
-        width: Theme.mobile && !page.stacked ? Math.max(260, Math.min(420, page.width - 12 - 220 - 24)) : Math.max(360, page.width * 0.345)
+        width: page.stacked ? page.width - 24 : Theme.mobile ? Math.max(260, Math.min(420, page.width - 12 - 220 - 24)) : Math.max(360, page.width * 0.345)
         radius: Theme.shape.large
         color: Theme.c.panelDark
         border.width: 1

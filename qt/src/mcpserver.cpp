@@ -706,8 +706,9 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                 const QString name = "\"" + (text.size() > 50 ? text.left(50) + "…" : text) + "\" (" + typeName(it) + ")";
                 auto at = [](const QRectF &r) { return QStringLiteral(" @%1,%2 %3x%4").arg(qRound(r.x())).arg(qRound(r.y())).arg(qRound(r.width())).arg(qRound(r.height())); };
                 if (bw < 2 || bh < 2 || vis.width() < 3 || vis.height() < 3) {
-                    // only when its box is on screen: a text scrolled out of a list is not a fault
-                    if (box.intersects(clipR) || bw < 2 || bh < 2) zero << name + at(box) + QStringLiteral(" box %1x%2").arg(bw, 0, 'f', 0).arg(bh, 0, 'f', 0);
+                    // only when its box is wholly on screen: a text scrolled out of a list, or half under the edge of
+                    // its scrolling area, is not a fault
+                    if (clipR.contains(box) || bw < 2 || bh < 2) zero << name + at(box) + QStringLiteral(" box %1x%2").arg(bw, 0, 'f', 0).arg(bh, 0, 'f', 0);
                 } else {
                     texts.append({it, text, vis, raw, myOrder});
                     if (it->property("truncated").toBool()) {
