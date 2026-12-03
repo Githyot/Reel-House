@@ -48,6 +48,12 @@ Item {
         + (picker.visible ? 1 : 0) + (subsMenu.visible ? 1 : 0) + (editorPop.visible ? 1 : 0) + (speedPop.visible ? 1 : 0) + (statsPop.visible ? 1 : 0)
     onMenusOpenChanged: poke()
     property bool sideOpen: false
+    // the phone's safe area (HP 2026-12-03: in landscape the Dynamic Island hid the buttons at the sides; it changes
+    // side when the phone turns, so both sides follow the insets)
+    readonly property real safeL: Theme.mobile && Theme.safe && Theme.safe.left ? Theme.safe.left : 0
+    readonly property real safeR: Theme.mobile && Theme.safe && Theme.safe.right ? Theme.safe.right : 0
+    readonly property real safeT: Theme.mobile && Theme.safe && Theme.safe.top ? Theme.safe.top : 0
+    readonly property real safeB: Theme.mobile && Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0
     readonly property bool paused: p.paused === true
     // playing again (by the button, the key or a click on the video) starts the hiding of the controls afresh
     onPausedChanged: poke()
@@ -396,7 +402,7 @@ Item {
         opacity: page.shown || !page.playing ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 180 } }
-        anchors { left: parent.left; right: parent.right; top: parent.top }
+        anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: page.safeL; rightMargin: page.safeR; topMargin: page.width > page.height ? 0 : page.safeT }
         height: 64
         // the look of the controls follows the theme: adw (GNOME), glass (Apple), fluent (Windows), m3 (Android)
         readonly property string ps: Theme.layout.player || "adw"
@@ -482,7 +488,7 @@ Item {
     OsdButton {
         visible: page.playing && !!page.p.skip
         // above the next-episode card when both show
-        anchors { right: parent.right; rightMargin: 24; bottom: parent.bottom; bottomMargin: 130 + (nextCard.visible ? nextCard.height + 12 : 0) }
+        anchors { right: parent.right; rightMargin: 24 + page.safeR; bottom: parent.bottom; bottomMargin: 130 + (nextCard.visible ? nextCard.height + 12 : 0) }
         // the accent everywhere but on Apple, where it is a glass capsule like the other controls
         kind: page.ps === "glass" ? "tonal" : "accent"
         pill: page.ps !== "fluent"
@@ -555,8 +561,8 @@ Item {
         readonly property var t: page.p.theme || null
         readonly property bool ready: t !== null && !t.loading && !(t.error && t.error !== "") && !!t.url
         visible: page.playing && ready && page.shown && !xray.open
-        anchors { left: parent.left; leftMargin: 24; bottom: parent.bottom; bottomMargin: 130 }
-        width: Math.max(0, Math.min(400, parent.width - 48))
+        anchors { left: parent.left; leftMargin: 24 + page.safeL; bottom: parent.bottom; bottomMargin: 130 }
+        width: Math.max(0, Math.min(400, parent.width - 48 - page.safeL - page.safeR))
         height: 104
         // a card of the theme (Osd.js); the hover lights the edge in the accent (Material: a state layer instead)
         radius: page.o.cardR
@@ -623,8 +629,8 @@ Item {
         readonly property real secs: n ? Math.max(0, n.secondsLeft) : 0
         readonly property string pic: n ? (n.thumbnail || n.fallback || "") : ""
         visible: page.playing && n !== null
-        anchors { right: parent.right; rightMargin: Theme.mobile ? 16 : 24; bottom: parent.bottom; bottomMargin: 130 }
-        width: Math.max(0, Math.min(Theme.mobile ? 420 : 460, parent.width - (Theme.mobile ? 32 : 48)))
+        anchors { right: parent.right; rightMargin: (Theme.mobile ? 16 : 24) + page.safeR; bottom: parent.bottom; bottomMargin: 130 }
+        width: Math.max(0, Math.min(Theme.mobile ? 420 : 460, parent.width - (Theme.mobile ? 32 : 48) - page.safeL - page.safeR))
         height: Theme.mobile ? 108 : 124
         radius: page.o.cardR
         color: page.o.panel
@@ -753,7 +759,7 @@ Item {
         }
         ColumnLayout {
             id: barCol
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: Theme.mobile ? 10 : (bottomBar.ps === "fluent" ? 16 : (bottomBar.ps === "adw" ? 28 : 34)); rightMargin: Theme.mobile ? 10 : (bottomBar.ps === "fluent" ? 16 : (bottomBar.ps === "adw" ? 28 : 34)); bottomMargin: (bottomBar.ps === "fluent" ? 8 : (bottomBar.ps === "adw" ? 20 : 24)) + (Theme.mobile && Theme.safe !== undefined && Theme.safe.bottom !== undefined ? Theme.safe.bottom : 0) }
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: Theme.mobile ? Math.max(16, page.safeL) + 16 : (bottomBar.ps === "fluent" ? 16 : (bottomBar.ps === "adw" ? 28 : 34)); rightMargin: Theme.mobile ? Math.max(16, page.safeR) + 16 : (bottomBar.ps === "fluent" ? 16 : (bottomBar.ps === "adw" ? 28 : 34)); bottomMargin: Theme.mobile ? Math.max(16, page.safeB) : (bottomBar.ps === "fluent" ? 8 : (bottomBar.ps === "adw" ? 20 : 24)) }
             spacing: 4
             RowLayout {
                 Layout.fillWidth: true
@@ -1326,7 +1332,7 @@ Item {
         property var last: ({})
         onFChanged: if (f) last = f
         z: 20
-        anchors { right: parent.right; bottom: parent.bottom; rightMargin: 28; bottomMargin: 120 }
+        anchors { right: parent.right; bottom: parent.bottom; rightMargin: 28 + page.safeR; bottomMargin: 120 }
         width: Math.min(300, parent.width - 56)
         height: col.implicitHeight + 24
         radius: page.o.cardR
@@ -1799,7 +1805,7 @@ Item {
         z: 15
         visible: page.hasEpisodes
         readonly property int panelW: 340
-        anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+        anchors { top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: page.safeR }
         // The strip that holds the tab and the drawer: leaving it (back to the video) closes the drawer.
         // Fixed width so nothing jumps while the drawer slides; HoverHandler and empty Items let clicks reach the video.
         width: page.ek.tabW + panelW + page.ek.inset * 2
@@ -1807,6 +1813,9 @@ Item {
 
         HoverHandler {
             id: dockHover
+            // touch (HP 2026-12-03): a finger lifted is a hover that ends, which closed the list right after the tap
+            // opened it; on a phone only the tab and the list's own button open and close it
+            enabled: !Theme.touch
             onHoveredChanged: hovered ? epLeave.stop() : epLeave.restart()
         }
         // Short debounce so a quick slip of the pointer does not close the drawer.
@@ -1984,9 +1993,9 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 // Hover opens at once; click toggles (touch screens and pinning back).
                 property double openedAt: 0
-                onEntered: { epLeave.stop(); if (!page.sideOpen) { page.sideOpen = true; openedAt = Date.now() } page.poke() }
+                onEntered: { if (Theme.touch) return; epLeave.stop(); if (!page.sideOpen) { page.sideOpen = true; openedAt = Date.now() } page.poke() }
                 // A tap right after the hover-open (touch sends both) must not close it again.
-                onClicked: { epLeave.stop(); if (Date.now() - openedAt > 350) page.sideOpen = !page.sideOpen }
+                onClicked: { epLeave.stop(); if (Theme.touch || Date.now() - openedAt > 350) page.sideOpen = !page.sideOpen; page.poke() }
                 ToolTip.visible: !Theme.mobile && (containsMouse && !page.sideOpen)
                 ToolTip.text: Core.tr(Core.uiLang, "Episodes")
             }

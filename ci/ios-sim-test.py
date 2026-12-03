@@ -517,6 +517,14 @@ else:
             if best >= 5:
                 log(f"video plays ({title}): position {best:.1f} s, first frame after {first_at if first_at is not None else '?'} s")
                 played = True
+                # the player's controls inside the safe area (HP 2026-12-03: the Dynamic Island hid the side buttons)
+                if url == local and "check_here" in globals():
+                    try:
+                        tool("qml_eval", expression="playerItem.poke ? playerItem.poke() : 0; 'ok'")
+                        time.sleep(1)
+                        check_here("player", True)
+                    except Exception as e:
+                        log("player layout check failed:", e)
             else:
                 log(f"video did NOT advance ({title}), best position {best:.1f} s")
                 if url != local:
