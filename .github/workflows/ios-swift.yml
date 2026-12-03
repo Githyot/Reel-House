@@ -122,9 +122,9 @@ jobs:
           xcrun xcresulttool export attachments --path grid.xcresult --output-path grid-shots >/dev/null 2>&1 || true
           ls grid-shots | head -n 40
           if ! grep -q "TEST SUCCEEDED" test-swift.log; then
-            grep -E -B2 -A12 "error:|Undefined symbols" test-swift.log | head -n 120
+            grep -E -B2 -A12 "error:|Undefined symbols" test-swift.log | head -n 120 || true
             echo "----- last lines of the test log -----"
-            grep -v "^\s*$" test-swift.log | tail -n 80 | cut -c1-400
+            grep -v "^\s*$" test-swift.log | tail -n 80 | cut -c1-400 || true
             echo "----- crash reports -----"
             for f in $(ls -t ~/Library/Logs/DiagnosticReports/ReelHouse* 2>/dev/null | head -n 2); do echo "== $f"; head -c 6000 "$f"; echo; done
             echo "----- test summary -----"
