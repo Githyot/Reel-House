@@ -16,6 +16,8 @@
 #include <QQmlNetworkAccessManagerFactory>
 #include <QStandardPaths>
 #include <QFile>
+#include <QScreen>
+#include <QTimer>
 #include <QFileInfo>
 #include <QDir>
 #include <QTextStream>
@@ -323,6 +325,35 @@ int main(int argc, char *argv[]) {
     if (auto *w = qobject_cast<QWindow *>(engine.rootObjects().first())) {
         w->setFlag(Qt::MaximizeUsingFullscreenGeometryHint, true);
         w->showMaximized();
+        // HP (2026-12-03): after the phone turned, the window kept the other orientation's size (the app "enormous",
+        // the video shifted). Each time the screen changes, the window is put back on the whole screen, again a moment
+        // later too (iOS settles the rotation in steps).
+        auto fit = [w] {
+            QScreen *sc = w->screen();
+            if (!sc) return;
+            const QRect g = sc->geometry();
+            if (w->geometry() != g) {
+                qInfo("ios: window %dx%d -> screen %dx%d", w->width(), w->height(), g.width(), g.height());
+                w->setGeometry(g);
+                w->showMaximized();
+            }
+        };
+        auto hook = [w, fit](QScreen *sc) {
+            if (!sc) return;
+            QObject::connect(sc, &QScreen::geometryChanged, w, [fit, w] {
+                fit();
+                QTimer::singleShot(250, w, fit);
+                QTimer::singleShot(800, w, fit);
+            });
+            QObject::connect(sc, &QScreen::orientationChanged, w, [fit, w] {
+                QTimer::singleShot(0, w, fit);
+                QTimer::singleShot(400, w, fit);
+            });
+        };
+        hook(w->screen());
+        QObject::connect(w, &QWindow::screenChanged, w, hook);
+        // a resize that iOS made on its own (rotation) is checked against the screen as well
+        QObject::connect(w, &QWindow::widthChanged, w, [fit, w] { QTimer::singleShot(300, w, fit); });
     }
 #endif
     // The safe area follows the main window (orientation, keyboard).

@@ -350,6 +350,14 @@ else:
                 return []
 
         def check_here(label, want_picture=False):
+            # HP (2026-12-03): after turning, the window kept the other orientation's size ("o app está enorme")
+            try:
+                wg = ev_json("JSON.stringify({w: win.width, h: win.height, sw: win.screen.width, sh: win.screen.height})") or {}
+                log(f"window {label}: {wg}")
+                if wg and (abs(wg.get("w", 0) - wg.get("sw", 0)) > 1 or abs(wg.get("h", 0) - wg.get("sh", 0)) > 1):
+                    problems.append(f"window not the screen's size on {label}: {wg}")
+            except Exception as e:
+                log("window size read failed:", e)
             g = ev_json("JSON.stringify(Theme.safe)") or {}
             chk = tool("layout_check", safe_top=float((g or {}).get("top") or 0), safe_bottom=float((g or {}).get("bottom") or 0), max=25, extra=native_extra())
             save(f"08-{label.replace(' ', '-').replace('/', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
