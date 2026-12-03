@@ -684,7 +684,7 @@ Rectangle {
         width: 44; height: 44; radius: 22
         color: "transparent"
         opacity: rp.pillsNative ? 0 : 1
-        Glass { anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }
+        Glass { visible: !rp.pillsNative; anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }  // hidden glass still renders the page behind it every frame
         Icon { anchors.centerIn: parent; name: "left"; size: 22; color: Theme.c.text }
         MouseArea { anchors.fill: parent; onClicked: rp.goBack() }
         Accessible.role: Accessible.Button
@@ -699,7 +699,7 @@ Rectangle {
         width: Math.max(64, pageLabel.implicitWidth + 28); height: 44; radius: 22
         color: "transparent"
         opacity: rp.pillsNative ? 0 : 1
-        Glass { anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }
+        Glass { visible: !rp.pillsNative; anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }  // hidden glass still renders the page behind it every frame
         Text { id: pageLabel; anchors.centerIn: parent; text: (rp.curPage + 1) + " / " + rp.pages.length; color: Theme.c.text; font.pixelSize: 15; font.weight: Font.DemiBold; font.family: Theme.type.family }
         MouseArea { anchors.fill: parent; onClicked: rp.barsOn = !rp.barsOn }
     }
@@ -715,7 +715,7 @@ Rectangle {
         width: 52; height: 52; radius: 26
         color: "transparent"
         opacity: rp.pillsNative ? 0 : 1
-        Glass { anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }
+        Glass { visible: !rp.pillsNative; anchors.fill: parent; radius: parent.radius; level: "thin"; solid: "#991c1c1e" }  // hidden glass still renders the page behind it every frame
         Icon { anchors.centerIn: parent; name: "more"; size: 22; color: Theme.c.text }
         MouseArea { anchors.fill: parent; enabled: !rp.pillsNative; onClicked: toolsMenu.popup(toolsFab, toolsFab.width - toolsMenu.width, -toolsMenu.height - 8) }
         Accessible.role: Accessible.Button
