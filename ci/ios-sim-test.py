@@ -105,6 +105,23 @@ def stack_dump(why):
         log("  STACK", l[:220])
 
 
+
+def _watchdog():
+    """The whole test stalled (it once hung for an hour after the HTTP stream): say where the app was, then stop."""
+    log("=== TEST TIMED OUT after 65 min ===")
+    try:
+        stack_dump("test timed out")
+    except Exception as e:
+        log("stack dump failed:", e)
+    os._exit(3)
+
+
+import threading as _threading
+_wd = _threading.Timer(65 * 60, _watchdog)
+_wd.daemon = True
+_wd.start()
+
+
 def tool(_tool, **args):
     t0 = time.time()
     try:

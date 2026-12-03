@@ -188,6 +188,7 @@ jobs:
           cd dist && zip -qr ReelHouse-ios-unsigned.ipa Payload && ls -la ReelHouse-ios-unsigned.ipa
       - name: Test in the simulator
         if: matrix.kind == 'simulator'
+        timeout-minutes: 80
         run: |
           softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
           command -v ffmpeg >/dev/null || brew install --quiet ffmpeg >/dev/null 2>&1 || true
