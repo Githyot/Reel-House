@@ -94,6 +94,10 @@ if [ ! -f "$ROOT/qt/third_party/android_openssl/android_openssl.cmake" ]; then
     || echo "== WARNING: could not fetch android_openssl: pictures over https will not load in the APK"
 fi
 
+# ---- ncnn for upscaling manga pages inside the app (qt/src/pageupscale.cpp): prebuilt, fetched once ----
+# Without it the APK still builds; the reader then says that upscaling is not available on this device.
+bash "$ROOT/fetch-ncnn.sh" android "$ABI" || echo "== WARNING: ncnn could not be fetched: this APK cannot upscale manga pages"
+
 # ---- the Qt app and the APK ----
 BUILD="$ROOT/qt/build-android"
 "$QT_ANDROID/bin/qt-cmake" -S qt -B "$BUILD" -G Ninja \
