@@ -549,7 +549,7 @@ if(IOS)
     # Tools is installed (the qsb tool of the host Qt); without it the glass stays frosted.
     find_package(Qt6 QUIET COMPONENTS ShaderTools)
     if(Qt6ShaderTools_FOUND)
-        qt_add_shaders(reelhouse-qt "liquidglass" PREFIX "/" FILES shaders/liquidglass.frag)
+        qt_add_shaders(reelhouse-qt "liquidglass" PREFIX "/" FILES shaders/liquidglass.frag shaders/roundpic.frag)
         target_compile_definitions(reelhouse-qt PRIVATE REELHOUSE_LIQUID_SHADER)
         message(STATUS "Liquid Glass shader: on")
     else()
