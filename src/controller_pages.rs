@@ -44,12 +44,22 @@ impl Core {
     pub fn upscale_models(&self) -> (Vec<String>, String) {
         let list = self.upscale_engine().map(|e| mangaup::models(&e)).unwrap_or_default();
         let g = &self.settings.general;
-        let cur = if g.up_model.is_empty() { mangaup::DEFAULT_MODEL.to_string() } else { g.up_model.clone() };
+        let cur = match self.upscale_engine() {
+            Some(e) => mangaup::model_for(&e, &g.up_model),
+            None if g.up_model.is_empty() => mangaup::DEFAULT_MODEL.to_string(),
+            None => g.up_model.clone(),
+        };
         (list, cur)
     }
 
     /// Downloads the engine. `Event::UpscaleEngine` tells when it is done.
     pub fn upscale_install(&mut self) {
+        if mangaup::has_builtin() {
+            // phones: the engine is inside the app, nothing to download
+            self.toast("The upscaling engine is built into the app.");
+            self.events.push(Event::UpscaleEngine);
+            return;
+        }
         self.toast("Downloading the upscaling engine (about 40 MB, once)…");
         let data = self.data_dir.clone();
         self.spawn(move |tx, http| {
@@ -70,7 +80,7 @@ impl Core {
     pub fn upscale_page(&self, url: &str) {
         let g = &self.settings.general;
         let Some(exe) = self.upscale_engine() else { return };
-        let model = if g.up_model.is_empty() { mangaup::DEFAULT_MODEL.to_string() } else { g.up_model.clone() };
+        let model = mangaup::model_for(&exe, &g.up_model);
         let scale = mangaup::scale_for(&model, g.up_scale);
         let key = format!("{}|{}|{}", url, model, scale);
         if !mangaup::ask(&key) {

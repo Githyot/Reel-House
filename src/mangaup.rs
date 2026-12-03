@@ -3,16 +3,61 @@
 //! kept on disk, so a page is only upscaled once. The engine takes any NCNN model: put the `.param` and `.bin`
 //! files of a model (for example a MangaJaNai model converted with chaiNNer) in its `models` folder and it shows up in
 //! the list. A different program with the same command line can be chosen in the settings.
+//!
+//! Phones and tablets cannot start that program. There the app itself carries the same network (ncnn + the
+//! realesr-animevideov3 model, `qt/src/pageupscale.cpp`), registered at start through [`set_native`]; the engine is
+//! then [`BUILTIN`] and nothing is downloaded.
 use crate::http::Http;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::ffi::{c_char, CString};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// The model that is used until another one is chosen: made for drawn pictures, fast, and it keeps lines clean.
 pub const DEFAULT_MODEL: &str = "realesr-animevideov3";
 const RELEASE: &str = "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/";
+
+/// The engine built into the app (phones): not a file, a name that stands for it where a program path goes.
+pub const BUILTIN: &str = "builtin:ncnn";
+/// The models the built-in engine carries (`qt/models/`).
+pub const BUILTIN_MODELS: [&str; 1] = ["realesr-animevideov3"];
+
+/// The function of the app that upscales one page: (input file, output file, model, scale, tile, error buffer, its
+/// size) -> 0 when done.
+pub type NativeUpscaler = unsafe extern "C" fn(*const c_char, *const c_char, *const c_char, i32, i32, *mut c_char, i32) -> i32;
+static NATIVE: AtomicUsize = AtomicUsize::new(0);
+
+/// Registers the built-in engine (`rh_set_page_upscaler`, called by the Qt app at start on Android and iOS).
+pub fn set_native(f: Option<NativeUpscaler>) {
+    NATIVE.store(f.map(|f| f as usize).unwrap_or(0), Ordering::SeqCst);
+}
+
+fn native() -> Option<NativeUpscaler> {
+    let p = NATIVE.load(Ordering::SeqCst);
+    // SAFETY: only ever stored from a `NativeUpscaler` in set_native.
+    (p != 0).then(|| unsafe { std::mem::transmute::<usize, NativeUpscaler>(p) })
+}
+
+/// Whether this build carries its own engine (phones with ncnn).
+pub fn has_builtin() -> bool {
+    native().is_some()
+}
+
+pub fn is_builtin(exe: &Path) -> bool {
+    exe.as_os_str() == BUILTIN
+}
+
+/// The model the engine is asked for: the built-in engine only has its own, whatever the settings (maybe copied from a
+/// computer) name.
+pub fn model_for(exe: &Path, chosen: &str) -> String {
+    let m = if chosen.is_empty() { DEFAULT_MODEL } else { chosen };
+    if is_builtin(exe) && !BUILTIN_MODELS.contains(&m) {
+        return DEFAULT_MODEL.to_string();
+    }
+    m.to_string()
+}
 
 /// Pages that are being upscaled or were asked for, so none is done twice.
 static ASKED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -87,6 +132,9 @@ fn find_in(dir: &Path, depth: u32) -> Option<PathBuf> {
 
 /// The engine to run: the program chosen in the settings, or the one this app downloaded.
 pub fn find_exe(data: &Path, custom: &str) -> Option<PathBuf> {
+    if has_builtin() {
+        return Some(PathBuf::from(BUILTIN));
+    }
     let c = custom.trim();
     if !c.is_empty() {
         let p = PathBuf::from(c);
@@ -97,6 +145,9 @@ pub fn find_exe(data: &Path, custom: &str) -> Option<PathBuf> {
 
 /// The models the engine has (names without extension). The three sizes of a video model count as one.
 pub fn models(exe: &Path) -> Vec<String> {
+    if is_builtin(exe) {
+        return BUILTIN_MODELS.iter().map(|m| m.to_string()).collect();
+    }
     let dir = exe.parent().map(|p| p.join("models")).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
@@ -201,6 +252,9 @@ pub fn trim_cache(data: &Path, limit_mb: u64) {
 
 /// Downloads and unpacks the engine (about 40 MB, once).
 pub fn install(http: &dyn Http, data: &Path, status: &dyn Fn(String)) -> Result<PathBuf, String> {
+    if has_builtin() {
+        return Ok(PathBuf::from(BUILTIN));
+    }
     crate::platform::needs_program("Upscaling pages needs the Real-ESRGAN program, which cannot run on phones and tablets yet.")?;
     let dir = engine_dir(data);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -258,7 +312,10 @@ fn unzip(file: &Path, dest: &Path) -> Result<(), String> {
 
 /// Upscales one page. `original` is the picture as it was downloaded. Returns the file with the result.
 pub fn run(data: &Path, exe: &Path, model: &str, wanted: u32, tile: u32, url: &str, original: &[u8], generation_at_ask: u64) -> Result<PathBuf, String> {
-    crate::platform::needs_program("Upscaling pages needs the Real-ESRGAN program, which cannot run on phones and tablets yet.")?;
+    let builtin = is_builtin(exe);
+    if !builtin {
+        crate::platform::needs_program("Upscaling pages needs the Real-ESRGAN program, which cannot run on phones and tablets yet.")?;
+    }
     let scale = scale_for(model, wanted);
     let out = cached(data, url, model, scale);
     if out.is_file() {
@@ -278,6 +335,21 @@ pub fn run(data: &Path, exe: &Path, model: &str, wanted: u32, tile: u32, url: &s
     std::fs::write(&src, original).map_err(|e| e.to_string())?;
     // The result is written aside and moved when it is whole.
     let tmp = out.with_extension("part.webp");
+    if builtin {
+        let r = run_native(&src, &tmp, model, scale, tile);
+        let _ = std::fs::remove_file(&src);
+        return match r {
+            Ok(()) if tmp.is_file() => {
+                std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+                Ok(out)
+            }
+            Ok(()) => Err("The upscaler wrote no picture.".to_string()),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                Err(e)
+            }
+        };
+    }
     let mut cmd = Command::new(exe);
     cmd.args(args(model, scale, &src, &tmp, tile)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if let Some(p) = exe.parent() {
@@ -301,9 +373,27 @@ pub fn run(data: &Path, exe: &Path, model: &str, wanted: u32, tile: u32, url: &s
     }
 }
 
+fn run_native(input: &Path, output: &Path, model: &str, scale: u32, tile: u32) -> Result<(), String> {
+    let f = native().ok_or_else(|| "This build has no upscaler inside.".to_string())?;
+    let c = |p: &str| CString::new(p).map_err(|e| e.to_string());
+    let (i, o, m) = (c(&input.to_string_lossy())?, c(&output.to_string_lossy())?, c(model)?);
+    let mut err = vec![0u8; 512];
+    // SAFETY: the strings live until the call returns; err is writable for its whole length.
+    let code = unsafe { f(i.as_ptr(), o.as_ptr(), m.as_ptr(), scale as i32, tile as i32, err.as_mut_ptr() as *mut c_char, err.len() as i32) };
+    if code == 0 {
+        return Ok(());
+    }
+    let end = err.iter().position(|b| *b == 0).unwrap_or(err.len());
+    let msg = String::from_utf8_lossy(&err[..end]).trim().to_string();
+    Err(if msg.is_empty() { format!("The upscaler failed ({}).", code) } else { msg })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The built-in engine is global: tests that look for an engine take turns.
+    static ENGINE_TESTS: Mutex<()> = Mutex::new(());
 
     #[test]
     fn scale_of_a_model() {
@@ -325,6 +415,7 @@ mod tests {
 
     #[test]
     fn model_list_and_cache() {
+        let _t = ENGINE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let d = std::env::temp_dir().join(format!("rh-mangaup-{}", std::process::id()));
         let m = d.join("models");
         std::fs::create_dir_all(&m).unwrap();
@@ -340,6 +431,34 @@ mod tests {
         assert_eq!(find_exe(&d.parent().unwrap().join("nothing-here"), ""), None);
         assert_eq!(find_exe(&d, exe.to_str().unwrap()), Some(exe.clone()));
         assert_ne!(cached(&d, "a", "m", 2), cached(&d, "a", "m", 3));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn builtin_engine() {
+        unsafe extern "C" fn fake(_i: *const c_char, o: *const c_char, m: *const c_char, s: i32, _t: i32, err: *mut c_char, n: i32) -> i32 {
+            let model = std::ffi::CStr::from_ptr(m).to_string_lossy().into_owned();
+            if model != "realesr-animevideov3" || s != 2 {
+                let msg = b"wrong model\0";
+                std::ptr::copy_nonoverlapping(msg.as_ptr() as *const c_char, err, msg.len().min(n as usize));
+                return 1;
+            }
+            let out = std::ffi::CStr::from_ptr(o).to_string_lossy().into_owned();
+            std::fs::write(out, b"RIFF").map(|_| 0).unwrap_or(2)
+        }
+        let _t = ENGINE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let d = std::env::temp_dir().join(format!("rh-mangaup-native-{}", std::process::id()));
+        set_native(Some(fake));
+        let exe = find_exe(&d, "").unwrap();
+        assert!(is_builtin(&exe));
+        assert_eq!(models(&exe), vec!["realesr-animevideov3".to_string()]);
+        assert_eq!(model_for(&exe, "realesrgan-x4plus"), DEFAULT_MODEL);
+        let m = model_for(&exe, "");
+        let out = run(&d, &exe, &m, 2, 0, "https://x/p1.jpg", b"jpg", generation()).unwrap();
+        assert!(out.is_file());
+        assert_eq!(run(&d, &exe, "other", 4, 0, "https://x/p2.jpg", b"jpg", generation()).unwrap_err(), "wrong model");
+        set_native(None);
+        assert_eq!(find_exe(&d, ""), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 
