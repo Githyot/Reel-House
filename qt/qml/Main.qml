@@ -168,8 +168,8 @@ ApplicationWindow {
     // the mode changes a moment later (the core answers): what changes until then is part of going back
     Timer { id: navRestoreEnd; interval: 700; onTriggered: { win.navRestoring = false; win.navCur = win.navKey() } }
     onNavModeChanged: Qt.callLater(navNote)
-    onTabChanged: Qt.callLater(navNote)
-    onMtabChanged: Qt.callLater(navNote)
+    onTabChanged: { Qt.callLater(navNote); flickFind.restart() }
+    onMtabChanged: { Qt.callLater(navNote); flickFind.restart() }
     onSearchOpenChanged: Qt.callLater(navNote)
 
     function back() {
@@ -471,6 +471,37 @@ ApplicationWindow {
     // No bar over the content (the owner's "gain vertical space"): a title page, a series page, the Text reader with
     // its buttons in the sidebar, and the Study pages of the themes with large titles (the title shares its line with
     // the window buttons). The back / cover buttons then float over the page (AppHeader.floating).
+    // iPhone (HP 2026-12-03, like Apple Music): no fixed band on top of the start pages. The pages scroll up to the
+    // status bar under the floating glass buttons, and the large title is part of the page: it scrolls away with it.
+    // The page's Flickable gets room above its content (topMargin) for the buttons' row and the title.
+    readonly property bool iosFloatHome: Qt.platform.os === "ios" && bottomNav.liquid && body.largeTitle && !inPlayer
+    readonly property real titleTop: Math.max(0, header.height - (safe.top || 0))
+    property Item pageFlick: null
+    readonly property real pageScroll: pageFlick ? Math.max(0, pageFlick.contentY + pageFlick.topMargin) : 0
+    function findPageFlick() {
+        if (!iosFloatHome) { pageFlick = null; return }
+        const minH = host.height * 0.6
+        const look = function(it, depth) {
+            if (!it || !it.visible || depth > 4) return null
+            if (it.contentY !== undefined && it.flickableDirection !== undefined && it.height >= minH && it.contentHeight !== undefined) return it
+            if (it.item !== undefined && it.item) { const r = look(it.item, depth + 1); if (r) return r }
+            for (let i = 0; i < it.children.length; ++i) { const r = look(it.children[i], depth + 1); if (r) return r }
+            return null
+        }
+        const f = look(host, 0)
+        if (f) {
+            const want = titleTop + titleH
+            if (Math.abs(f.topMargin - want) > 0.5) {
+                const atTop = f.contentY <= -f.topMargin + 1
+                f.topMargin = want
+                if (atTop) f.contentY = -want
+            }
+        }
+        pageFlick = f
+    }
+    Timer { id: flickFind; interval: 120; onTriggered: win.findPageFlick() }
+    onIosFloatHomeChanged: flickFind.restart()
+    onTitleTopChanged: flickFind.restart()
     readonly property bool chromeFloats: !inPlayer && (
         (top === "detail" && inDetail && !images && !texts && !study && !research)
         || ((images || texts) && modeDepth === 1)
@@ -527,7 +558,7 @@ ApplicationWindow {
         }
         Item {
             id: body
-            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.readerImmersive ? 0 : (win.bottomBar ? (bottomNav.liquid ? bottomNav.height - 26 : bottomNav.height) : 0); top: parent.top; topMargin: win.readerImmersive ? 0 : (win.chromeFloats ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
+            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.readerImmersive ? 0 : (win.bottomBar ? (bottomNav.liquid ? bottomNav.height - 26 : bottomNav.height) : 0); top: parent.top; topMargin: win.readerImmersive ? 0 : (win.chromeFloats || win.iosFloatHome ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
             // Apple: a large title over the pages of the sidebar (Discover, Library, Calendar; Library, Explore, History).
             // A phone: every theme has the large title (Material "top app bar, large", iOS large title).
             readonly property bool largeTitle: (Theme.layout.largeTitles === true || Theme.mobile) && win.top === "home" && win.modeDepth === 0 && win.tab !== "search" && !win.studySession && !win.research
@@ -540,7 +571,9 @@ ApplicationWindow {
             Text {
                 visible: body.largeTitle
                 x: Theme.mobile ? 16 : Theme.spacing.page
-                y: 0
+                // iPhone: the title belongs to the page and scrolls away with it, under the floating buttons
+                y: win.iosFloatHome ? win.titleTop - win.pageScroll : 0
+                opacity: win.iosFloatHome ? Math.max(0, Math.min(1, 1 - (win.pageScroll - 8) / (win.titleH * 0.6))) : 1
                 height: win.titleH
                 // when the bar floats, the window buttons sit at the right end of this line
                 width: parent.width - x - (win.chromeFloats && header.captions ? 150 : Theme.spacing.page)
@@ -567,7 +600,7 @@ ApplicationWindow {
             readonly property bool videoHome: !win.images && !win.texts && !win.study && !win.research
             Item {
                 id: host
-                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; top: parent.top; topMargin: body.largeTitle ? win.titleH : 0 }
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; top: parent.top; topMargin: body.largeTitle && !win.iosFloatHome ? win.titleH : 0 }
                 DiscoverPage { anchors.fill: parent; visible: win.tab === "discover" && win.top === "home" && body.videoHome; platform: win.platform }
                 LibraryPage { anchors.fill: parent; visible: win.tab === "library" && win.top === "home" && body.videoHome }
                 Lazy { shown: win.tab === "calendar" && win.top === "home" && body.videoHome; sourceComponent: CalendarPage { } }
@@ -618,6 +651,7 @@ ApplicationWindow {
         z: 5
         window: win
         floating: win.chromeFloats
+        noBand: win.iosFloatHome
         // the Text reader has its way back in the sidebar
         floatBack: !((win.texts && win.modeDepth === 2) || (win.images && win.modeDepth === 2 && win.readerSideSlot !== null))
         paneW: win.docked ? win.sideW : 0

@@ -61,6 +61,8 @@ Rectangle {
     // buttons; only the window buttons stay at the top right. `floatBack` is false when the back button lives
     // elsewhere (the Text reader has it in the sidebar). `paneW`: the Windows pane under the left end of this bar.
     property bool floating: false
+    // iPhone start pages: no glass band behind the buttons, the page scrolls up under them
+    property bool noBand: false
     function openCatalog() { if (catBtn.visible) catPop.openBelow(catBtn) }   // also the test server (testOpen "catalog")
     property bool floatBack: true
     property real paneW: 0
@@ -103,7 +105,7 @@ Rectangle {
         else if (id === "bell") { if (bellPop.opened) bellPop.close(); else bellPop.openBelow(bellBtn, true) }
     }
     color: side || floating || liquid ? "transparent" : Theme.c.headerbar
-    Glass { visible: hb.liquid && !hb.side && !hb.floating; anchors.fill: parent; radius: 0; level: "thin"; bordered: false; solid: Theme.c.headerbar }
+    Glass { visible: hb.liquid && !hb.side && !hb.floating && !hb.noBand; anchors.fill: parent; radius: 0; level: "thin"; bordered: false; solid: Theme.c.headerbar }
 
     Rectangle { visible: !hb.side && !hb.floating && !hb.liquid; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.c.headerLine }
 
