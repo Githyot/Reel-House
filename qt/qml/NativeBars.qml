@@ -11,6 +11,7 @@ Item {
     id: nb
     property Item nav: null
     property Item head: null
+    property Item reader: null   // the iPhone reader's back and page pills (MangaReaderPage)
     readonly property bool on: Platform.nativeBars === true && nav !== null && nav.nativeOn === true
     property string lastTab: ""
     property string lastButtons: ""
@@ -55,10 +56,10 @@ Item {
         const k = JSON.stringify(tab)
         if (k !== nb.lastTab) { nb.lastTab = k; Platform.setNativeTabBar(tab) }
 
-        const btns = head ? head.nativeButtons() : []
+        const btns = (head ? head.nativeButtons() : []).concat(reader && reader.nativeButtons ? reader.nativeButtons() : [])
         for (let i = 0; i < btns.length; ++i) {
             const b = btns[i]
-            b.visible = b.visible && head.opacity > 0.05 && free(Qt.rect(b.x, b.y, b.w, b.h), cov)
+            b.visible = b.visible && (b.id.indexOf("reader-") === 0 || head.opacity > 0.05) && free(Qt.rect(b.x, b.y, b.w, b.h), cov)
             b.dark = dark
             b.ink = ink
         }
@@ -69,6 +70,10 @@ Item {
     Connections {
         target: Platform
         function onNativeTab(id) { if (nb.nav) nb.nav.nativeActivate(id); Qt.callLater(nb.sync) }
-        function onNativeButton(id) { if (nb.head) nb.head.nativeTap(id); Qt.callLater(nb.sync) }
+        function onNativeButton(id) {
+            if (id.indexOf("reader-") === 0) { if (nb.reader) nb.reader.nativeTap(id) }
+            else if (nb.head) nb.head.nativeTap(id)
+            Qt.callLater(nb.sync)
+        }
     }
 }

@@ -103,6 +103,11 @@ ApplicationWindow {
     readonly property bool studySession: study && Core.study.session !== undefined && Core.study.session !== null
     readonly property bool texts: (Core.manga.mode || "video") === "text"       // Text mode (novels) replaces the video pages
     readonly property bool research: (Core.manga.mode || "video") === "research" // Research mode (the built-in browser)
+    // iPhone reader (MangaReaderPage.immersive): the page fills the screen; the bars come over it on a double tap
+    property bool readerImmersive: false
+    property bool readerBars: true
+    property Item readerItem: null
+    readonly property bool readerHides: readerImmersive && !readerBars
     // HP (2026-12-03): the iPhone has no Research mode; a saved or requested one goes back to Video
     onResearchChanged: if (research && Qt.platform.os === "ios") Qt.callLater(() => Core.cmd({cmd: "set_mode", mode: "video"}))
     // The player's quick search hands a page over to Research mode.
@@ -522,7 +527,7 @@ ApplicationWindow {
         }
         Item {
             id: body
-            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.bottomBar ? (bottomNav.liquid ? bottomNav.height - 26 : bottomNav.height) : 0; top: parent.top; topMargin: (win.chromeFloats ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
+            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.readerImmersive ? 0 : (win.bottomBar ? (bottomNav.liquid ? bottomNav.height - 26 : bottomNav.height) : 0); top: parent.top; topMargin: win.readerImmersive ? 0 : (win.chromeFloats ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
             // Apple: a large title over the pages of the sidebar (Discover, Library, Calendar; Library, Explore, History).
             // A phone: every theme has the large title (Material "top app bar, large", iOS large title).
             readonly property bool largeTitle: (Theme.layout.largeTitles === true || Theme.mobile) && win.top === "home" && win.modeDepth === 0 && win.tab !== "search" && !win.studySession && !win.research
@@ -608,7 +613,7 @@ ApplicationWindow {
 
     AppHeader {
         id: header
-        visible: !win.inPlayer
+        visible: !win.inPlayer && !win.readerHides
         anchors { left: parent.left; leftMargin: win.headX; right: parent.right; top: parent.top }
         z: 5
         window: win
@@ -693,7 +698,7 @@ ApplicationWindow {
     // A phone (and a narrow Android window): the navigation bar along the bottom (BottomNav.qml)
     BottomNav {
         id: bottomNav
-        visible: win.bottomBar && !win.inPlayer
+        visible: win.bottomBar && !win.inPlayer && !win.readerHides
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         z: 6
         tab: win.tab === "search" ? "discover" : win.tab
@@ -709,8 +714,22 @@ ApplicationWindow {
         onPrefsRequested: win.openPrefs("general")
         onAboutRequested: about.open()
     }
+    // iPhone: a swipe from the left edge goes back, like every iOS app (HP 2026-12-03)
+    Item {
+        visible: Qt.platform.os === "ios" && !win.inPlayer && (header.inner || header.deep)
+        z: 50
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: 18
+        DragHandler {
+            id: edgeSwipe
+            target: null
+            xAxis.enabled: true
+            yAxis.enabled: false
+            onActiveChanged: if (!active && translation.x > 70) { if (header.deep) win.modeClose(); else win.back() }
+        }
+    }
     // iPhone: Apple's own Liquid Glass for the tab bar and the top buttons (UIKit over the Qt view)
-    NativeBars { id: nativeBars; nav: bottomNav; head: header }
+    NativeBars { id: nativeBars; nav: bottomNav; head: header; reader: win.readerItem }
 
     // Android: the navigation rail
     RailNav {
