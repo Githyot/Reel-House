@@ -78,6 +78,8 @@ Item {
         ShaderEffectSource {
             id: lensSnap
             width: g.width + 2 * g.pad; height: g.height + 2 * g.pad
+            // half the pixels: it is blurred anyway, and every glass panel renders its piece of the backdrop each frame
+            textureSize: Qt.size(Math.ceil(width / 2), Math.ceil(height / 2))
             sourceItem: lensBox.visible ? Theme.backdrop : null
             sourceRect: g.padArea
             live: lensBox.visible && g.visible
@@ -90,12 +92,13 @@ Item {
             source: lensSnap
             blurEnabled: true
             blur: g.lv.blur !== undefined ? g.lv.blur * 0.85 : 0.85
-            blurMax: Theme.material.blurMax || 48
+            blurMax: Math.round((Theme.material.blurMax || 48) / 2)   // in the half-size texture
             autoPaddingEnabled: false
         }
         ShaderEffectSource {
             id: lensTex
             width: lensSnap.width; height: lensSnap.height
+            textureSize: lensSnap.textureSize
             sourceItem: lensBox.visible ? lensBlur : null
             live: lensBox.visible && g.visible
             hideSource: true
@@ -127,7 +130,7 @@ Item {
         ShaderEffectSource {
             id: snap
             anchors.fill: parent
-            sourceItem: Theme.backdrop
+            sourceItem: g.lens ? null : Theme.backdrop
             sourceRect: g.area
             live: g.on && !g.lens && g.visible
             hideSource: false
