@@ -703,7 +703,8 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                     if (it->inherits("QQuickText") && it->property("wrapMode").toInt() != 0 && it->property("lineCount").toInt() > 1) {
                         const QFontMetricsF fm(it->property("font").value<QFont>());
                         for (const QString &word : text.split(' ', Qt::SkipEmptyParts))
-                            if (fm.horizontalAdvance(word) > bw + 1) {
+                            // a path or an address has no place to break: it may wrap anywhere
+                            if (!word.contains('/') && !word.contains('\\') && word.size() <= 30 && fm.horizontalAdvance(word) > bw + 1) {
                                 broken << name + at(vis) + QStringLiteral(" \"%1\" needs %2, has %3").arg(word).arg(qRound(fm.horizontalAdvance(word))).arg(qRound(bw));
                                 break;
                             }

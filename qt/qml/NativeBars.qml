@@ -12,6 +12,7 @@ Item {
     property Item nav: null
     property Item head: null
     property Item reader: null   // the iPhone reader's back and page pills (MangaReaderPage)
+    property Item player: null   // the player's big play / pause (PlayerPage)
     readonly property bool on: Platform.nativeBars === true && nav !== null && nav.nativeOn === true
     property string lastTab: ""
     property string lastButtons: ""
@@ -57,11 +58,13 @@ Item {
         if (k !== nb.lastTab) { nb.lastTab = k; Platform.setNativeTabBar(tab) }
 
         const btns = (head ? head.nativeButtons() : []).concat(reader && reader.nativeButtons ? reader.nativeButtons() : [])
+                                .concat(player && player.visible && player.nativeButtons ? player.nativeButtons() : [])
         for (let i = 0; i < btns.length; ++i) {
             const b = btns[i]
-            b.visible = b.visible && (b.id.indexOf("reader-") === 0 || head.opacity > 0.05) && free(Qt.rect(b.x, b.y, b.w, b.h), cov)
-            b.dark = dark
-            b.ink = ink
+            const own = b.id.indexOf("reader-") === 0 || b.id.indexOf("player-") === 0
+            b.visible = b.visible && (own || head.opacity > 0.05) && free(Qt.rect(b.x, b.y, b.w, b.h), cov)
+            if (b.dark === undefined) b.dark = dark
+            if (b.ink === undefined) b.ink = ink
         }
         const kb = JSON.stringify(btns)
         if (kb !== nb.lastButtons) { nb.lastButtons = kb; Platform.setNativeButtons(btns) }
@@ -72,6 +75,7 @@ Item {
         function onNativeTab(id) { if (nb.nav) nb.nav.nativeActivate(id); Qt.callLater(nb.sync) }
         function onNativeButton(id) {
             if (id.indexOf("reader-") === 0) { if (nb.reader) nb.reader.nativeTap(id) }
+            else if (id.indexOf("player-") === 0) { if (nb.player) nb.player.nativeTap(id) }
             else if (nb.head) nb.head.nativeTap(id)
             Qt.callLater(nb.sync)
         }

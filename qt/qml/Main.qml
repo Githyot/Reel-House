@@ -729,7 +729,7 @@ ApplicationWindow {
         }
     }
     // iPhone: Apple's own Liquid Glass for the tab bar and the top buttons (UIKit over the Qt view)
-    NativeBars { id: nativeBars; nav: bottomNav; head: header; reader: win.readerItem }
+    NativeBars { id: nativeBars; nav: bottomNav; head: header; reader: win.readerItem; player: playerItem }
 
     // Android: the navigation rail
     RailNav {

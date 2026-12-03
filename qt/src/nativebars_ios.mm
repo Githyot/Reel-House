@@ -248,7 +248,8 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         c.baseForegroundColor = uiColor(m.value("ink"), UIColor.labelColor);
         const QString symbol = m.value("symbol").toString();
         if (!symbol.isEmpty()) {
-            c.image = [UIImage systemImageNamed:ns(symbol) withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:15 weight:UIImageSymbolWeightMedium]];
+            const double ps = m.value("symbolSize", 15).toDouble();
+            c.image = [UIImage systemImageNamed:ns(symbol) withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:ps weight:UIImageSymbolWeightMedium]];
             c.imagePadding = 5;
             c.imagePlacement = m.value("symbolRight").toBool() ? NSDirectionalRectEdgeTrailing : NSDirectionalRectEdgeLeading;
         }
