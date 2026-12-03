@@ -38,13 +38,14 @@ final class ImageLoader: @unchecked Sendable {
         session = ImageLoader.makeSession(port: p)
     }
 
-    func cached(_ url: URL, px: Int) -> UIImage? {
-        memory.object(forKey: "\(px)|\(url.absoluteString)" as NSString)
+    func cached(_ url: URL, px: Int, byWidth: Bool = false) -> UIImage? {
+        memory.object(forKey: "\(byWidth ? "w" : "")\(px)|\(url.absoluteString)" as NSString)
     }
 
     /// The picture at `url`, shrunk so its longer side is at most `px` pixels.
-    func load(_ url: URL, px: Int) async -> UIImage? {
-        let key = "\(px)|\(url.absoluteString)" as NSString
+    /// With `byWidth` the width is at most `px` instead (long manga strips keep their sharpness).
+    func load(_ url: URL, px: Int, byWidth: Bool = false) async -> UIImage? {
+        let key = "\(byWidth ? "w" : "")\(px)|\(url.absoluteString)" as NSString
         if let hit = memory.object(forKey: key) { return hit }
         var data: Data?
         if url.isFileURL {
@@ -55,14 +56,33 @@ final class ImageLoader: @unchecked Sendable {
             req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
             data = try? await s.data(for: req).0
         }
-        guard let data, let img = ImageLoader.decode(data, px: px) else { return nil }
+        var img = data.flatMap { ImageLoader.decode($0, px: px, byWidth: byWidth) }
+        if img == nil, !url.isFileURL {
+            // the core's own HTTPS (with the headers the sites want), as the Qt app falls back to
+            data = await withCheckedContinuation { cont in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    var len = 0
+                    guard let p = url.absoluteString.withCString({ rh_fetch_picture($0, &len) }) else { cont.resume(returning: nil); return }
+                    let d = Data(bytes: p, count: len)
+                    rh_free_pixels(p, len)
+                    cont.resume(returning: d)
+                }
+            }
+            img = data.flatMap { ImageLoader.decode($0, px: px, byWidth: byWidth) }
+        }
+        guard let img else { return nil }
         memory.setObject(img, forKey: key, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
         return img
     }
 
-    static func decode(_ data: Data, px: Int) -> UIImage? {
+    static func decode(_ data: Data, px: Int, byWidth: Bool = false) -> UIImage? {
         let opts = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let src = CGImageSourceCreateWithData(data as CFData, opts) else { return UIImage(data: data) }
+        var px = px
+        if byWidth, let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+           let w = props[kCGImagePropertyPixelWidth] as? CGFloat, let h = props[kCGImagePropertyPixelHeight] as? CGFloat, w > 0 {
+            px = Int(min(max(w, h), CGFloat(px) * max(w, h) / w))
+        }
         let thumb = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

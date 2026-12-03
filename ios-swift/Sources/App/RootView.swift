@@ -17,11 +17,17 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab(T("Discover"), systemImage: "play.house.fill", value: AppTab.discover) {
-                DiscoverScreen()
+            Tab(core.mode == "images" ? T("Explore") : T("Discover"), systemImage: core.mode == "images" ? "safari.fill" : "play.house.fill", value: AppTab.discover) {
+                switch core.mode {
+                case "images": MangaExploreScreen()
+                default: DiscoverScreen()
+                }
             }
             Tab(T("Library"), systemImage: "books.vertical.fill", value: AppTab.library) {
-                LibraryScreen()
+                switch core.mode {
+                case "images": MangaLibraryScreen()
+                default: LibraryScreen()
+                }
             }
             Tab(T("More"), systemImage: "ellipsis.circle.fill", value: AppTab.more) {
                 MoreScreen()
@@ -36,6 +42,12 @@ struct RootView: View {
             set: { if !$0 { core.cmd(["cmd": "close_player"]) } }
         )) {
             PlayerScreen()
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { core.mangaReaderOpen },
+            set: { if !$0 { core.cmd(["cmd": "manga_close_reader"]) } }
+        )) {
+            MangaReaderScreen()
         }
         .overlay(alignment: .bottom) { ToastView() }
         .overlay { if TestEnv.grid { GridOverlay() } }
