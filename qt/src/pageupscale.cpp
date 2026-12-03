@@ -1,7 +1,7 @@
 // Upscaling of manga pages inside the app, for phones and tablets (Android, iOS), where the realesrgan-ncnn-vulkan
 // program of the desktop cannot be started. The same network (Real-ESRGAN, model realesr-animevideov3) runs here
-// through the ncnn library: on the graphics chip through Vulkan (Android's own driver, MoltenVK over Metal on iOS),
-// and on the processor when there is no usable Vulkan device. The model rides inside the app as a Qt resource
+// through the ncnn library: on Android on the graphics chip through Vulkan (the phone's own driver), and on the
+// processor when there is no usable Vulkan device; on iOS always on the processor (fetch-ncnn.sh says why). The model rides inside the app as a Qt resource
 // (qt/models/), so nothing is downloaded.
 //
 // The Rust core keeps doing everything around it (which pages, the cache on the disk, one page at a time); it only

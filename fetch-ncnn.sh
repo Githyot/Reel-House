@@ -4,16 +4,17 @@
 #   bash fetch-ncnn.sh android <abi>     arm64-v8a | x86_64 | armeabi-v7a | x86  -> qt/third_party/ncnn/android/<abi>/
 #   bash fetch-ncnn.sh ios               device (arm64)                         -> qt/third_party/ncnn/ios/
 #   bash fetch-ncnn.sh ios-simulator     simulator                              -> qt/third_party/ncnn/ios-simulator/
-# The Vulkan builds are used: Android loads the phone's own libvulkan.so, iOS runs Vulkan through MoltenVK (which
-# MPVKit already links into the app). Without a Vulkan device ncnn runs on the processor.
+# Android takes the Vulkan build (the phone's own libvulkan.so; the processor when there is no usable device). iOS
+# takes the processor-only build: ncnn's Vulkan path brings its own glslang, which clashes at link time with the
+# glslang inside MPVKit's shaderc (448 duplicate symbols), so the iPhone runs the network on its CPU cores.
 set -euo pipefail
 NCNN_TAG="${NCNN_TAG:-20250916}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 KIND="${1:?android <abi> | ios | ios-simulator}"
 case "$KIND" in
   android) ABI="${2:?abi}"; PKG="android-vulkan"; DEST="$ROOT/qt/third_party/ncnn/android/$ABI" ;;
-  ios) PKG="ios-vulkan"; DEST="$ROOT/qt/third_party/ncnn/ios" ;;
-  ios-simulator) PKG="ios-simulator-vulkan"; DEST="$ROOT/qt/third_party/ncnn/ios-simulator" ;;
+  ios) PKG="ios"; DEST="$ROOT/qt/third_party/ncnn/ios" ;;
+  ios-simulator) PKG="ios-simulator"; DEST="$ROOT/qt/third_party/ncnn/ios-simulator" ;;
   *) echo "unknown kind $KIND"; exit 1 ;;
 esac
 STAMP="$DEST/.ncnn-$NCNN_TAG"
@@ -31,7 +32,7 @@ if [ "$KIND" = android ]; then
   [ -n "$SRC" ] || { echo "no $ABI in the ncnn package"; exit 1; }
   cp -R "$SRC/." "$DEST/"
 else
-  # ncnn.framework, glslang.framework, openmp.framework (static libraries inside)
+  # ncnn.framework and openmp.framework (static libraries inside)
   SRC="$(dirname "$(find "$TMP/x" -maxdepth 3 -type d -name ncnn.framework | head -1)")"
   cp -R "$SRC/." "$DEST/"
 fi
