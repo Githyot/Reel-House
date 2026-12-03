@@ -489,6 +489,9 @@ for f in glob.glob(os.path.expanduser("~/Library/Logs/DiagnosticReports/*.ips"))
 try:
     console.flush()
     con = open(os.path.join(OUT, "console.txt"), errors="replace").read().splitlines()
+    for l in con:
+        if "tab bar glass corners" in l:
+            log("native glass:", l.strip()[:200])
     log(f"console: {len(con)} lines; last 60:")
     for l in con[-60:]:
         log("  CON", l[:240])

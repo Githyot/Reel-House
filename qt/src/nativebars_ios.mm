@@ -4,6 +4,7 @@
 // over them, the player, the reader). A tap comes back to QML through Platform (nativeTab / nativeButton).
 // Built with an older SDK or run on an older iOS, the same pieces use the system chrome blur instead.
 #import <UIKit/UIKit.h>
+#import <objc/message.h>
 #include <QColor>
 #include <QString>
 #include <QVariantList>
@@ -83,6 +84,26 @@ static void rhRound(UIView *v, CGFloat r) {
     v.clipsToBounds = !rhHasGlass();   // the glass draws its own edge (and its light) a little past the shape
 }
 
+// iOS 26: the glass takes its shape from the view's cornerConfiguration. With only layer.cornerRadius UIKit redraws
+// the glass as a plain rectangle while the view changes (a resize, a new set of tabs when the mode changes, shown
+// again): HP saw the tab bar turn into a square box between modes. A capsule configuration keeps it round at every
+// size. Looked up at run time, so an older SDK still builds.
+static NSString *rhCapsule(UIView *v, CGFloat r) {
+    rhRound(v, r);
+    Class cc = NSClassFromString(@"UICornerConfiguration");
+    SEL setSel = NSSelectorFromString(@"setCornerConfiguration:");
+    if (!cc || ![v respondsToSelector:setSel]) return @"none (no UICornerConfiguration)";
+    for (NSString *n in @[@"capsuleConfiguration", @"capsule"]) {
+        SEL s = NSSelectorFromString(n);
+        if (![cc respondsToSelector:s]) continue;
+        id conf = ((id (*)(id, SEL))objc_msgSend)(cc, s);
+        if (!conf) continue;
+        ((void (*)(id, SEL, id))objc_msgSend)(v, setSel, conf);
+        return [@"capsule via " stringByAppendingString:n];
+    }
+    return @"none (no capsule factory)";
+}
+
 @interface RHNativeBars : NSObject
 @property (nonatomic, strong) UIVisualEffectView *tabGlass;
 @property (nonatomic, strong) UIView *tabDrop;
@@ -144,18 +165,24 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         self.tabDrop.userInteractionEnabled = NO;
         [self.tabGlass.contentView addSubview:self.tabDrop];
         self.tabGlass.accessibilityIdentifier = @"reelhouse.tabbar";
+        NSLog(@"reelhouse: tab bar glass corners: %@", rhCapsule(self.tabGlass, 31));
     }
     if (self.tabGlass.superview != host) [host addSubview:self.tabGlass];
     else [host bringSubviewToFront:self.tabGlass];
-    self.tabGlass.hidden = !visible;
-    if (!visible) return;
+    if (!visible) { self.tabGlass.hidden = YES; return; }
 
+    // shape and place first, then show: never a frame of the glass at an old size or without its corners
     const CGRect frame = CGRectMake(spec.value("x").toDouble(), spec.value("y").toDouble(), spec.value("w").toDouble(), spec.value("h").toDouble());
     const bool moved = !CGRectEqualToRect(self.tabGlass.frame, frame);
-    self.tabGlass.frame = frame;
-    rhRound(self.tabGlass, frame.size.height / 2);
+    [UIView performWithoutAnimation:^{
+        self.tabGlass.frame = frame;
+        self.tabGlass.layer.cornerRadius = frame.size.height / 2;
+        [self.tabGlass layoutIfNeeded];
+    }];
     const bool dark = spec.value("dark").toBool();
-    self.tabGlass.overrideUserInterfaceStyle = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    const UIUserInterfaceStyle style = dark ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight;
+    if (self.tabGlass.overrideUserInterfaceStyle != style) self.tabGlass.overrideUserInterfaceStyle = style;
+    self.tabGlass.hidden = NO;
     UIColor *accent = uiColor(spec.value("accent"), UIColor.systemBlueColor);
     UIColor *dim = uiColor(spec.value("ink"), UIColor.labelColor);
 
@@ -168,11 +195,15 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         key += m.value("id").toString() + "|" + m.value("label").toString() + "|" + m.value("symbol").toString() + ";";
     }
     if (![self.tabKey isEqualToString:ns(key)]) {
-        for (UIButton *b in self.tabButtons) [b removeFromSuperview];
-        [self.tabButtons removeAllObjects];
-        for (NSUInteger i = 0; i < ids.count; ++i) {
+        // keep the buttons that are there (only add or drop the difference): a menu that is closing morphs back into
+        // its button, and must find it in place
+        while (self.tabButtons.count > ids.count) {
+            [self.tabButtons.lastObject removeFromSuperview];
+            [self.tabButtons removeLastObject];
+        }
+        while (self.tabButtons.count < ids.count) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
-            b.tag = (NSInteger)i;
+            b.tag = (NSInteger)self.tabButtons.count;
             [b addTarget:self action:@selector(tabTapped:) forControlEvents:UIControlEventTouchUpInside];
             [self.tabGlass.contentView addSubview:b];
             [self.tabButtons addObject:b];
@@ -195,7 +226,13 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         if (sel) selRect = CGRectInset(b.frame, 3, 5);
         const QVariantList menu = m.value("menu").toList();
         if (!menu.isEmpty()) {
-            b.menu = rhMenu(@"", menu, ^(NSString *key) { if (rhTabTap) rhTabTap(QString::fromNSString(key)); });
+            // the choice acts once the menu has closed (it shrinks back into the More button); a mode switch at once
+            // rebuilt the bar under the closing menu, which then collapsed as a square box
+            b.menu = rhMenu(@"", menu, ^(NSString *key) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (rhTabTap) rhTabTap(QString::fromNSString(key));
+                });
+            });
             b.showsMenuAsPrimaryAction = YES;
         } else {
             b.menu = nil;
@@ -263,7 +300,11 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         b.accessibilityLabel = ns(m.value("label").toString());
         const QVariantList menu = m.value("menu").toList();
         if (!menu.isEmpty()) {
-            b.menu = rhMenu(@"", menu, ^(NSString *k) { if (rhButtonTap) rhButtonTap(QString::fromNSString(k)); });
+            b.menu = rhMenu(@"", menu, ^(NSString *k) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    if (rhButtonTap) rhButtonTap(QString::fromNSString(k));
+                });
+            });
             b.showsMenuAsPrimaryAction = YES;
         } else {
             b.menu = nil;
