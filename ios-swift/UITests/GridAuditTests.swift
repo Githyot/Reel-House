@@ -89,7 +89,7 @@ final class GridAuditTests: XCTestCase {
             let f = e.frame
             if f.isEmpty || f.width < 1 { continue }
             // scrolled content partly or wholly off the screen (rows that scroll sideways, the next hero page)
-            if f.minX < -0.5 || f.maxX > screen.width + 0.5 || f.maxY <= 0 || f.minY >= screen.height { continue }
+            if f.minX < -0.5 || f.maxX > screen.width + 0.5 || f.minY < -0.5 || f.maxY > screen.height + 0.5 { continue }
             let label = e.label.isEmpty ? e.identifier : e.label
             let name = "\(where_): \(kind) \"\(label.prefix(40))\" at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
             let fullWidth = f.width >= screen.width - 1
