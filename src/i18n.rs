@@ -1218,6 +1218,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Broadcast", "Transmissão", "Emisión"),
     ("Built on", "Feito com", "Hecho con"),
     ("Chapter", "Capítulo", "Capítulo"),
+    ("Reader tools", "Ferramentas do leitor", "Herramientas del lector"),
     ("Choose a book", "Escolher um livro", "Elegir un libro"),
     ("Cinemeta is always tried first. When it has no picture or title, TMDB and OMDb (with your keys) are used as backups. TMDB can also replace the artwork and rating.", "O Cinemeta é sempre tentado primeiro. Quando ele não tem imagem ou título, o TMDB e o OMDb (com suas chaves) são usados como reserva. O TMDB também pode substituir as imagens e a nota.", "Cinemeta siempre se intenta primero. Cuando no tiene imagen o título, TMDB y OMDb (con tus claves) se usan como respaldo. TMDB también puede reemplazar las imágenes y la puntuación."),
     ("Click the left or the right part of the page to turn it", "Clique na parte esquerda ou direita da página para virá-la", "Haz clic en la parte izquierda o derecha de la página para pasarla"),
