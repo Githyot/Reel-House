@@ -18,7 +18,8 @@ Item {
     function hit(a, b) {
         return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
     }
-    // what QML shows in its overlay (popups, sheets, dialogs and their dimmers), a little smaller than drawn
+    // the popups, sheets and dialogs QML shows in its overlay, a little smaller than drawn (only popups: the overlay also
+    // holds full-window holders that are see-through, such as BannerHost and the loading screen)
     function covers() {
         const out = []
         const ov = nb.Overlay.overlay
@@ -26,6 +27,7 @@ Item {
         for (let i = 0; i < ov.children.length; ++i) {
             const c = ov.children[i]
             if (!c.visible || c.opacity < 0.05 || c.width < 2 || c.height < 2) continue
+            if (String(c).indexOf("QQuickPopupItem") !== 0) continue
             const p = c.mapToItem(null, 0, 0)
             out.push(Qt.rect(p.x + 4, p.y + 4, c.width - 8, c.height - 8))
         }
