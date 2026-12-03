@@ -59,7 +59,6 @@ Rectangle {
         w.readerItem = rp.visible && rp.immersive ? rp : null
     }
     onBarsOnChanged: pushChrome()
-    Component.onDestruction: { const w = rp.Window.window; if (w && w.readerItem === rp) { w.readerImmersive = false; w.readerItem = null } }
     readonly property real topSafe: Theme.safe !== undefined && Theme.safe.top !== undefined ? Theme.safe.top : 0
     // the pills as Apple's own glass buttons (NativeBars.qml): where they are and what a tap does
     function nativeButtons() {
@@ -442,7 +441,11 @@ Rectangle {
         else if (w.activeReader === rp) w.activeReader = null
     }
     Component.onCompleted: Qt.callLater(attachSide)
-    Component.onDestruction: { const w = rp.Window.window; if (w && w.activeReader === rp) w.activeReader = null }
+    Component.onDestruction: {
+        const w = rp.Window.window
+        if (w && w.activeReader === rp) w.activeReader = null
+        if (w && w.readerItem === rp) { w.readerImmersive = false; w.readerItem = null }
+    }
     readonly property string readerKind: "manga"
     function sideUpscale(btn) { toggleSheet(upPop) }
     function sideTranslate(btn) { toggleSheet(trPop) }
