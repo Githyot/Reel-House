@@ -85,8 +85,7 @@ jobs:
           bash fetch-mpvkit.sh
           ls qt/third_party/mpvkit
           f=qt/third_party/mpvkit/Libmpv.xcframework; ls "$f"; file "$(find "$f" -path '*ios-arm64/*' -type f -name Libmpv | head -n1)"
-      # ncnn (Tencent, BSD 3-Clause) for upscaling manga pages inside the app (qt/src/pageupscale.cpp); Vulkan runs
-      # through MPVKit's MoltenVK.
+      # ncnn (Tencent, BSD 3-Clause) for upscaling manga pages inside the app (qt/src/pageupscale.cpp), on the CPU.
       - name: ncnn (manga page upscaler)
         run: bash fetch-ncnn.sh ${{ matrix.kind == 'simulator' && 'ios-simulator' || 'ios' }}
       # The Java VM for the manga extensions (ios-jvm.yml takes hours, so it is reused): the cache first, else the

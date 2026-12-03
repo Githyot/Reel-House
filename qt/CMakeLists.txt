@@ -508,8 +508,8 @@ endif()
 
 # ---- Android and iOS: upscaling manga pages inside the app ----
 # The desktop starts the realesrgan-ncnn-vulkan program; a phone cannot, so the same network runs in the app through
-# the ncnn library (qt/src/pageupscale.cpp), on the graphics chip (Vulkan; MoltenVK on iOS, linked by MPVKit) or on
-# the processor. fetch-ncnn.sh puts the prebuilt library in third_party/ncnn/ (build-android.sh and ios.yml run it);
+# the ncnn library (qt/src/pageupscale.cpp), on the graphics chip (Vulkan, Android) or on
+# the processor (always on iOS, see fetch-ncnn.sh). fetch-ncnn.sh puts the prebuilt library in third_party/ncnn/ (build-android.sh and ios.yml run it);
 # without it the app builds as before and the reader tells that upscaling is not available here.
 if(REELHOUSE_MOBILE)
     set(_ncnn_ok OFF)
@@ -529,11 +529,9 @@ if(REELHOUSE_MOBILE)
             set(_ncnn_dir "${CMAKE_SOURCE_DIR}/third_party/ncnn/ios")
         endif()
         if(EXISTS "${_ncnn_dir}/ncnn.framework/ncnn")
+            # the processor-only build (fetch-ncnn.sh says why): no glslang, no Vulkan
             target_include_directories(reelhouse-qt PRIVATE "${_ncnn_dir}/ncnn.framework/Headers/ncnn")
-            # before MPVKit's libraries: ncnn's glslang must answer ncnn's calls (MPVKit's shaderc carries another)
-            target_link_libraries(reelhouse-qt PRIVATE "${_ncnn_dir}/ncnn.framework/ncnn"
-                "${_ncnn_dir}/glslang.framework/glslang" "${_ncnn_dir}/openmp.framework/openmp"
-                "-framework Metal" "-framework IOSurface" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(reelhouse-qt PRIVATE "${_ncnn_dir}/ncnn.framework/ncnn" "${_ncnn_dir}/openmp.framework/openmp")
             set(_ncnn_ok ON)
         endif()
     endif()
