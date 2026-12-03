@@ -161,15 +161,26 @@ Item {
     // a phone held upright, a series with the screen to itself: Play / Continue sits at the bottom, under the thumb
     readonly property bool thumbPlay: page.stacked && !page.streamsShown
     readonly property bool streamsShown: !page.stacked || !page.isSeries || (page.streams !== null && page.streamsOpen)
+    // phone held upright with the streams open (HP 2026-12-03): the streams get the larger share; their grabber pulls
+    // them down to see more episodes, or back up
+    property real sheetFrac: 0.62
+    // the streams opened on a phone: the information scrolls to the episodes (logo and text are above, already seen)
+    onStreamsShownChanged: if (streamsShown && stacked && isSeries) epScroll.restart()
+    Timer {
+        id: epScroll
+        interval: 260
+        onTriggered: if (epBox.visible) infoScroll.contentY = Math.max(0, Math.min(info.y + epBox.y - 8, infoScroll.contentHeight - infoScroll.height))
+    }
+    readonly property real stackAvail: page.height - infoPanel.y - 12
     Rectangle {
         id: infoPanel
         x: Theme.mobile ? 12 : Math.max(64, page.width * 0.078)
         y: Theme.mobile ? 52 + page.safeTop : 14
         width: page.stacked ? page.width - 24 : Math.min(page.width * 0.5, page.width - streamsPanel.width - x - (Theme.mobile ? 24 : 32))
         // a phone with Play at the bottom: the information ends above it, so Play never lies over an episode
-        height: page.stacked ? (page.streamsShown ? Math.round((page.height - y - 12) * 0.56) : page.height - y - 8 - 52 - 8 - (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0))
+        height: page.stacked ? (page.streamsShown ? Math.round((page.height - y - 12) * (1 - page.sheetFrac)) - 5 : page.height - y - 8 - 52 - 8 - (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0))
                              : page.height - y - (Theme.mobile ? 12 : 10)
-        Behavior on height { enabled: page.stacked; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: page.stacked && !sheetGrab.pressed; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         radius: Theme.shape.large
         // a phone: no card over the art (HP 2026-12-03); the page's own fade keeps the text readable
         color: Theme.mobile ? "transparent" : Theme.c.panelInfo
@@ -547,10 +558,36 @@ Item {
         color: Theme.c.panelDark
         border.width: 1
         border.color: Theme.c.border
+        // the grabber: drag the streams down for more episodes, up for more streams
+        Rectangle {
+            visible: page.stacked
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 6
+            width: 36; height: 5; radius: 2.5
+            color: Theme.c.textDim
+            opacity: 0.6
+        }
+        MouseArea {
+            id: sheetGrab
+            visible: page.stacked
+            anchors { left: parent.left; right: parent.right; top: parent.top; rightMargin: 56 }
+            height: 44
+            preventStealing: true
+            property real startY: 0
+            property real startFrac: 0
+            onPressed: function(m) { startY = mapToItem(page, m.x, m.y).y; startFrac = page.sheetFrac }
+            onPositionChanged: function(m) {
+                const dy = mapToItem(page, m.x, m.y).y - startY
+                page.sheetFrac = Math.max(0.3, Math.min(0.8, startFrac - dy / Math.max(1, page.stackAvail)))
+            }
+            onReleased: page.sheetFrac = page.sheetFrac < 0.47 ? 0.32 : 0.62
+            Accessible.role: Accessible.Button
+            Accessible.name: Core.tr(Core.uiLang, "Streams")
+        }
         Column {
             id: sHead
             x: 14
-            y: 14
+            y: page.stacked ? 16 : 14
             width: parent.width - 28 - (page.stacked && page.isSeries ? 40 : 0)
             spacing: 6
             Row {
@@ -571,6 +608,8 @@ Item {
             Text {
                 width: parent.width
                 wrapMode: Text.Wrap
+                // a phone: no "choose the source" line once the list is there (HP 2026-12-03: room for the streams)
+                visible: !(Theme.mobile && page.streams && !page.streams.loading && (page.streams.list || []).length > 0)
                 text: !page.streams ? (page.isSeries ? Core.tr(Core.uiLang, "Pick an episode to see its streams.") : Core.tr(Core.uiLang, "Loading…"))
                     : (page.streams.loading ? ((page.streams.list || []).length > 0 ? Core.tr(Core.uiLang, "More addons are still answering…") : Core.tr(Core.uiLang, "Asking your addons…"))
                     : ((page.streams.list || []).length === 0 ? Core.tr(Core.uiLang, "No streams found. Add more addons in Preferences, or turn on Real-Debrid.") : Core.tr(Core.uiLang, "Choose the source to play. You can change it from the player later.")))
