@@ -212,8 +212,11 @@ else:
             problems.append(f"the app does not fill the screen: window {geo.get('w')}x{geo.get('h')}, screen {geo.get('sw')}x{geo.get('sh')}")
         # Liquid Glass: Apple's own tab bar and top buttons (NativeBars.qml) and the refraction shader (Glass.qml)
         try:
-            time.sleep(1)
+            ev("Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'")
+            time.sleep(3)
             nb = ev_json("JSON.stringify({native: Platform.nativeBars, shader: Platform.liquidShader, on: nativeBars.on, "
+                         "navVisible: bottomNav.visible, navOpacity: bottomNav.opacity, cap: bottomNav.capsuleRect(), "
+                         "covers: nativeBars.covers(), overlay: (nativeBars.Overlay.overlay ? Array.prototype.map.call(nativeBars.Overlay.overlay.children, function(c) { return String(c) + ' ' + c.visible + ' ' + c.width + 'x' + c.height }) : []), "
                          "tab: nativeBars.lastTab.length > 5 ? JSON.parse(nativeBars.lastTab).visible : null, "
                          "buttons: nativeBars.lastButtons.length > 5 ? JSON.parse(nativeBars.lastButtons).map(function(b) { return b.id + ':' + b.visible }) : []})")
             log("liquid glass:", json.dumps(nb))
