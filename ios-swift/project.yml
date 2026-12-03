@@ -20,7 +20,9 @@ targets:
     sources:
       - path: Sources
       - path: Assets.xcassets
-      - path: Resources
+      # the course packs and kana sounds, as a folder "Bundled" in the app (a folder named "Resources" at the top of an
+      # iPhone app makes iOS read it as an old-style bundle: "the bundle identifier couldn't be read")
+      - path: Bundled
         type: folder
         optional: true
     configFiles:

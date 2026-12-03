@@ -231,7 +231,7 @@ final class Core {
     /// looks for them, when missing or changed (as main.cpp does for the Qt app).
     nonisolated static func copyBundled(to data: URL) {
         let fm = FileManager.default
-        guard let res = Bundle.main.resourceURL?.appendingPathComponent("Resources/bundled") else { return }
+        guard let res = Bundle.main.resourceURL?.appendingPathComponent("Bundled") else { return }
         for sub in ["learn", "kana"] {
             let from = res.appendingPathComponent(sub), to = data.appendingPathComponent(sub)
             guard let files = try? fm.contentsOfDirectory(at: from, includingPropertiesForKeys: [.fileSizeKey]) else { continue }

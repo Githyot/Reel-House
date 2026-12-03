@@ -85,9 +85,9 @@ jobs:
             echo "OTHER_LDFLAGS = \$(inherited) \"$RUST\" $LIBS -framework UIKit -framework Security -framework CoreFoundation -framework Foundation -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework CoreVideo -framework CoreMedia -framework VideoToolbox -framework Metal -framework IOSurface -framework QuartzCore -framework CoreText -framework CoreGraphics -framework OpenGLES -framework GLKit -framework SystemConfiguration -lbz2 -liconv -lexpat -lresolv -lxml2 -lz -lc++"
           } > ios-swift/Config/Link.xcconfig
           cut -c1-400 ios-swift/Config/Link.xcconfig
-          mkdir -p ios-swift/Resources/bundled
-          cp -R assets/learn assets/kana ios-swift/Resources/bundled/ 2>/dev/null || true
-          du -sh ios-swift/Resources || true
+          mkdir -p ios-swift/Bundled
+          cp -R assets/learn assets/kana ios-swift/Bundled/ 2>/dev/null || true
+          du -sh ios-swift/Bundled || true
       - name: Xcode project
         run: |
           brew install --quiet xcodegen >/dev/null 2>&1 || brew install xcodegen
