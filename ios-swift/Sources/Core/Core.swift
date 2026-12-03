@@ -87,6 +87,8 @@ final class Core {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i)) { Core.shared.cmd(c) }
             }
         }
+        // the daily copy of everything to the user's iCloud Drive folder (BackupScreen)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { CloudBackup.shared.dailyIfDue() }
         let t = Timer(timeInterval: 0.05, repeats: true) { _ in Task { @MainActor in Core.shared.tick() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t

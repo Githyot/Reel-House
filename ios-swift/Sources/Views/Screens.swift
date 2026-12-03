@@ -125,6 +125,7 @@ struct MoreScreen: View {
                 }
                 Section {
                     NavigationLink { PreferencesScreen() } label: { Label(T("Preferences"), systemImage: "gearshape") }
+                    NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }
                     NavigationLink { AboutScreen() } label: { Label(T("About"), systemImage: "info.circle") }
                 }
                 if core.mode != "video" {
