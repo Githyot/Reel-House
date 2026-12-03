@@ -82,7 +82,7 @@ Rectangle {
                 Lbl { text: qc.tr("Quiz"); bold: true; size: 15; color: qc.ink }
                 Lbl { width: parent.width; text: qc.tr("Every word here is one you know. Do you understand it?"); size: 13; color: qc.ink; opacity: 0.7; wrapMode: Text.Wrap }
             }
-            FlatButton { id: closeBtn; kind: "flat"; glyph: "close"; implicitWidth: 32; implicitHeight: 32; focusPolicy: Qt.NoFocus; ToolTip.visible: hovered; ToolTip.text: qc.tr("Close"); onClicked: qc.closed() }
+            FlatButton { id: closeBtn; kind: "flat"; glyph: "close"; implicitWidth: 32; implicitHeight: 32; focusPolicy: Qt.NoFocus; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: qc.tr("Close"); onClicked: qc.closed() }
         }
         Text {
             width: parent.width

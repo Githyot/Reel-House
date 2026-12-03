@@ -53,7 +53,7 @@ Column {
         font.pixelSize: 15
         font.family: Theme.type.family
         HoverHandler { cursorShape: heardText.hoveredLink.indexOf("jp:") === 0 ? Qt.WhatsThisCursor : Qt.ArrowCursor }
-        ToolTip.visible: heardText.hoveredLink.indexOf("jp:") === 0
+        ToolTip.visible: !Theme.mobile && (heardText.hoveredLink.indexOf("jp:") === 0)
         ToolTip.text: heardText.hoveredLink.indexOf("jp:") === 0 ? Kana.tip(heardText.hoveredLink, hs.dict) : ""
     }
     Lbl {

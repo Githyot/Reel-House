@@ -139,9 +139,9 @@ Popup {
         leftPadding: sm.o.rowPad - 4
         spacing: 6
         height: 40
-        OsdButton { kind: "round"; glyph: "minus"; anchors.verticalCenter: parent.verticalCenter; ToolTip.visible: hovered && stp.tipMinus !== ""; ToolTip.text: stp.tipMinus; onClicked: stp.step(-1) }
+        OsdButton { kind: "round"; glyph: "minus"; anchors.verticalCenter: parent.verticalCenter; ToolTip.visible: !Theme.mobile && (hovered && stp.tipMinus !== ""); ToolTip.text: stp.tipMinus; onClicked: stp.step(-1) }
         Text { width: 76; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter; text: stp.value; color: sm.o.fg; font.pixelSize: 15; font.weight: 600; font.family: Theme.type.family }
-        OsdButton { kind: "round"; glyph: "plus"; anchors.verticalCenter: parent.verticalCenter; ToolTip.visible: hovered && stp.tipPlus !== ""; ToolTip.text: stp.tipPlus; onClicked: stp.step(1) }
+        OsdButton { kind: "round"; glyph: "plus"; anchors.verticalCenter: parent.verticalCenter; ToolTip.visible: !Theme.mobile && (hovered && stp.tipPlus !== ""); ToolTip.text: stp.tipPlus; onClicked: stp.step(1) }
         OsdButton { kind: "tonal"; text: Core.tr(Core.uiLang, "Reset"); implicitHeight: 30; anchors.verticalCenter: parent.verticalCenter; onClicked: stp.step(0) }
     }
     component Slide: OsdSlider {
@@ -275,7 +275,7 @@ Popup {
                     enabled: sm.p.subSyncBusy !== true
                     text: sm.p.subSyncBusy === true ? Core.tr(Core.uiLang, "Syncing…") : Core.tr(Core.uiLang, "Sync with the speech")
                     implicitHeight: 32
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: Core.tr(Core.uiLang, "Listens to the next two minutes of the video and moves the subtitle to match the voices")
                     onClicked: Core.cmd({cmd: "sub_sync"})
                 }
@@ -350,7 +350,7 @@ Popup {
                     from: 1; to: 100; stepSize: 1
                     Binding on value { when: !qrate.pressed; restoreMode: Binding.RestoreNone; value: sm.g.study_quiz_rate !== undefined ? sm.g.study_quiz_rate : 50 }
                     onPressedChanged: if (!pressed) sm.setPref("general.study_quiz_rate", Math.round(value))
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: Core.tr(Core.uiLang, "100%: a question about every 2 minutes")
                 }
                 // the kinds, each the user's choice (all of them, with their rates, in Preferences > Study)

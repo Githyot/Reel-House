@@ -90,7 +90,7 @@ Rectangle {
             FlatButton {
                 id: getKey
                 kind: "flat"; glyph: "external"; text: vc.tr("Get a free key"); implicitHeight: 34
-                ToolTip.visible: hovered; ToolTip.text: vc.info.keyUrl || "https://aistudio.google.com/apikey"
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: vc.info.keyUrl || "https://aistudio.google.com/apikey"
                 onClicked: Qt.openUrlExternally(vc.info.keyUrl || "https://aistudio.google.com/apikey")
             }
         }

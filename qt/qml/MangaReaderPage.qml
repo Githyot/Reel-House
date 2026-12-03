@@ -756,7 +756,7 @@ Rectangle {
         implicitHeight: rp.inSide ? 36 : 40
         alignStart: rp.sideLabels
         text: rp.sideLabels ? label : ""
-        ToolTip.visible: hovered && !rp.sideLabels && !popOpen
+        ToolTip.visible: !Theme.mobile && (hovered && !rp.sideLabels && !popOpen)
         ToolTip.text: label
     }
     Grid {
@@ -812,7 +812,7 @@ Rectangle {
             width: rp.inSide ? rp.sideSlot.width : implicitWidth
             implicitWidth: aaRow.implicitWidth + 20
             implicitHeight: rp.inSide ? 36 : 40
-            ToolTip.visible: hovered && !lookSheet.visible && !rp.sideLabels
+            ToolTip.visible: !Theme.mobile && (hovered && !lookSheet.visible && !rp.sideLabels)
             ToolTip.text: rp.tr("Themes & Settings")
             contentItem: Item {
                 implicitWidth: aaRow.implicitWidth

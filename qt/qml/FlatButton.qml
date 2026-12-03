@@ -18,7 +18,7 @@ Button {
     implicitHeight: Math.max(target, kind === "osd" ? 40 : (kind === "circular" || kind === "flatround" ? 34 : 40))
     implicitWidth: Math.max(text === "" ? target : 0, kind === "osd" ? Math.max(40, contentItem.implicitWidth + 24) : (kind === "circular" || kind === "flatround" ? 34 : (contentItem.implicitWidth + 36)))
     // Touch: a long press shows what hovering would (the attached ToolTip of the button), and does not click.
-    onPressAndHold: if (Theme.touch && b.ToolTip.text !== "") b.ToolTip.show(b.ToolTip.text, 2500)
+    onPressAndHold: if (Theme.touch && Qt.platform.os !== "ios" && b.ToolTip.text !== "") b.ToolTip.show(b.ToolTip.text, 2500)
     padding: 0
     hoverEnabled: true
     // Text and icon colour: on the accent, error and green fills the theme's own "on" colour (Material dark has dark text).

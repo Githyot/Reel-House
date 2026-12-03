@@ -152,7 +152,7 @@ Column {
                         visible: tp.hasAccount(tk.id) || tk.id === "azure"
                         anchors.verticalCenter: parent.verticalCenter
                         kind: "flat"; glyph: "settings"; implicitWidth: 34; implicitHeight: 34
-                        ToolTip.visible: hovered; ToolTip.text: tp.tt("Server and key of the translator")
+                        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: tp.tt("Server and key of the translator")
                         onClicked: {
                             if (tk.id === "azure") azureGroup.expanded = true
                             else tp.dlg.openAccount(tk.id)

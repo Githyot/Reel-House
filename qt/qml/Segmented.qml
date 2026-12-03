@@ -61,7 +61,7 @@ Row {
             }
             Icon { visible: seg.iconOnly; anchors.centerIn: parent; name: seg.modelData.icon || ""; size: 16; color: seg.on ? Theme.c.accentFg : Theme.c.text }
             MouseArea { id: ar; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sg.picked(seg.modelData.id) }
-            ToolTip.visible: ar.containsMouse && (seg.iconOnly || lb.truncated)
+            ToolTip.visible: !Theme.mobile && (ar.containsMouse && (seg.iconOnly || lb.truncated))
             ToolTip.text: seg.modelData.label
         }
     }

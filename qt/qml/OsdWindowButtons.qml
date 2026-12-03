@@ -63,7 +63,7 @@ Row {
                 color: wbs.traffic ? "#99000000" : "#ffffff"
             }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: wbs.act(btn.modelData.a) }
-            ToolTip.visible: area.containsMouse && btn.modelData.a === "close" && wbs.closesPlayer
+            ToolTip.visible: !Theme.mobile && (area.containsMouse && btn.modelData.a === "close" && wbs.closesPlayer)
             ToolTip.delay: 700
             ToolTip.text: Core.tr(Core.uiLang, "Close the player")
         }

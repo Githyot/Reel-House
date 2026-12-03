@@ -65,9 +65,9 @@ Item {
         // back, forward, reload / stop
         Row {
             spacing: rs.android ? 4 : 2
-            FlatButton { kind: "flat"; glyph: "left"; implicitWidth: rs.android ? 40 : 34; implicitHeight: rs.android ? 40 : 30; enabled: !!rs.pane && rs.pane.canGoBack; ToolTip.visible: hovered; ToolTip.text: rs.tr("Back") + " (Alt+←)"; onClicked: rs.pane.back() }
-            FlatButton { kind: "flat"; glyph: "right"; implicitWidth: rs.android ? 40 : 34; implicitHeight: rs.android ? 40 : 30; enabled: !!rs.pane && rs.pane.canGoForward; ToolTip.visible: hovered; ToolTip.text: rs.tr("Forward") + " (Alt+→)"; onClicked: rs.pane.forward() }
-            FlatButton { kind: "flat"; glyph: rs.pane && rs.pane.loading ? "close" : "refresh"; implicitWidth: rs.android ? 40 : 34; implicitHeight: rs.android ? 40 : 30; ToolTip.visible: hovered; ToolTip.text: rs.pane && rs.pane.loading ? rs.tr("Stop") : rs.tr("Reload") + " (F5)"; onClicked: rs.pane.loading ? rs.pane.stop() : rs.pane.reload() }
+            FlatButton { kind: "flat"; glyph: "left"; implicitWidth: rs.android ? 40 : 34; implicitHeight: rs.android ? 40 : 30; enabled: !!rs.pane && rs.pane.canGoBack; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("Back") + " (Alt+←)"; onClicked: rs.pane.back() }
+            FlatButton { kind: "flat"; glyph: "right"; implicitWidth: rs.android ? 40 : 34; implicitHeight: rs.android ? 40 : 30; enabled: !!rs.pane && rs.pane.canGoForward; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("Forward") + " (Alt+→)"; onClicked: rs.pane.forward() }
+            FlatButton { kind: "flat"; glyph: rs.pane && rs.pane.loading ? "close" : "refresh"; implicitWidth: rs.android ? 40 : 34; implicitHeight: rs.android ? 40 : 30; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.pane && rs.pane.loading ? rs.tr("Stop") : rs.tr("Reload") + " (F5)"; onClicked: rs.pane.loading ? rs.pane.stop() : rs.pane.reload() }
         }
 
         // downloads, history, extensions, settings: sheets beside the page; fixed right under back / forward / reload
@@ -89,7 +89,7 @@ Item {
                     implicitWidth: tools.btnW
                     implicitHeight: rs.android ? 40 : 32
                     active: !!rs.page && rs.page.sheet === modelData.id
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: rs.tr(modelData.tip)
                     onClicked: rs.page.toggleSheet(modelData.id)
                     // running downloads
@@ -151,7 +151,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    ToolTip.visible: containsMouse
+                    ToolTip.visible: !Theme.mobile && (containsMouse)
                     ToolTip.text: rs.page && rs.page.isPinned(rs.pane.url) ? rs.tr("Remove from Essentials") : rs.tr("Add to Essentials") + " (Ctrl+D)"
                     onClicked: rs.page.pin(rs.pane.url, rs.pane.title, !rs.page.isPinned(rs.pane.url))
                 }
@@ -218,7 +218,7 @@ Item {
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
-                        ToolTip.visible: containsMouse
+                        ToolTip.visible: !Theme.mobile && (containsMouse)
                         ToolTip.text: tile.pin.title || tile.pin.url || ""
                         onClicked: function(m) {
                             if (m.button === Qt.RightButton) rs.page.openPinMenu(tile.pin, tile, m.x, m.y)
@@ -267,13 +267,13 @@ Item {
         width: parent.width
         spacing: 4
         readonly property real btn: Math.min(40, width)
-        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "left"; implicitWidth: compactCol.btn; implicitHeight: 32; enabled: !!rs.pane && rs.pane.canGoBack; ToolTip.visible: hovered; ToolTip.text: rs.tr("Back"); onClicked: rs.pane.back() }
-        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: rs.pane && rs.pane.loading ? "close" : "refresh"; implicitWidth: compactCol.btn; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: rs.tr("Reload"); onClicked: rs.pane.loading ? rs.pane.stop() : rs.pane.reload() }
+        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "left"; implicitWidth: compactCol.btn; implicitHeight: 32; enabled: !!rs.pane && rs.pane.canGoBack; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("Back"); onClicked: rs.pane.back() }
+        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: rs.pane && rs.pane.loading ? "close" : "refresh"; implicitWidth: compactCol.btn; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("Reload"); onClicked: rs.pane.loading ? rs.pane.stop() : rs.pane.reload() }
         FlatButton {
             id: searchBtn
             anchors.horizontalCenter: parent.horizontalCenter
             kind: "flat"; glyph: "search"; implicitWidth: compactCol.btn; implicitHeight: 32
-            ToolTip.visible: hovered; ToolTip.text: rs.tr("Search or type an address")
+            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("Search or type an address")
             onClicked: addressPop.openRight(searchBtn)
             Popover {
                 id: addressPop
@@ -292,7 +292,7 @@ Item {
                 }
             }
         }
-        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "plus"; implicitWidth: compactCol.btn; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: rs.tr("New tab") + " (Ctrl+T)"; onClicked: rs.page.newTab("") }
+        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "plus"; implicitWidth: compactCol.btn; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("New tab") + " (Ctrl+T)"; onClicked: rs.page.newTab("") }
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: parent.width - 16; height: 1; color: Theme.c.divider }
         Repeater {
             model: rs.tabs.length
@@ -310,8 +310,8 @@ Item {
             }
         }
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter; width: parent.width - 16; height: 1; color: Theme.c.divider }
-        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "download"; implicitWidth: compactCol.btn; implicitHeight: 32; active: !!rs.page && rs.page.sheet === "downloads"; ToolTip.visible: hovered; ToolTip.text: rs.tr("Downloads (Ctrl+J)"); onClicked: rs.page.toggleSheet("downloads") }
-        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "history"; implicitWidth: compactCol.btn; implicitHeight: 32; active: !!rs.page && rs.page.sheet === "history"; ToolTip.visible: hovered; ToolTip.text: rs.tr("History (Ctrl+H)"); onClicked: rs.page.toggleSheet("history") }
-        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "settings"; implicitWidth: compactCol.btn; implicitHeight: 32; active: !!rs.page && rs.page.sheet === "settings"; ToolTip.visible: hovered; ToolTip.text: rs.tr("Browser settings"); onClicked: rs.page.toggleSheet("settings") }
+        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "download"; implicitWidth: compactCol.btn; implicitHeight: 32; active: !!rs.page && rs.page.sheet === "downloads"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("Downloads (Ctrl+J)"); onClicked: rs.page.toggleSheet("downloads") }
+        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "history"; implicitWidth: compactCol.btn; implicitHeight: 32; active: !!rs.page && rs.page.sheet === "history"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("History (Ctrl+H)"); onClicked: rs.page.toggleSheet("history") }
+        FlatButton { anchors.horizontalCenter: parent.horizontalCenter; kind: "flat"; glyph: "settings"; implicitWidth: compactCol.btn; implicitHeight: 32; active: !!rs.page && rs.page.sheet === "settings"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: rs.tr("Browser settings"); onClicked: rs.page.toggleSheet("settings") }
     }
 }

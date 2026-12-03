@@ -163,7 +163,7 @@ Popup {
                                 Text { visible: !head.compactTabs || dlg.modeSel === modelData.id; text: modelData.label; color: Theme.c.text; font.pixelSize: 15; font.weight: Font.Bold; font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
                             }
                             MouseArea { id: tabArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: dlg.go(modelData.id, "") }
-                            ToolTip.visible: head.compactTabs && tabArea.containsMouse && dlg.modeSel !== modelData.id
+                            ToolTip.visible: !Theme.mobile && (head.compactTabs && tabArea.containsMouse && dlg.modeSel !== modelData.id)
                             ToolTip.text: modelData.label
                         }
                     }
@@ -283,7 +283,7 @@ Popup {
                             FlatButton {
                                 kind: "flat"; text: Core.tr(Core.uiLang, "Auto"); implicitHeight: 30
                                 anchors.verticalCenter: parent.verticalCenter
-                                ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "The accent colour of your system")
+                                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "The accent colour of your system")
                                 onClicked: { dlg.set("general.accent", ""); Theme.apply(dlg.g.color_scheme || "system", "") }
                             }
                             Repeater {
@@ -295,7 +295,7 @@ Popup {
                                     color: modelData.hex
                                     border.width: (dlg.g.accent || "").toLowerCase() === modelData.hex.toLowerCase() ? 3 : 0
                                     border.color: Theme.scheme === "light" ? "#b3000000" : "#b3ffffff"
-                                    ToolTip.visible: swArea.containsMouse; ToolTip.text: modelData.name
+                                    ToolTip.visible: !Theme.mobile && (swArea.containsMouse); ToolTip.text: modelData.name
                                     MouseArea { id: swArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { dlg.set("general.accent", modelData.hex); Theme.apply(dlg.g.color_scheme || "system", modelData.hex) } }
                                 }
                             }
@@ -307,7 +307,7 @@ Popup {
                                 border.width: 2
                                 border.color: Theme.c.border
                                 Text { anchors.centerIn: parent; text: "+"; color: Theme.c.text; font.pixelSize: 16; font.weight: Font.Bold; font.family: Theme.type.family }
-                                ToolTip.visible: anyArea.containsMouse; ToolTip.text: Core.tr(Core.uiLang, "Any colour")
+                                ToolTip.visible: !Theme.mobile && (anyArea.containsMouse); ToolTip.text: Core.tr(Core.uiLang, "Any colour")
                                 MouseArea { id: anyArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: anyDlg.open() }
                                 ColorPickerAdapter {
                                     id: anyDlg
@@ -443,7 +443,7 @@ Popup {
                         PrefSpin { title: Core.tr(Core.uiLang, "Copies to keep"); from: 1; to: 100; value: backupGrp.b.keep || 10; onMoved: function(v) { dlg.set("backup.keep", v) } }
                         PrefRow {
                             title: Core.tr(Core.uiLang, "Folder"); subtitle: dlg.ex.backupDir || ""; selectable: true
-                            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "undo"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Use the default folder"); onClicked: dlg.set("backup.folder", "") }
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "undo"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Use the default folder"); onClicked: dlg.set("backup.folder", "") }
                             FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Choose"); implicitHeight: 34; onClicked: folderDlg.open() }
                         }
                     }
@@ -501,7 +501,7 @@ Popup {
                                           : Qt.platform.os === "linux" && cloudGrp.prov !== "icloud" ? Core.tr(Core.uiLang, "Not found. On Linux, mount the cloud with rclone and press Detect, or choose the folder.")
                                           : Core.tr(Core.uiLang, "Not found. Install the cloud's desktop app and sign in there, or choose the folder.")
                                 selectable: true
-                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "undo"; implicitWidth: 34; implicitHeight: 34; visible: (cloudGrp.c.folder || "") !== ""; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Use the folder found"); onClicked: dlg.set("backup.cloud.folder", "") }
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "undo"; implicitWidth: 34; implicitHeight: 34; visible: (cloudGrp.c.folder || "") !== ""; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Use the folder found"); onClicked: dlg.set("backup.cloud.folder", "") }
                                 FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Detect"); implicitHeight: 34; onClicked: Core.cmd({cmd: "cloud_detect"}) }
                                 FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Choose"); implicitHeight: 34; onClicked: cloudFolderDlg.open() }
                             }
@@ -1026,7 +1026,7 @@ Popup {
                                 subtitle: modelData.needsSetup === true ? Core.tr(Core.uiLang, "Not set up: it ignores every request. Remove it and add the link from its /configure page.") + "\n" + modelData.url : modelData.url
                                 checked: modelData.enabled
                                 onToggled: function(on) { Core.cmd({cmd: "toggle_addon", url: modelData.url, on: on}) }
-                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Remove"); onClicked: Core.cmd({cmd: "remove_addon", url: modelData.url}) }
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Remove"); onClicked: Core.cmd({cmd: "remove_addon", url: modelData.url}) }
                             }
                         }
                     }
@@ -1040,7 +1040,7 @@ Popup {
                             delegate: PrefRow {
                                 required property var modelData
                                 title: modelData
-                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: hovered; ToolTip.text: dlg.tt("Remove"); onClicked: Core.cmd({cmd: "suwayomi_remove_repo", url: modelData}) }
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: dlg.tt("Remove"); onClicked: Core.cmd({cmd: "suwayomi_remove_repo", url: modelData}) }
                             }
                         }
                         PrefButton {
@@ -1060,8 +1060,8 @@ Popup {
                             visible: novelGrp.repo !== ""
                             title: novelGrp.repo
                             subtitle: (novelGrp.nv.catalog || {}).status || ""
-                            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "refresh"; ToolTip.visible: hovered; ToolTip.text: dlg.tt("Read the repository"); onClicked: Core.cmd({cmd: "novel_load_catalog"}) }
-                            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: hovered; ToolTip.text: dlg.tt("Remove"); onClicked: { dlg.set("general.text_repo", ""); Core.cmd({cmd: "novel_load_catalog"}) } }
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "refresh"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: dlg.tt("Read the repository"); onClicked: Core.cmd({cmd: "novel_load_catalog"}) }
+                            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: dlg.tt("Remove"); onClicked: { dlg.set("general.text_repo", ""); Core.cmd({cmd: "novel_load_catalog"}) } }
                         }
                         PrefButton {
                             title: novelGrp.repo !== "" ? dlg.tt("Sources") : dlg.tt("No repository yet")
@@ -1094,7 +1094,7 @@ Popup {
                                 subtitle: dlg.ex.extensionsDir || ""
                                 selectable: true
                                 FlatButton { anchors.verticalCenter: parent.verticalCenter; text: Core.tr(Core.uiLang, "Open"); implicitHeight: 34; onClicked: Qt.openUrlExternally(Core.fileUrl(dlg.ex.extensionsDir || "")) }
-                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "refresh"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Load again"); onClicked: Core.cmd({cmd: "extensions_reload"}) }
+                                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "refresh"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Load again"); onClicked: Core.cmd({cmd: "extensions_reload"}) }
                             }
                         }
                     }
@@ -1347,7 +1347,7 @@ Popup {
                         title: Core.tr(Core.uiLang, "2. Redirect URL")
                         subtitle: Core.tr(Core.uiLang, "Add this address, on its own line, to App Redirect URL on myanimelist.net/apiconfig and save. The field accepts several addresses; it must list this one exactly.")
                         TextEdit { anchors.verticalCenter: parent.verticalCenter; readOnly: true; selectByMouse: true; text: malGroup.redirect; color: Theme.c.textDim; font.pixelSize: 12; font.family: Theme.type.mono }
-                        FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "copy"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Copy"); onClicked: { clipEdit.text = malGroup.redirect; clipEdit.selectAll(); clipEdit.copy(); win.showToast(Core.tr(Core.uiLang, "Copied")) } }
+                        FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "copy"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Copy"); onClicked: { clipEdit.text = malGroup.redirect; clipEdit.selectAll(); clipEdit.copy(); win.showToast(Core.tr(Core.uiLang, "Copied")) } }
                         TextEdit { id: clipEdit; visible: false }
                     }
                     PrefEntry { visible: !malGroup.logged; title: Core.tr(Core.uiLang, "3. Client ID"); text: malGroup.m.client_id || ""; onEdited: function(t) { dlg.set("mal.client_id", t.trim()) } }

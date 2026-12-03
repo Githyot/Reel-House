@@ -158,7 +158,7 @@ Rectangle {
                         FlatButton {
                             anchors.verticalCenter: parent.verticalCenter
                             kind: "flat"; glyph: "image"; iconSize: 16; implicitWidth: 30; implicitHeight: 30
-                            ToolTip.visible: hovered; ToolTip.text: sp.tr("Change the cover…")
+                            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: sp.tr("Change the cover…")
                             onClicked: sp.coverRequested(sp.s.id)
                         }
                     }
@@ -176,7 +176,7 @@ Rectangle {
                         FlatButton {
                             kind: "flatround"
                             glyph: "star"
-                            ToolTip.visible: hovered
+                            ToolTip.visible: !Theme.mobile && (hovered)
                             ToolTip.text: sp.s.inLibrary ? sp.tr("Remove from the library") : sp.tr("Add to the library")
                             // On: a solid yellow star. Off: a hollow star in the text colour.
                             contentItem: Item { Icon { anchors.centerIn: parent; name: sp.s.inLibrary ? "star" : "staroutline"; filled: sp.s.inLibrary === true; size: 20; color: sp.s.inLibrary ? Theme.c.starEdge : Theme.c.text; fillColor: Theme.c.star } }
@@ -187,7 +187,7 @@ Rectangle {
                             kind: "flatround"
                             glyph: "more"
                             focusPolicy: Qt.NoFocus
-                            ToolTip.visible: hovered && !moreMenu.visible
+                            ToolTip.visible: !Theme.mobile && (hovered && !moreMenu.visible)
                             ToolTip.text: sp.tr("More")
                             onClicked: moreMenu.openBelow(moreBtn)
                         }

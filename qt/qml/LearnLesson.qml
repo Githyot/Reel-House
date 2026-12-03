@@ -175,7 +175,7 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: quitPop.open()
             }
-            ToolTip.visible: closeMa.containsMouse; ToolTip.delay: 500; ToolTip.text: ll.tr("Leave the lesson") + " (Esc)"
+            ToolTip.visible: !Theme.mobile && (closeMa.containsMouse); ToolTip.delay: 500; ToolTip.text: ll.tr("Leave the lesson") + " (Esc)"
             Accessible.role: Accessible.Button; Accessible.name: ll.tr("Leave the lesson")
         }
         Rectangle {
@@ -366,7 +366,7 @@ Item {
                     Repeater { model: Math.max(1, Math.floor(hw.implicitWidth / 6)); delegate: Rectangle { width: 3; height: 2; color: Theme.c.textDim } }
                 }
                 MouseArea { id: hArea; anchors.fill: parent; hoverEnabled: true; enabled: (parent.h.hint || "") !== "" }
-                ToolTip.visible: hArea.containsMouse; ToolTip.text: h.hint || ""
+                ToolTip.visible: !Theme.mobile && (hArea.containsMouse); ToolTip.text: h.hint || ""
             }
         }
         Text { visible: sn.hints.length === 0; width: sn.width; wrapMode: Text.Wrap; text: sn.plain; color: Theme.c.text; font.pixelSize: 22; font.family: Theme.type.family }

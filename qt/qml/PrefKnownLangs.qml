@@ -55,9 +55,9 @@ PrefGroup {
             readonly property string code: kl.shown[index] || ""
             title: kl.nameOf(code)
             subtitle: index === 0 ? Core.tr(Core.uiLang, "Main language") : ""
-            FlatButton { kind: "flatround"; glyph: "up"; iconSize: 16; enabled: row.index > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: kl.move(row.index, -1); ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Move up") }
-            FlatButton { kind: "flatround"; glyph: "down"; iconSize: 16; enabled: row.index < kl.shown.length - 1; anchors.verticalCenter: parent.verticalCenter; onClicked: kl.move(row.index, 1); ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Move down") }
-            FlatButton { kind: "flatround"; glyph: "close"; iconSize: 16; enabled: kl.shown.length > 1; anchors.verticalCenter: parent.verticalCenter; onClicked: kl.remove(row.index); ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Remove") }
+            FlatButton { kind: "flatround"; glyph: "up"; iconSize: 16; enabled: row.index > 0; anchors.verticalCenter: parent.verticalCenter; onClicked: kl.move(row.index, -1); ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Move up") }
+            FlatButton { kind: "flatround"; glyph: "down"; iconSize: 16; enabled: row.index < kl.shown.length - 1; anchors.verticalCenter: parent.verticalCenter; onClicked: kl.move(row.index, 1); ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Move down") }
+            FlatButton { kind: "flatround"; glyph: "close"; iconSize: 16; enabled: kl.shown.length > 1; anchors.verticalCenter: parent.verticalCenter; onClicked: kl.remove(row.index); ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Remove") }
         }
     }
     PrefRow {

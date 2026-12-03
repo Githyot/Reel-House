@@ -165,7 +165,7 @@ Item {
             anchors { left: parent.left; verticalCenter: parent.verticalCenter }
             kind: Theme.look === "android" || Theme.look === "apple" ? "flatround" : "flat"
             glyph: "left"; iconSize: 22; implicitWidth: 40; implicitHeight: 40
-            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: rv.tr("Back to the decks") + " (Esc)"
+            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: rv.tr("Back to the decks") + " (Esc)"
             onClicked: Core.cmd({cmd: "study_close"})
         }
         Column {
@@ -214,7 +214,7 @@ Item {
                             width: num.implicitWidth + 4; height: 2; radius: 1
                             color: parent.tone
                         }
-                        ToolTip.visible: hov.hovered; ToolTip.delay: 400
+                        ToolTip.visible: !Theme.mobile && (hov.hovered); ToolTip.delay: 400
                         ToolTip.text: [rv.tr("New"), rv.tr("Learning"), rv.tr("To review")][index]
                         HoverHandler { id: hov }
                     }
@@ -224,21 +224,21 @@ Item {
                 visible: rv.hasSound && !rv.narrow
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "flat"; glyph: "audio"; iconSize: 20; implicitWidth: 38; implicitHeight: 38
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: rv.tr("Play the sound again") + " (R)"
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: rv.tr("Play the sound again") + " (R)"
                 onClicked: rv.playSide(true)
             }
             FlatButton {
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "flat"; glyph: "undo"; iconSize: 20; implicitWidth: 38; implicitHeight: 38
                 enabled: rv.session !== null && rv.session.canUndo === true
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: rv.tr("Undo") + " (Ctrl+Z)"
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: rv.tr("Undo") + " (Ctrl+Z)"
                 onClicked: Core.cmd({cmd: "study_undo"})
             }
             FlatButton {
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "flat"; glyph: "edit"; iconSize: 20; implicitWidth: 38; implicitHeight: 38
                 enabled: rv.card !== null && rv.card.nid !== undefined
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: rv.tr("Edit this card") + " (E)"
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: rv.tr("Edit this card") + " (E)"
                 onClicked: editPop.open()
             }
             FlatButton {
@@ -246,7 +246,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "flat"; glyph: "more"; iconSize: 20; implicitWidth: 38; implicitHeight: 38
                 enabled: rv.card !== null
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: rv.tr("More")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: rv.tr("More")
                 onClicked: rv.openMore()
             }
         }
@@ -305,7 +305,7 @@ Item {
                     LearnGlyph { name: "flame"; size: 16; color: rv.combo >= 5 ? "#ffffff" : rv.cFlame; filled: true; fillColor: rv.combo >= 5 ? "#ffd27a" : Qt.rgba(1, 0.59, 0, 0.35); anchors.verticalCenter: parent.verticalCenter }
                     Text { text: rv.combo + " " + rv.tr("in a row"); color: rv.combo >= 5 ? "#ffffff" : rv.cFlame; font.pixelSize: 12; font.weight: Font.Black; font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
                 }
-                ToolTip.visible: comboHov.hovered; ToolTip.delay: 400
+                ToolTip.visible: !Theme.mobile && (comboHov.hovered); ToolTip.delay: 400
                 ToolTip.text: rv.tr("From %1 in a row each right answer gives double XP").arg(rv.game.fire || 10)
                 HoverHandler { id: comboHov }
             }
@@ -336,7 +336,7 @@ Item {
                     color: f >= 1 ? Theme.c.success : rv.cXp
                     Behavior on width { NumberAnimation { duration: Theme.motion.normal; easing.type: Easing.OutCubic } }
                 }
-                ToolTip.visible: goalHov.hovered; ToolTip.delay: 300
+                ToolTip.visible: !Theme.mobile && (goalHov.hovered); ToolTip.delay: 300
                 ToolTip.text: rv.tr("Daily goal") + ": " + (rv.game.xpToday || 0) + " / " + (rv.game.goal || 20) + " XP"
                 HoverHandler { id: goalHov }
             }
@@ -551,7 +551,7 @@ Item {
                 anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
                 kind: "plain"; pill: true; glyph: "audio"; iconSize: 16; implicitHeight: 34
                 text: rv.tr("Play all audio")
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: rv.tr("Play the sound again") + " (R)"
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: rv.tr("Play the sound again") + " (R)"
                 onClicked: rv.playSide(true)
             }
         }

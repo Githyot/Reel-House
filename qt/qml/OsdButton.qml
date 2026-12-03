@@ -25,7 +25,7 @@ Button {
     readonly property int target: Theme.mobile ? (Theme.mob !== undefined && Theme.mob.target !== undefined ? Theme.mob.target : 48) : 0
     implicitHeight: Math.max(isRound ? Math.min(target, 40) : target, isRound ? 32 : (kind === "osd" ? 40 : o.btnH))
     implicitWidth: isRound ? implicitHeight : Math.max(implicitHeight, contentItem.implicitWidth + (text !== "" ? o.btnPadX * 2 : 16))
-    onPressAndHold: if (Theme.touch && b.ToolTip.text !== "") b.ToolTip.show(b.ToolTip.text, 2500)
+    onPressAndHold: if (Theme.touch && Qt.platform.os !== "ios" && b.ToolTip.text !== "") b.ToolTip.show(b.ToolTip.text, 2500)
     padding: 0
     hoverEnabled: true
     focusPolicy: Qt.TabFocus

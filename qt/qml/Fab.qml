@@ -53,7 +53,7 @@ Rectangle {
         hoverEnabled: true
         enabled: fab.enabledBtn
         onClicked: fab.clicked()
-        onPressAndHold: if (fab.tip !== "") fab.ToolTip.show(fab.tip, 2500)
+        onPressAndHold: if (fab.tip !== "" && Qt.platform.os !== "ios") fab.ToolTip.show(fab.tip, 2500)
     }
     ToolTip.text: tip
     Accessible.role: Accessible.Button

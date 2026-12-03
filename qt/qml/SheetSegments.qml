@@ -102,7 +102,7 @@ Item {
                     enabled: seg.usable; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: sg.picked(seg.modelData.id)
                 }
-                ToolTip.visible: area.containsMouse && (modelData.tip || "") !== ""
+                ToolTip.visible: !Theme.mobile && (area.containsMouse && (modelData.tip || "") !== "")
                 ToolTip.delay: 500
                 ToolTip.text: modelData.tip || ""
             }

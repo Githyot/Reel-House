@@ -158,7 +158,7 @@ Popup {
                 FlatButton { pill: true; text: Core.tr(Core.uiLang, "Manual: choose the crop"); onClicked: { crop.reset(); dlg.page = "crop" } }
                 FlatButton {
                     pill: true; kind: "suggested"; text: Core.tr(Core.uiLang, "Automatic: shrink to fit")
-                    ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Cuts the edges evenly to the right shape and lowers the resolution")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Cuts the edges evenly to the right shape and lowers the resolution")
                     onClicked: dlg.finish(Core.saveArt(dlg.file, dlg.which, dlg.art.dir || "", Qt.rect(0, 0, 0, 0)))
                 }
             }

@@ -23,7 +23,7 @@ Column {
         alignStart: !rs.narrow
         text: rs.narrow ? "" : rs.tr(rs.images ? "Back to the series" : "Back to the book")
         implicitHeight: 36
-        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: rs.tr("Back (Esc)")
+        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: rs.tr("Back (Esc)")
         onClicked: Core.cmd({cmd: rs.images ? "manga_close_reader" : "novel_close_reader"})
     }
     Column {
@@ -67,7 +67,7 @@ Column {
         alignStart: !rs.narrow
         iconSize: 18
         text: rs.narrow ? "" : label
-        ToolTip.visible: hovered && (rs.narrow || tip !== "")
+        ToolTip.visible: !Theme.mobile && (hovered && (rs.narrow || tip !== ""))
         ToolTip.delay: rs.narrow ? 400 : 700
         ToolTip.text: tip !== "" ? tip : label
     }

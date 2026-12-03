@@ -45,7 +45,7 @@ Item {
         cursorShape: Qt.PointingHandCursor
         onClicked: pb.open()
     }
-    ToolTip.visible: area.containsMouse && !pop.visible
+    ToolTip.visible: !Theme.mobile && (area.containsMouse && !pop.visible)
     ToolTip.delay: 400
     ToolTip.text: Core.tr(Core.uiLang, "Profile in use:") + " " + pb.meName
     ProfilePopover { id: pop; onSwitched: pb.switched() }

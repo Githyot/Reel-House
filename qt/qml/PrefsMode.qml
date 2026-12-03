@@ -188,7 +188,7 @@ Column {
                 required property var modelData
                 title: modelData
                 first: false
-                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: hovered; ToolTip.text: pm.tr("Remove"); onClicked: Core.cmd({cmd: "suwayomi_remove_repo", url: modelData}) }
+                FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: pm.tr("Remove"); onClicked: Core.cmd({cmd: "suwayomi_remove_repo", url: modelData}) }
             }
         }
     }
@@ -232,7 +232,7 @@ Column {
                 kind: pm.g.show_nsfw ? "suggested" : "plain"
                 implicitHeight: 34
                 text: "18+"
-                ToolTip.visible: hovered
+                ToolTip.visible: !Theme.mobile && (hovered)
                 ToolTip.text: pm.tr("Show the sources for adults")
                 onClicked: pm.set("general.show_nsfw", !pm.g.show_nsfw)
             }
@@ -289,7 +289,7 @@ Column {
                         FlatButton {
                             visible: !!e.installed
                             kind: "flat"; glyph: "trash"; implicitWidth: 34; implicitHeight: 34
-                            ToolTip.visible: hovered
+                            ToolTip.visible: !Theme.mobile && (hovered)
                             ToolTip.text: pm.tr("Remove")
                             onClicked: pm.images ? Core.cmd({cmd: "suwayomi_uninstall", pkg: e.pkg}) : Core.cmd({cmd: "novel_remove_plugin", id: e.id})
                         }

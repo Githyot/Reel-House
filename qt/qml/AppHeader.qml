@@ -135,26 +135,26 @@ Rectangle {
     // ---- left ----
     Row {
         id: leftBox
-        anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter; verticalCenterOffset: hb.safeTop / 2 }
+        anchors { left: parent.left; leftMargin: hb.mobile ? 16 : 8; verticalCenter: parent.verticalCenter; verticalCenterOffset: hb.safeTop / 2 }   // a phone: the 16 pt page margin of the iPhone grid (HP 2026-12-03)
         spacing: 2
-        FlatButton { visible: Theme.layout.paneStyle === "docked"; kind: "flat"; glyph: "menu"; iconSize: 18; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Navigation"); onClicked: hb.paneToggle() }
+        FlatButton { visible: Theme.layout.paneStyle === "docked"; kind: "flat"; glyph: "menu"; iconSize: 18; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Navigation"); onClicked: hb.paneToggle() }
         Text { visible: Theme.layout.titleBarTitle === true; anchors.verticalCenter: parent.verticalCenter; leftPadding: 6; rightPadding: 8; text: "Reelhouse"; color: Theme.c.text; font.pixelSize: 12; font.family: Theme.type.family }
-        FlatButton { visible: (hb.inner || hb.deep) && !hb.floating; kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)"); onClicked: hb.deep ? hb.modeBack() : hb.back() }
+        FlatButton { visible: (hb.inner || hb.deep) && !hb.floating; kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)"); onClicked: hb.deep ? hb.modeBack() : hb.back() }
         Text {
             visible: hb.barTitle !== "" && !hb.floating
             anchors.verticalCenter: parent.verticalCenter
-            leftPadding: Theme.spacing.page - 8
+            leftPadding: Math.max(0, Theme.spacing.page - (hb.mobile ? 16 : 8))
             text: hb.barTitle
             color: Theme.c.text
             font.pixelSize: hb.mobile ? 22 : 20; font.weight: Font.Bold; font.family: Theme.type.display || Theme.type.family
         }
-        FlatButton { visible: hb.mobile && hb.phoneBack && !hb.inner && !hb.deep && !hb.floating; kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)"); onClicked: hb.phoneBackClicked() }
-        FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !hb.mobile; kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
+        FlatButton { visible: hb.mobile && hb.phoneBack && !hb.inner && !hb.deep && !hb.floating; kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)"); onClicked: hb.phoneBackClicked() }
+        FlatButton { visible: !hb.inner && !hb.deep && !hb.side && !hb.study && !hb.mobile; kind: "flat"; glyph: "search"; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Search (Ctrl+F)"); onClicked: hb.toggleSearch() }
         MenuLabel {
             id: modeBtn
             visible: hb.chrome && !hb.deep && !hb.side && !hb.mobile   // a phone switches modes in More
             label: ({video: Core.tr(Core.uiLang, "Video"), images: Core.tr(Core.uiLang, "Images"), text: Core.tr(Core.uiLang, "Text"), study: Core.tr(Core.uiLang, "Study"), research: Core.tr(Core.uiLang, "Research")})[Core.manga.mode || "video"] || Core.tr(Core.uiLang, "Mode")
-            ToolTip.visible: hovered && !modePop.visible
+            ToolTip.visible: !Theme.mobile && (hovered && !modePop.visible)
             ToolTip.text: Core.tr(Core.uiLang, "Video, Images (manga and comics) or Text (novels)")
             onClicked: modePop.openBelow(modeBtn)
             Popover {
@@ -186,7 +186,7 @@ Rectangle {
             // not over a detail page on a phone: its back and cover buttons float there (HP 2026-12-03)
             visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.deep && !(hb.mobile && hb.inner)
             label: hb.platform === "" ? Core.tr(Core.uiLang, "Catalog") : hb.platform
-            ToolTip.visible: hovered && !catPop.visible
+            ToolTip.visible: !Theme.mobile && (hovered && !catPop.visible)
             ToolTip.text: Core.tr(Core.uiLang, "Choose a streaming platform for Discover, or browse anime, movies and series by category")
             onClicked: catPop.openBelow(catBtn)
             CatalogPopover {
@@ -198,7 +198,7 @@ Rectangle {
                 onCategoryChosen: function(name, kind) { hb.categoryChosen(name, kind) }
             }
         }
-        FlatButton { visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.mobile; kind: "flat"; glyph: "refresh"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Reload the covers and pictures"); onClicked: Core.reloadPictures() }
+        FlatButton { visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.mobile; kind: "flat"; glyph: "refresh"; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Reload the covers and pictures"); onClicked: Core.reloadPictures() }
         // how far the reload of the pictures is
         Text {
             visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.mobile && Core.picReload.active === true
@@ -334,7 +334,7 @@ Rectangle {
     // ---- right ----
     Row {
         id: rightBox
-        anchors { right: parent.right; rightMargin: hb.captions && hb.side ? 0 : 8; verticalCenter: parent.verticalCenter; verticalCenterOffset: hb.safeTop / 2 }
+        anchors { right: parent.right; rightMargin: hb.captions && hb.side ? 0 : (hb.mobile ? 16 : 8); verticalCenter: parent.verticalCenter; verticalCenterOffset: hb.safeTop / 2 }
         spacing: 6
         // what the page offers (filled by the page): one group, then a thin line before the notifications and the menu
         Row { id: actionRow; spacing: 2; anchors.verticalCenter: parent.verticalCenter }
@@ -346,7 +346,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 kind: modelData.kind; name: modelData.name; compact: true
                 HoverHandler { id: padHov }
-                ToolTip.visible: padHov.hovered
+                ToolTip.visible: !Theme.mobile && (padHov.hovered)
                 ToolTip.text: Core.tr(Core.uiLang, "Connected") + ": " + modelData.name
             }
         }
@@ -360,7 +360,7 @@ Rectangle {
             kind: "flat"
             readonly property int count: Core.notices.items !== undefined ? Core.notices.items.length : 0
             implicitWidth: bellRow.implicitWidth + 20
-            ToolTip.visible: hovered && !bellPop.visible
+            ToolTip.visible: !Theme.mobile && (hovered && !bellPop.visible)
             ToolTip.text: Core.tr(Core.uiLang, "Notifications")
             contentItem: Item {
                 implicitWidth: bellRow.implicitWidth
@@ -390,7 +390,7 @@ Rectangle {
             glyph: "menu"
             iconSize: 22
             implicitWidth: 40
-            ToolTip.visible: hovered && !mainPop.visible
+            ToolTip.visible: !Theme.mobile && (hovered && !mainPop.visible)
             ToolTip.text: Core.tr(Core.uiLang, "Main menu")
             onClicked: mainPop.openBelow(menuBtn, true)
             Popover {
@@ -423,7 +423,7 @@ Rectangle {
                 }
             }
         }
-        FlatButton { visible: hb.page === "detail" && hb.videoMode && !hb.floating; kind: "flat"; glyph: "image"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Cover and background of this title"); onClicked: hb.artRequested() }
+        FlatButton { visible: hb.page === "detail" && hb.videoMode && !hb.floating; kind: "flat"; glyph: "image"; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Cover and background of this title"); onClicked: hb.artRequested() }
         Item { visible: hb.captions; width: 4; height: 1 }
         WinButton { visible: hb.captions; icon: "min"; anchors.verticalCenter: parent.verticalCenter; onClicked: hb.window.showMinimized() }
         WinButton { visible: hb.captions; icon: hb.window && hb.window.visibility === Window.Maximized ? "restore" : "max"; anchors.verticalCenter: parent.verticalCenter; onClicked: hb.window.visibility === Window.Maximized ? hb.window.showNormal() : hb.window.showMaximized() }

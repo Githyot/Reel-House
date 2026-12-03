@@ -19,7 +19,7 @@ FlatButton {
     function clock(ms) { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2) }
     kind: "flat"
     implicitWidth: side ? 40 : (busy ? contentItem.implicitWidth + 20 : 40)
-    ToolTip.visible: hovered && !pop.visible
+    ToolTip.visible: !Theme.mobile && (hovered && !pop.visible)
     ToolTip.text: Core.tr(Core.uiLang, "Pomodoro timer")
     // the core's days follow the window's time zone (minutes east of UTC)
     Component.onCompleted: { Core.cmd({cmd: "pomo", op: "sync", tz: -new Date().getTimezoneOffset()}); refresh() }

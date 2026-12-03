@@ -64,7 +64,7 @@ Popup {
         property string fallback: "#ffffff"
         signal chosen(string hex)
         signal cleared()
-        FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "undo"; visible: cr.value !== ""; ToolTip.visible: hovered; ToolTip.text: ks.tr("Back to the file's own"); onClicked: cr.cleared() }
+        FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "undo"; visible: cr.value !== ""; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ks.tr("Back to the file's own"); onClicked: cr.cleared() }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 46; height: 32; radius: 8
@@ -237,7 +237,7 @@ Popup {
                         title: ks.tr("Font")
                         subtitle: ks.val("karaoke_font", "") !== "" ? ks.val("karaoke_font", "") : ks.tr("As the file has it")
                         FlatButton { anchors.verticalCenter: parent.verticalCenter; text: ks.tr("Choose…"); implicitHeight: 34; onClicked: fontDlg.open() }
-                        FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "undo"; ToolTip.visible: hovered; ToolTip.text: ks.tr("Back to the file's own"); onClicked: ks.set("karaoke_font", "") }
+                        FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flatround"; glyph: "undo"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ks.tr("Back to the file's own"); onClicked: ks.set("karaoke_font", "") }
                     }
                     PrefSpin { title: ks.tr("Size"); subtitle: ks.tr("Percentage of the size the file asks for"); from: 40; to: 300; step: 5; value: ks.val("karaoke_size", 100); onMoved: function(v) { ks.set("karaoke_size", v) } }
                     PrefCombo {

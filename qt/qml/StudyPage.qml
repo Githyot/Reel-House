@@ -143,13 +143,13 @@ Item {
                     // the label carries its own "+": the icon only when the label is hidden (narrow)
                     kind: "plain"; glyph: pg.narrow ? "plus" : ""; text: pg.narrow ? "" : pg.tr("+ Card")
                     enabled: pg.decks.length > 0
-                    ToolTip.visible: hovered && pg.narrow; ToolTip.text: pg.tr("Add cards")
+                    ToolTip.visible: !Theme.mobile && (hovered && pg.narrow); ToolTip.text: pg.tr("Add cards")
                     onClicked: pg.go("add")
                 }
                 FlatButton {
                     anchors.verticalCenter: parent.verticalCenter
                     kind: "plain"; glyph: "download"; text: pg.narrow ? "" : pg.tr("Implement")
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: pg.tr("Find shared decks on AnkiWeb, or import a file")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: pg.tr("Find shared decks on AnkiWeb, or import a file")
                     onClicked: sharedBrowser.open()
                 }
                 // AnkiWeb's shared decks (with "Import offline" for .apkg / .colpkg files)
@@ -158,7 +158,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     kind: "plain"; glyph: "refresh"; text: pg.narrow ? "" : pg.tr("Sync")
                     enabled: pg.aw.busy !== true
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: pg.aw.logged === true ? pg.tr("Pull from AnkiWeb") : pg.tr("Log in to AnkiWeb")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: pg.aw.logged === true ? pg.tr("Pull from AnkiWeb") : pg.tr("Log in to AnkiWeb")
                     onClicked: pg.sync()
                 }
                 // the trash (deleted cards and decks): written out, so it shows even where icons do not draw
@@ -166,7 +166,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     kind: "plain"; glyph: pg.narrow ? "trash" : ""
                     text: pg.narrow ? "" : pg.tr("Trash") + (pg.trashCount > 0 ? " (" + pg.trashCount + ")" : "")
-                    ToolTip.visible: hovered && pg.narrow; ToolTip.text: pg.tr("Trash")
+                    ToolTip.visible: !Theme.mobile && (hovered && pg.narrow); ToolTip.text: pg.tr("Trash")
                     onClicked: trashPop.open()
                 }
                 FlatButton {
@@ -174,7 +174,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     // "•••" is text: the Shape icon of "more" does not draw on every machine (HP's Fedora)
                     kind: "flat"; text: "•••"; implicitWidth: 40
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: pg.tr("More")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: pg.tr("More")
                     onClicked: homeMenu.openBelow(homeMore, true)
                 }
             }
@@ -329,14 +329,14 @@ Item {
                                     implicitHeight: 34
                                     implicitWidth: pg.narrow ? 40 : Math.max(96, contentItem.implicitWidth + 32)
                                     faded: row.toDo === 0
-                                    ToolTip.visible: hovered && pg.narrow; ToolTip.text: pg.tr("Study now")
+                                    ToolTip.visible: !Theme.mobile && (hovered && pg.narrow); ToolTip.text: pg.tr("Study now")
                                     onClicked: Core.cmd({cmd: "study_open", id: row.d.id})
                                 }
                                 FlatButton {
                                     id: rowMore
                                     anchors.verticalCenter: parent.verticalCenter
                                     kind: "flatround"; text: "•••"; implicitWidth: 38
-                                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: pg.tr("More")
+                                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: pg.tr("More")
                                     onClicked: { deckMenu.did = row.d.id; deckMenu.name = row.d.name; deckMenu.openBelow(rowMore, true) }
                                 }
                             }

@@ -218,7 +218,7 @@ Item {
                         delegate: GenreChip {
                             required property var modelData
                             text: modelData.label
-                            ToolTip.visible: hov.hovered
+                            ToolTip.visible: !Theme.mobile && (hov.hovered)
                             ToolTip.text: (modelData.kind === "anime" ? Core.tr(Core.uiLang, "More anime in") : Core.tr(Core.uiLang, "More in")) + " " + modelData.name
                             HoverHandler { id: hov }
                             onClicked: win.openGenre(modelData.id, modelData.name, modelData.kind)
@@ -252,7 +252,7 @@ Item {
                             }
                         }
                     }
-                    FlatButton { glyph: "info"; text: Core.tr(Core.uiLang, "Info"); implicitHeight: 44; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Everything about this anime, like MyAnimeList"); onClicked: win.openInfo() }
+                    FlatButton { glyph: "info"; text: Core.tr(Core.uiLang, "Info"); implicitHeight: 44; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Everything about this anime, like MyAnimeList"); onClicked: win.openInfo() }
                     FlatButton {
                         glyph: page.meta.inLibrary ? "check" : "plus"
                         text: page.meta.inLibrary ? Core.tr(Core.uiLang, "In library") : Core.tr(Core.uiLang, "Add to library")
@@ -267,9 +267,9 @@ Item {
                         color: favArea.containsMouse ? Theme.c.buttonHover : Theme.c.button
                         // On: a solid yellow star (easy to spot). Off: a hollow star in the text colour.
                         Icon { anchors.centerIn: parent; name: page.meta.favorite ? "star" : "staroutline"; filled: page.meta.favorite === true; size: 20; color: page.meta.favorite ? Theme.c.starEdge : Theme.c.text; fillColor: Theme.c.star }
-                        ToolTip.visible: favArea.containsMouse
+                        ToolTip.visible: !Theme.mobile && (favArea.containsMouse)
                         ToolTip.text: page.meta.favorite ? Core.tr(Core.uiLang, "Remove from favorites") : Core.tr(Core.uiLang, "Add to favorites")
-                        MouseArea { id: favArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Core.cmd({cmd: "toggle_favorite", item: page.meta}); onPressAndHold: if (Theme.touch) parent.ToolTip.show(parent.ToolTip.text, 2500) }
+                        MouseArea { id: favArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Core.cmd({cmd: "toggle_favorite", item: page.meta}); onPressAndHold: if (Theme.touch && Qt.platform.os !== "ios") parent.ToolTip.show(parent.ToolTip.text, 2500) }
                     }
                 }
                 Text {
@@ -337,7 +337,7 @@ Item {
                                 height: 28
                                 Text { id: tcText; anchors.centerIn: parent; text: modelData[0]; color: Theme.c.text; font.pixelSize: 13; font.weight: modelData[1] ? Font.Bold : Font.Normal; font.family: Theme.type.family }
                             }
-                            ToolTip.visible: tcArea.containsMouse
+                            ToolTip.visible: !Theme.mobile && (tcArea.containsMouse)
                             ToolTip.text: modelData[2]
                             MouseArea { id: tcArea; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.RightButton; onClicked: seasonMarks.popup() }
                         }
@@ -355,7 +355,7 @@ Item {
                             glyph: "download"
                             implicitWidth: 52
                             implicitHeight: 34
-                            ToolTip.visible: hovered
+                            ToolTip.visible: !Theme.mobile && (hovered)
                             ToolTip.text: Core.tr(Core.uiLang, "Keep downloaded: download this season to your computer")
                             onClicked: {
                                 var r = Core.cmd({cmd: "dl_open"})
@@ -473,7 +473,7 @@ Item {
                                         color: markArea.containsMouse ? Theme.c.hover : "transparent"
                                         Icon { visible: epRow.watched; anchors.centerIn: parent; name: "check"; size: 20; color: Theme.c.rating }
                                         Rectangle { visible: !epRow.watched; anchors.centerIn: parent; width: 16; height: 16; radius: 8; color: "transparent"; border.width: 2; border.color: Theme.c.textDim }
-                                        ToolTip.visible: markArea.containsMouse
+                                        ToolTip.visible: !Theme.mobile && (markArea.containsMouse)
                                         ToolTip.text: epRow.watched ? Core.tr(Core.uiLang, "Mark as not watched") : Core.tr(Core.uiLang, "Mark as watched")
                                         MouseArea { id: markArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Core.cmd({cmd: "toggle_watched", id: epRow.modelData.id}) }
                                     }

@@ -65,7 +65,7 @@ Item {
             Rectangle { visible: rl.flat && d.sel; x: 0; anchors.verticalCenter: parent.verticalCenter; width: 3; height: 16; radius: 1.5; color: Theme.c.accent }
             Rectangle { visible: d.badge; x: parent.width / 2 + 4; y: 4; width: 8; height: 8; radius: 4; color: Theme.c.error }
         }
-        ToolTip.visible: rl.flat && da.containsMouse; ToolTip.text: d.label
+        ToolTip.visible: !Theme.mobile && (rl.flat && da.containsMouse); ToolTip.text: d.label
         Text {
             visible: !rl.flat
             anchors { horizontalCenter: parent.horizontalCenter; top: pill.bottom; topMargin: 4 }
@@ -167,7 +167,7 @@ Item {
         FlatButton {
             id: bellBtn
             kind: "flat"; glyph: "bell"; implicitWidth: rl.flat ? 40 : 48; implicitHeight: rl.flat ? 40 : 48
-            ToolTip.visible: hovered && !bellPop.visible; ToolTip.text: Core.tr(Core.uiLang, "Notifications")
+            ToolTip.visible: !Theme.mobile && (hovered && !bellPop.visible); ToolTip.text: Core.tr(Core.uiLang, "Notifications")
             onClicked: bellPop.openRight(bellBtn)
             BellPopover { id: bellPop }
             Rectangle {
@@ -179,20 +179,20 @@ Item {
                 Text { id: bc; anchors.centerIn: parent; text: "" + rl.bellCount; color: Theme.c.errorFg; font.pixelSize: 10; font.weight: Font.Bold; font.family: Theme.type.family }
             }
         }
-        FlatButton { kind: "flat"; glyph: "refresh"; implicitWidth: rl.flat ? 40 : 48; implicitHeight: rl.flat ? 40 : 48; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Reload the covers and pictures"); onClicked: Core.reloadPictures() }
+        FlatButton { kind: "flat"; glyph: "refresh"; implicitWidth: rl.flat ? 40 : 48; implicitHeight: rl.flat ? 40 : 48; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Reload the covers and pictures"); onClicked: Core.reloadPictures() }
         // the feedback note (FeedbackBox in Main.qml)
         FlatButton {
             id: feedbackBtn
             visible: !Core.prefs.general || Core.prefs.general.feedback_button !== false
             kind: "flat"; glyph: "message"; implicitWidth: rl.flat ? 40 : 48; implicitHeight: rl.flat ? 40 : 48
-            ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Send feedback")
+            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Send feedback")
             onClicked: if (rl.window && rl.window.openFeedback) rl.window.openFeedback(feedbackBtn, "")
         }
-        FlatButton { kind: "flat"; glyph: "settings"; implicitWidth: rl.flat ? 40 : 48; implicitHeight: rl.flat ? 40 : 48; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Preferences"); onClicked: rl.prefsRequested() }
+        FlatButton { kind: "flat"; glyph: "settings"; implicitWidth: rl.flat ? 40 : 48; implicitHeight: rl.flat ? 40 : 48; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Preferences"); onClicked: rl.prefsRequested() }
         FlatButton {
             id: moreBtn
             kind: "flat"; glyph: "more"; implicitWidth: rl.flat ? 40 : 48; implicitHeight: rl.flat ? 40 : 48
-            ToolTip.visible: hovered && !morePop.visible; ToolTip.text: Core.tr(Core.uiLang, "Main menu")
+            ToolTip.visible: !Theme.mobile && (hovered && !morePop.visible); ToolTip.text: Core.tr(Core.uiLang, "Main menu")
             onClicked: morePop.openRight(moreBtn)
             Popover {
                 id: morePop

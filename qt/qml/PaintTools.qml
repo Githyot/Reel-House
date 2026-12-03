@@ -20,7 +20,7 @@ Rectangle {
         property string tip: ""
         kind: pt.rd.paintTool === tool ? "suggested" : "flat"
         implicitWidth: 44; implicitHeight: 40
-        ToolTip.visible: hovered; ToolTip.text: tip
+        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: tip
         onClicked: pt.rd.paintTool = tool
     }
     component Slide: Column {
@@ -60,7 +60,7 @@ Rectangle {
             color: pt.rd.paintColor
             border.width: 2; border.color: Theme.c.border
             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { colorWheel.selectedColor = pt.rd.paintColor; colorWheel.open() } }
-            ToolTip.visible: hov.hovered; ToolTip.text: pt.tr("Colour") + " " + pt.rd.paintColor
+            ToolTip.visible: !Theme.mobile && (hov.hovered); ToolTip.text: pt.tr("Colour") + " " + pt.rd.paintColor
             HoverHandler { id: hov }
         }
         Row {
@@ -73,8 +73,8 @@ Rectangle {
         Slide { label: pt.tr("Size"); from: 1; to: 120; value: pt.rd.paintSize; onMoved: function(v) { pt.rd.paintSize = Math.round(v) } }
         Slide { label: pt.tr("Opacity"); from: 0.05; to: 1; value: pt.rd.paintAlpha; onMoved: function(v) { pt.rd.paintAlpha = Math.round(v * 100) / 100 } }
         Slide { visible: pt.rd.paintTool === "fill"; label: pt.tr("Tolerance"); from: 0; to: 160; value: pt.rd.fillTol; onMoved: function(v) { pt.rd.fillTol = Math.round(v) } }
-        FlatButton { kind: "flat"; glyph: "undo"; implicitWidth: 44; implicitHeight: 40; ToolTip.visible: hovered; ToolTip.text: pt.tr("Undo") + " (Ctrl+Z)"; onClicked: pt.rd.undoOp() }
-        FlatButton { kind: "suggested"; glyph: "check"; implicitWidth: 44; implicitHeight: 40; ToolTip.visible: hovered; ToolTip.text: pt.tr("Done"); onClicked: pt.rd.editMode = "" }
+        FlatButton { kind: "flat"; glyph: "undo"; implicitWidth: 44; implicitHeight: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: pt.tr("Undo") + " (Ctrl+Z)"; onClicked: pt.rd.undoOp() }
+        FlatButton { kind: "suggested"; glyph: "check"; implicitWidth: 44; implicitHeight: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: pt.tr("Done"); onClicked: pt.rd.editMode = "" }
     }
     }
     // the colour wheel (the round chooser of the app, whatever the theme)

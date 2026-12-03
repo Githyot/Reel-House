@@ -149,7 +149,7 @@ Popover {
                     kind: "flatround"; glyph: "edit"; iconSize: 16
                     implicitWidth: Theme.mobile ? 44 : 32; implicitHeight: Theme.mobile ? 44 : 32
                     focusPolicy: Qt.NoFocus
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: pp.tr("Edit profile")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: pp.tr("Edit profile")
                     onClicked: pp.edit(row.p)
                 }
             }
@@ -189,7 +189,7 @@ Popover {
                 anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                 kind: "flatround"; glyph: "left"; iconSize: 16
                 focusPolicy: Qt.NoFocus
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: pp.tr("Back")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: pp.tr("Back")
                 onClicked: pp.page = "list"
             }
             Text {

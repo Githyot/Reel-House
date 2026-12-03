@@ -185,7 +185,7 @@ Item {
                                         }
                                     }
                                     MouseArea { id: cArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: kc.play(cellItem.c) }
-                                    ToolTip.visible: cArea.containsMouse; ToolTip.delay: 600
+                                    ToolTip.visible: !Theme.mobile && (cArea.containsMouse); ToolTip.delay: 600
                                     ToolTip.text: cellItem.c ? (cellItem.c.seen ? kc.tr("Known: %1%").arg(Math.round(cellItem.c.s * 100)) : kc.tr("Not learned yet")) : ""
                                 }
                             }
@@ -226,7 +226,7 @@ Item {
                                 }
                             }
                             MouseArea { id: lcArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: kc.command({cmd: "learn_start", lesson: lesChip.l.id}) }
-                            ToolTip.visible: lcArea.containsMouse; ToolTip.delay: 500; ToolTip.text: kc.tr("Lesson %1 of %2").arg(lesChip.l.n || 0).arg(kc.lessons.length)
+                            ToolTip.visible: !Theme.mobile && (lcArea.containsMouse); ToolTip.delay: 500; ToolTip.text: kc.tr("Lesson %1 of %2").arg(lesChip.l.n || 0).arg(kc.lessons.length)
                         }
                     }
                 }

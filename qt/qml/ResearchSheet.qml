@@ -130,10 +130,10 @@ Rectangle {
                     id: dlBtns
                     anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
                     spacing: 0
-                    FlatButton { visible: dlRow.running; kind: "flat"; glyph: dlRow.d.state === "paused" ? "play" : "pause"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: dlRow.d.state === "paused" ? sh.tr("Resume") : sh.tr("Pause"); onClicked: dlRow.d.state === "paused" ? sh.pane.resumeDownload(dlRow.d.id) : sh.pane.pauseDownload(dlRow.d.id) }
-                    FlatButton { visible: dlRow.running; kind: "flat"; glyph: "close"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: sh.tr("Cancel"); onClicked: sh.pane.cancelDownload(dlRow.d.id) }
-                    FlatButton { visible: dlRow.d.state === "done"; kind: "flat"; glyph: "folder"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: sh.tr("Show in folder"); onClicked: sh.pane.showInFolder(dlRow.d.path) }
-                    FlatButton { visible: !dlRow.running; kind: "flat"; glyph: "trash"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: sh.tr("Remove from the list"); onClicked: { Core.cmd({cmd: "browser_dl_remove", id: dlRow.d.id}); sh.page.refreshDownloads() } }
+                    FlatButton { visible: dlRow.running; kind: "flat"; glyph: dlRow.d.state === "paused" ? "play" : "pause"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: dlRow.d.state === "paused" ? sh.tr("Resume") : sh.tr("Pause"); onClicked: dlRow.d.state === "paused" ? sh.pane.resumeDownload(dlRow.d.id) : sh.pane.pauseDownload(dlRow.d.id) }
+                    FlatButton { visible: dlRow.running; kind: "flat"; glyph: "close"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: sh.tr("Cancel"); onClicked: sh.pane.cancelDownload(dlRow.d.id) }
+                    FlatButton { visible: dlRow.d.state === "done"; kind: "flat"; glyph: "folder"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: sh.tr("Show in folder"); onClicked: sh.pane.showInFolder(dlRow.d.path) }
+                    FlatButton { visible: !dlRow.running; kind: "flat"; glyph: "trash"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: sh.tr("Remove from the list"); onClicked: { Core.cmd({cmd: "browser_dl_remove", id: dlRow.d.id}); sh.page.refreshDownloads() } }
                 }
             }
         }
@@ -197,7 +197,7 @@ Rectangle {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        ToolTip.visible: containsMouse
+                        ToolTip.visible: !Theme.mobile && (containsMouse)
                         ToolTip.delay: 700
                         ToolTip.text: hRow.v.url || ""
                         onClicked: sh.page.newTab(hRow.v.url)
@@ -207,7 +207,7 @@ Rectangle {
                         visible: hArea.containsMouse || hovered
                         anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
                         kind: "flat"; glyph: "close"; implicitWidth: 30; implicitHeight: 30
-                        ToolTip.visible: hovered
+                        ToolTip.visible: !Theme.mobile && (hovered)
                         ToolTip.text: sh.tr("Remove from the history")
                         onClicked: { Core.cmd({cmd: "browser_history_remove", time: hRow.v.time, url: hRow.v.url}); sh.refreshHistory() }
                     }
@@ -291,8 +291,8 @@ Rectangle {
                 Row {
                     id: xBtns
                     anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-                    FlatButton { kind: "flat"; glyph: xRow.ext.enabled ? "eye" : "eyeoff"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: xRow.ext.enabled ? sh.tr("Turn off") : sh.tr("Turn on"); onClicked: sh.pane.enableExtension(xRow.ext.id, !xRow.ext.enabled) }
-                    FlatButton { kind: "flat"; glyph: "trash"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: hovered; ToolTip.text: sh.tr("Remove"); onClicked: sh.pane.removeExtension(xRow.ext.id) }
+                    FlatButton { kind: "flat"; glyph: xRow.ext.enabled ? "eye" : "eyeoff"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: xRow.ext.enabled ? sh.tr("Turn off") : sh.tr("Turn on"); onClicked: sh.pane.enableExtension(xRow.ext.id, !xRow.ext.enabled) }
+                    FlatButton { kind: "flat"; glyph: "trash"; implicitWidth: 32; implicitHeight: 32; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: sh.tr("Remove"); onClicked: sh.pane.removeExtension(xRow.ext.id) }
                 }
             }
         }

@@ -84,5 +84,5 @@ Item {
         font.family: Theme.type.family
         elide: Text.ElideRight
     }
-    MouseArea { id: area; anchors.fill: parent; hoverEnabled: !Theme.touch; cursorShape: Qt.PointingHandCursor; onClicked: card.clicked(); onPressAndHold: if (Theme.touch && card.item && card.item.name) card.ToolTip.show(card.item.name, 2000) }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: !Theme.touch; cursorShape: Qt.PointingHandCursor; onClicked: card.clicked(); onPressAndHold: if (Theme.touch && Qt.platform.os !== "ios" && card.item && card.item.name) card.ToolTip.show(card.item.name, 2000) }
 }

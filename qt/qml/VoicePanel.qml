@@ -135,7 +135,7 @@ Rectangle {
                     kind: "flat"; glyph: "mic"; implicitHeight: 30
                     text: vp.micName
                     enabled: !vp.testing
-                    ToolTip.visible: hovered; ToolTip.text: vp.tr("Choose the microphone")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: vp.tr("Choose the microphone")
                     onClicked: { vp.listMics(); micMenu.openBelow(micBtn, false) }
                 }
                 FlatButton {
@@ -195,7 +195,7 @@ Rectangle {
                     text: vp.tr(vp.model.label || "") + "  ·  " + (vp.model.mib || 0) + " MB"
                     implicitHeight: 30
                     enabled: !vp.busy
-                    ToolTip.visible: hovered; ToolTip.text: vp.tr("Recognition model")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: vp.tr("Recognition model")
                     onClicked: modelMenu.openBelow(modelBtn, false)
                 }
             }

@@ -450,7 +450,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     kind: "osd"; glyph: "left"; iconSize: 20
                     implicitHeight: titlePill.glass ? 36 : 40; implicitWidth: implicitHeight
-                    ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Back (Esc)")
                     onClicked: Core.cmd({cmd: "close_player"})
                 }
                 Text {
@@ -602,7 +602,7 @@ Item {
             cursorShape: Qt.PointingHandCursor
             // the video plays inside the X-Ray, which opens on it
             onClicked: xray.openTheme(themeCard.t)
-            ToolTip.visible: containsMouse
+            ToolTip.visible: !Theme.mobile && (containsMouse)
             ToolTip.text: Core.tr(Core.uiLang, "Pause the episode and play this video")
         }
         OsdButton {
@@ -778,7 +778,7 @@ Item {
                         z: 5
                         readonly property bool hovered: containsMouse
                         // without the picture preview, the study mark under the pointer says what it is
-                        ToolTip.visible: hovered && !page.p.thumbnails && page.studyMarkAt(seek.hoverT) !== ""
+                        ToolTip.visible: !Theme.mobile && (hovered && !page.p.thumbnails && page.studyMarkAt(seek.hoverT) !== "")
                         ToolTip.text: page.studyMarkAt(seek.hoverT)
                         onPositionChanged: function(m) { page.thumbHover(m.x) }
                         onEntered: page.thumbHover(mouseX)
@@ -864,7 +864,7 @@ Item {
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                     font.family: Theme.type.family
-                    MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; ToolTip.visible: containsMouse; ToolTip.text: Core.tr(Core.uiLang, "Click to switch between total and remaining time"); onClicked: page.remaining = !page.remaining }
+                    MouseArea { anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; ToolTip.visible: !Theme.mobile && (containsMouse); ToolTip.text: Core.tr(Core.uiLang, "Click to switch between total and remaining time"); onClicked: page.remaining = !page.remaining }
                 }
             }
             RowLayout {
@@ -879,12 +879,12 @@ Item {
                     iconSize: bottomBar.ps === "adw" ? 26 : 22
                     implicitWidth: 48
                     implicitHeight: 48
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: Core.tr(Core.uiLang, "Play / Pause (Space)")
                     onClicked: page.togglePlay()
                 }
-                OsdButton { visible: !!page.p.hasNext; kind: "osd"; glyph: "next"; iconSize: 24; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Next episode (N)"); onClicked: Core.cmd({cmd: "next_episode"}) }
-                OsdButton { visible: !Theme.mobile; kind: "osd"; glyph: page.p.muted ? "mute" : "volume"; iconSize: 22; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Mute (M)"); onClicked: Core.cmd({cmd: "toggle_mute"}) }
+                OsdButton { visible: !!page.p.hasNext; kind: "osd"; glyph: "next"; iconSize: 24; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Next episode (N)"); onClicked: Core.cmd({cmd: "next_episode"}) }
+                OsdButton { visible: !Theme.mobile; kind: "osd"; glyph: page.p.muted ? "mute" : "volume"; iconSize: 22; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Mute (M)"); onClicked: Core.cmd({cmd: "toggle_mute"}) }
                 OsdSlider {
                     id: vol
                     visible: !Theme.mobile   // a phone has its own volume keys
@@ -895,7 +895,7 @@ Item {
                     boostFrom: 100   // past 100 % the sound is amplified: shown in orange, with a tick at 100
                     // follows the player, except while dragged (the state arriving 4×/s would snap it back)
                     Binding on value { when: !vol.pressed; restoreMode: Binding.RestoreNone; value: page.p.volume !== undefined ? page.p.volume : 100 }
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: Core.tr(Core.uiLang, "Volume (scroll the mouse wheel to change)") + " · " + Math.round(value) + "%"
                     onMoved: Core.cmd({cmd: "volume", value: value})
                 }
@@ -946,7 +946,7 @@ Item {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: Core.cmd({cmd: "skip_forward"})
-                                ToolTip.visible: containsMouse
+                                ToolTip.visible: !Theme.mobile && (containsMouse)
                                 ToolTip.text: Core.tr(Core.uiLang, "Skip ahead") + " " + (page.p.skipSeconds || 90) + "s"
                             }
                         }
@@ -980,7 +980,7 @@ Item {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: Core.cmd({cmd: "set_setting", path: "anime_skip.auto_skip", value: !autoSkip.on})
-                                ToolTip.visible: containsMouse
+                                ToolTip.visible: !Theme.mobile && (containsMouse)
                                 ToolTip.text: Core.tr(Core.uiLang, "Skip openings and endings by themselves") + (autoSkip.on ? " (" + Core.tr(Core.uiLang, "on") + ")" : " (" + Core.tr(Core.uiLang, "off") + ")")
                             }
                             Accessible.role: Accessible.CheckBox
@@ -995,7 +995,7 @@ Item {
                     id: swBtn
                     visible: page.arr(page.p.studySwaps).length > 0
                     kind: "osd"; active: swapsPop.visible
-                    ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Words Arara swapped in this episode")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Words Arara swapped in this episode")
                     onClicked: swapsPop.openAbove(swBtn)
                     Mascot { anchors.centerIn: parent; size: 28; mood: swapsPop.visible ? "happy" : "peek"; animate: false; tappable: false }
                     Rectangle {
@@ -1005,23 +1005,23 @@ Item {
                         Text { id: swCount; anchors.centerIn: parent; text: page.arr(page.p.studySwaps).length; color: Theme.c.accentFg; font.pixelSize: 10; font.weight: Font.Bold; font.family: Theme.type.family }
                     }
                 }
-                OsdButton { visible: xray.hasData && !Theme.mobile; kind: "osd"; active: xray.open; text: "X-Ray"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Cast, music and trivia of this moment"); onClicked: { xray.pinned = !xray.open; if (!xray.pinned) { xray.autoOpened = false; xray.hoverOpen = false } } }
-                OsdButton { id: qBtn; kind: "osd"; active: qMenu.visible; glyph: "quality"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Video quality and torrent"); onClicked: { qMenu.entries = page.qualityEntries(); qMenu.openAbove(qBtn) } }
-                OsdButton { id: aBtn; kind: "osd"; active: aMenu.visible; glyph: "audio"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Audio track"); onClicked: { aMenu.entries = page.audioEntries(); aMenu.openAbove(aBtn) } }
-                OsdButton { id: sBtn; kind: "osd"; active: subsMenu.visible; glyph: "subtitles"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Subtitles"); onClicked: subsMenu.openAbove(sBtn) }
-                OsdButton { id: spBtn; visible: !Theme.mobile || bottomBar.mobWide; kind: "osd"; active: speedPop.visible; glyph: "speed"; text: (Math.round((page.p.speed || 1) * 100) / 100) + "×"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Playback speed"); onClicked: speedPop.openAbove(spBtn) }
-                OsdButton { id: uBtn; visible: !Theme.mobile; kind: "osd"; active: uMenu.visible; glyph: "upscale"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Anime4K upscaling"); onClicked: { uMenu.entries = page.upscaleEntries(); uMenu.openAbove(uBtn) } }
-                OsdButton { id: vsBtn; visible: !Theme.mobile; kind: "osd"; active: vsMenu.visible; glyph: "scale"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Video scale"); onClicked: { vsMenu.entries = page.scaleEntries(); vsMenu.openAbove(vsBtn) } }
-                OsdButton { id: edBtn; visible: !Theme.mobile; kind: "osd"; active: editorPop.visible; glyph: "scissors"; text: Core.tr(Core.uiLang, "Editor"); ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Cut a part of the video and save it to an Anki deck"); onClicked: page.openEditor() }
-                OsdButton { id: stBtn; visible: !Theme.mobile; kind: "osd"; active: statsPop.visible; glyph: "stats"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Statistics"); onClicked: { Core.cmd({cmd: "refresh_stats"}); statsPop.openAbove(stBtn) } }
+                OsdButton { visible: xray.hasData && !Theme.mobile; kind: "osd"; active: xray.open; text: "X-Ray"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Cast, music and trivia of this moment"); onClicked: { xray.pinned = !xray.open; if (!xray.pinned) { xray.autoOpened = false; xray.hoverOpen = false } } }
+                OsdButton { id: qBtn; kind: "osd"; active: qMenu.visible; glyph: "quality"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Video quality and torrent"); onClicked: { qMenu.entries = page.qualityEntries(); qMenu.openAbove(qBtn) } }
+                OsdButton { id: aBtn; kind: "osd"; active: aMenu.visible; glyph: "audio"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Audio track"); onClicked: { aMenu.entries = page.audioEntries(); aMenu.openAbove(aBtn) } }
+                OsdButton { id: sBtn; kind: "osd"; active: subsMenu.visible; glyph: "subtitles"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Subtitles"); onClicked: subsMenu.openAbove(sBtn) }
+                OsdButton { id: spBtn; visible: !Theme.mobile || bottomBar.mobWide; kind: "osd"; active: speedPop.visible; glyph: "speed"; text: (Math.round((page.p.speed || 1) * 100) / 100) + "×"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Playback speed"); onClicked: speedPop.openAbove(spBtn) }
+                OsdButton { id: uBtn; visible: !Theme.mobile; kind: "osd"; active: uMenu.visible; glyph: "upscale"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Anime4K upscaling"); onClicked: { uMenu.entries = page.upscaleEntries(); uMenu.openAbove(uBtn) } }
+                OsdButton { id: vsBtn; visible: !Theme.mobile; kind: "osd"; active: vsMenu.visible; glyph: "scale"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Video scale"); onClicked: { vsMenu.entries = page.scaleEntries(); vsMenu.openAbove(vsBtn) } }
+                OsdButton { id: edBtn; visible: !Theme.mobile; kind: "osd"; active: editorPop.visible; glyph: "scissors"; text: Core.tr(Core.uiLang, "Editor"); ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Cut a part of the video and save it to an Anki deck"); onClicked: page.openEditor() }
+                OsdButton { id: stBtn; visible: !Theme.mobile; kind: "osd"; active: statsPop.visible; glyph: "stats"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Statistics"); onClicked: { Core.cmd({cmd: "refresh_stats"}); statsPop.openAbove(stBtn) } }
                 // the feedback note (the same FeedbackBox as the sidebar's button, Main.openFeedback)
-                OsdButton { id: fbBtn; visible: !Theme.mobile && (!Core.prefs.general || Core.prefs.general.feedback_button !== false); kind: "osd"; glyph: "message"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Send feedback"); onClicked: if (page.window && page.window.openFeedback) page.window.openFeedback(fbBtn, "") }
+                OsdButton { id: fbBtn; visible: !Theme.mobile && (!Core.prefs.general || Core.prefs.general.feedback_button !== false); kind: "osd"; glyph: "message"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Send feedback"); onClicked: if (page.window && page.window.openFeedback) page.window.openFeedback(fbBtn, "") }
                 // a phone: the rest of the bar in a bottom sheet
                 OsdButton {
                     id: moreBtn
                     visible: Theme.mobile
                     kind: "osd"; glyph: "more"; active: moreMenu.visible
-                    ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "More")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "More")
                     onClicked: {
                         const T = function(x) { return Core.tr(Core.uiLang, x) }
                         var e = [{header: T("More")}]
@@ -1038,7 +1038,7 @@ Item {
                     }
                 }
                 // quick search (Research mode): text or Google Lens about what is on screen, results over the video
-                OsdButton { kind: "osd"; glyph: page.window && page.window.visibility === Window.FullScreen ? "unfullscreen" : "fullscreen"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Fullscreen (F)"); onClicked: page.toggleFullscreen() }
+                OsdButton { kind: "osd"; glyph: page.window && page.window.visibility === Window.FullScreen ? "unfullscreen" : "fullscreen"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Fullscreen (F)"); onClicked: page.toggleFullscreen() }
             }
         }
     }
@@ -1484,7 +1484,7 @@ Item {
                 spacing: 8
                 OsdButton { kind: "tonal"; glyph: "left"; iconSize: 16; text: Core.tr(Core.uiLang, "Start here"); implicitHeight: 32; onClicked: { const t = page.p.pos || 0; page.clipStart = t; if (page.clipEnd <= t + 0.05) page.clipEnd = Math.min(page.p.dur || t + 5, t + 5) } }
                 OsdButton { kind: "tonal"; glyph: "right"; iconSize: 16; text: Core.tr(Core.uiLang, "End here"); implicitHeight: 32; onClicked: { const t = page.p.pos || 0; if (page.clipStart < 0 || t > page.clipStart + 0.05) page.clipEnd = t } }
-                OsdButton { kind: "tonal"; glyph: "subtitles"; iconSize: 16; implicitHeight: 32; visible: page.p.subStart !== undefined && page.p.subStart >= 0 && page.p.subEnd > page.p.subStart; text: Core.tr(Core.uiLang, "This line"); ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Start and end of the subtitle on screen"); onClicked: { page.clipStart = page.p.subStart; page.clipEnd = page.p.subEnd } }
+                OsdButton { kind: "tonal"; glyph: "subtitles"; iconSize: 16; implicitHeight: 32; visible: page.p.subStart !== undefined && page.p.subStart >= 0 && page.p.subEnd > page.p.subStart; text: Core.tr(Core.uiLang, "This line"); ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Start and end of the subtitle on screen"); onClicked: { page.clipStart = page.p.subStart; page.clipEnd = page.p.subEnd } }
             }
             // The subtitle of the part, editable before saving; it follows the player until the user types in it.
             Rectangle {
@@ -1531,8 +1531,8 @@ Item {
                     spacing: 8
                     anchors.verticalCenter: parent.verticalCenter
                     OsdButton { kind: "tonal"; glyph: page.clipGuard && !page.p.paused ? "pause" : "play"; iconSize: 16; text: Core.tr(Core.uiLang, "Preview"); enabled: page.editing; onClicked: page.clipGuard && !page.p.paused ? page.togglePlay() : page.clipPlay() }
-                    OsdButton { kind: page.clipLoop ? "accent" : "tonal"; glyph: "repeat"; iconSize: 16; text: Core.tr(Core.uiLang, "Loop"); ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "At the end: back to the start instead of pausing"); onClicked: page.clipLoop = !page.clipLoop }
-                    OsdButton { kind: "tonal"; glyph: "star"; iconSize: 16; text: "Autocard"; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Picture, sentence audio and context of the line on screen to the last Anki card (AnkiConnect)") + " · Ctrl+M"; onClicked: Core.cmd({cmd: "autocard"}) }
+                    OsdButton { kind: page.clipLoop ? "accent" : "tonal"; glyph: "repeat"; iconSize: 16; text: Core.tr(Core.uiLang, "Loop"); ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "At the end: back to the start instead of pausing"); onClicked: page.clipLoop = !page.clipLoop }
+                    OsdButton { kind: "tonal"; glyph: "star"; iconSize: 16; text: "Autocard"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Picture, sentence audio and context of the line on screen to the last Anki card (AnkiConnect)") + " · Ctrl+M"; onClicked: Core.cmd({cmd: "autocard"}) }
                 }
                 OsdButton {
                     id: saveBtn
@@ -1848,7 +1848,7 @@ Item {
                 id: sideHead
                 x: 12; y: 12
                 spacing: 8
-                OsdButton { kind: "round"; glyph: "right"; anchors.verticalCenter: parent.verticalCenter; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Hide the episode list"); onClicked: { epLeave.stop(); page.sideOpen = false } }
+                OsdButton { kind: "round"; glyph: "right"; anchors.verticalCenter: parent.verticalCenter; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Hide the episode list"); onClicked: { epLeave.stop(); page.sideOpen = false } }
                 Text { text: Core.tr(Core.uiLang, "Episodes"); color: page.o.fg; font.pixelSize: page.ps === "glass" || page.ps === "m3" ? 22 : 20; font.weight: page.ps === "m3" ? 400 : (page.ps === "fluent" ? 600 : 700); font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
             }
             ListView {
@@ -1987,7 +1987,7 @@ Item {
                 onEntered: { epLeave.stop(); if (!page.sideOpen) { page.sideOpen = true; openedAt = Date.now() } page.poke() }
                 // A tap right after the hover-open (touch sends both) must not close it again.
                 onClicked: { epLeave.stop(); if (Date.now() - openedAt > 350) page.sideOpen = !page.sideOpen }
-                ToolTip.visible: containsMouse && !page.sideOpen
+                ToolTip.visible: !Theme.mobile && (containsMouse && !page.sideOpen)
                 ToolTip.text: Core.tr(Core.uiLang, "Episodes")
             }
         }

@@ -37,8 +37,8 @@ Popover {
                 id: tools
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 2
-                FlatButton { kind: "circular"; glyph: "refresh"; background: Rectangle { radius: 17; color: parent.down ? Theme.c.selected : (parent.hovered ? Theme.c.hover : "transparent") } ToolTip.visible: hovered; ToolTip.text: bp.tr("Check now"); onClicked: Core.cmd({cmd: "check_new_episodes"}) }
-                FlatButton { kind: "circular"; glyph: "clearall"; enabled: bp.items.length > 0; background: Rectangle { radius: 17; color: parent.down ? Theme.c.selected : (parent.hovered ? Theme.c.hover : "transparent"); opacity: parent.enabled ? 1 : 0.4 } ToolTip.visible: hovered; ToolTip.text: bp.tr("Clear all"); onClicked: Core.cmd({cmd: "clear_all_notices"}) }
+                FlatButton { kind: "circular"; glyph: "refresh"; background: Rectangle { radius: 17; color: parent.down ? Theme.c.selected : (parent.hovered ? Theme.c.hover : "transparent") } ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: bp.tr("Check now"); onClicked: Core.cmd({cmd: "check_new_episodes"}) }
+                FlatButton { kind: "circular"; glyph: "clearall"; enabled: bp.items.length > 0; background: Rectangle { radius: 17; color: parent.down ? Theme.c.selected : (parent.hovered ? Theme.c.hover : "transparent"); opacity: parent.enabled ? 1 : 0.4 } ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: bp.tr("Clear all"); onClicked: Core.cmd({cmd: "clear_all_notices"}) }
             }
         }
         Text { visible: bp.items.length === 0; width: parent.width; topPadding: 14; bottomPadding: 14; horizontalAlignment: Text.AlignHCenter; text: bp.tr("Nothing new."); color: Theme.c.textDim; font.pixelSize: 15; font.family: Theme.type.family }
@@ -124,7 +124,7 @@ Popover {
                             visible: row.banner && rowHover.hovered
                             anchors { right: parent.right; rightMargin: 4; top: parent.top; topMargin: 4 }
                             kind: "flatround"; glyph: "close"; iconSize: 14; implicitWidth: 26; implicitHeight: 26
-                            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: bp.tr("Remove")
+                            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: bp.tr("Remove")
                             onClicked: Core.cmd({cmd: "dismiss_notice", id: row.n.id})
                         }
                     }

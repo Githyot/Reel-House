@@ -44,7 +44,7 @@ Column {
             id: gear
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             kind: "plain"; glyph: "settings"; iconSize: 16; implicitHeight: 32
-            ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: jc.tr("Jlab settings…")
+            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 400; ToolTip.text: jc.tr("Jlab settings…")
             onClicked: jc.settings()
         }
         SheetSegments {
@@ -113,7 +113,7 @@ Column {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: jc.look(tile.modelData.w)
                 }
-                ToolTip.visible: ta.containsMouse && (tile.modelData.tip || "") !== "" && !tile.gap
+                ToolTip.visible: !Theme.mobile && (ta.containsMouse && (tile.modelData.tip || "") !== "" && !tile.gap)
                 ToolTip.delay: 300
                 ToolTip.text: tile.modelData.tip || ""
             }
@@ -203,7 +203,7 @@ Column {
                 FlatButton {
                     anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
                     kind: "plain"; glyph: "close"; iconSize: 14; implicitHeight: 30
-                    ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: jc.tr("Remove")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 400; ToolTip.text: jc.tr("Remove")
                     onClicked: Core.cmd({cmd: "jlab_unlook", nid: jc.jlab.nid, word: modelData.word})
                 }
             }

@@ -111,7 +111,7 @@ Rectangle {
         Rectangle { visible: sw.chosen; anchors.fill: parent; anchors.margins: -4; radius: width / 2; color: "transparent"; border.width: 2; border.color: Theme.c.accent }
         Text { visible: sw.col === ""; anchors.centerIn: parent; text: "∅"; color: Theme.c.textDim; font.pixelSize: 12 }
         MouseArea { id: swArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sw.picked() }
-        ToolTip.visible: sw.tip !== "" && swArea.containsMouse
+        ToolTip.visible: !Theme.mobile && (sw.tip !== "" && swArea.containsMouse)
         ToolTip.text: sw.tip
     }
     property var fmt: ({})
@@ -190,7 +190,7 @@ Rectangle {
                     focusPolicy: Qt.NoFocus
                     text: ep.trBusy ? ep.tr("Translating…") : ep.tr("Translate")
                     enabled: ep.on && !ep.trBusy && (ep.it.original || "").trim() !== ""
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: ep.tr("Translate the original text now")
                     onClicked: ep.translateNow()
                 }
@@ -203,7 +203,7 @@ Rectangle {
             Tool { text: "I"; what: "italic"; on: ep.fmt.italic === true; font.italic: true }
             Tool { text: "U"; what: "underline"; on: ep.fmt.underline === true; font.underline: true }
             Tool { text: "S"; what: "strike"; on: ep.fmt.strike === true; font.strikeout: true }
-            Tool { text: "⌫"; what: "clear"; ToolTip.visible: hovered; ToolTip.text: ep.tr("Remove the formatting") }
+            Tool { text: "⌫"; what: "clear"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ep.tr("Remove the formatting") }
             Item { width: 8; height: 32 }
             Item {
                 width: hlRow.implicitWidth; height: 32
@@ -280,7 +280,7 @@ Rectangle {
                 implicitHeight: 34
                 width: parent.width - sizeRow.width - parent.spacing
                 focusPolicy: Qt.NoFocus
-                ToolTip.visible: hovered && !fontPop.visible
+                ToolTip.visible: !Theme.mobile && (hovered && !fontPop.visible)
                 ToolTip.text: ep.tr("Font of the bubble")
                 contentItem: Item {
                     Text {
@@ -302,7 +302,7 @@ Rectangle {
                     kind: "flat"; implicitWidth: 36; implicitHeight: 34; focusPolicy: Qt.NoFocus
                     text: "A−"
                     enabled: ep.lookSize > 50
-                    ToolTip.visible: hovered; ToolTip.text: ep.tr("Smaller text")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ep.tr("Smaller text")
                     onClicked: ep.setLook("size", ep.lookSize - 10)
                 }
                 Lbl { width: 46; height: 34; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: ep.lookSize + "%"; size: 13 }
@@ -310,7 +310,7 @@ Rectangle {
                     kind: "flat"; implicitWidth: 36; implicitHeight: 34; focusPolicy: Qt.NoFocus
                     text: "A+"
                     enabled: ep.lookSize < 250
-                    ToolTip.visible: hovered; ToolTip.text: ep.tr("Bigger text")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ep.tr("Bigger text")
                     onClicked: ep.setLook("size", ep.lookSize + 10)
                 }
             }
@@ -391,8 +391,8 @@ Rectangle {
             spacing: 8
             FlatButton { kind: "suggested"; glyph: "check"; text: ep.tr("Confirm"); onClicked: ep.save(true) }
             // icons only, so the row never runs out of the panel (the names are tooltips)
-            FlatButton { kind: "flat"; glyph: "download"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: ep.tr("Save"); onClicked: ep.save(false) }
-            FlatButton { kind: "flat"; glyph: "trash"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: ep.tr("Remove"); onClicked: { ep.rd.removeBubble(ep.it.page, ep.it); ep.rd.activate(null) } }
+            FlatButton { kind: "flat"; glyph: "download"; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ep.tr("Save"); onClicked: ep.save(false) }
+            FlatButton { kind: "flat"; glyph: "trash"; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ep.tr("Remove"); onClicked: { ep.rd.removeBubble(ep.it.page, ep.it); ep.rd.activate(null) } }
         }
     }
     }

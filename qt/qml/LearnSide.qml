@@ -310,7 +310,7 @@ Column {
                 color: infoArea.containsMouse ? Theme.c.hover : "transparent"
                 LearnGlyph { anchors.centerIn: parent; name: "info"; size: 18; color: Theme.c.textDim }
                 MouseArea { id: infoArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: gemsPop.openBelow(infoBtn, true) }
-                ToolTip.visible: infoArea.containsMouse; ToolTip.delay: 400; ToolTip.text: sd.tr("How to get gems")
+                ToolTip.visible: !Theme.mobile && (infoArea.containsMouse); ToolTip.delay: 400; ToolTip.text: sd.tr("How to get gems")
             }
         }
         Lbl {

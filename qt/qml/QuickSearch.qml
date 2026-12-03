@@ -187,8 +187,8 @@ Item {
                 Keys.onEscapePressed: qs.close()
             }
             OsdButton { id: searchBtn; anchors.verticalCenter: parent.verticalCenter; kind: "accent"; pill: qs.o.ctlR >= 999; glyph: "search"; text: qs.tr("Search"); onClicked: qs.search() }
-            OsdButton { id: lensBtn; anchors.verticalCenter: parent.verticalCenter; kind: "tonal"; pill: qs.o.ctlR >= 999; glyph: "lens"; text: "Google Lens"; ToolTip.visible: hovered; ToolTip.text: qs.tr("Search with the picture on screen"); onClicked: qs.lens() }
-            OsdButton { id: closeBtn; anchors.verticalCenter: parent.verticalCenter; kind: "round"; glyph: "close"; iconSize: 16; ToolTip.visible: hovered; ToolTip.text: qs.tr("Close") + " (Esc)"; onClicked: qs.close() }
+            OsdButton { id: lensBtn; anchors.verticalCenter: parent.verticalCenter; kind: "tonal"; pill: qs.o.ctlR >= 999; glyph: "lens"; text: "Google Lens"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: qs.tr("Search with the picture on screen"); onClicked: qs.lens() }
+            OsdButton { id: closeBtn; anchors.verticalCenter: parent.verticalCenter; kind: "round"; glyph: "close"; iconSize: 16; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: qs.tr("Close") + " (Esc)"; onClicked: qs.close() }
         }
     }
     // what to search: the title or the line on screen
@@ -213,7 +213,7 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    ToolTip.visible: containsMouse
+                    ToolTip.visible: !Theme.mobile && (containsMouse)
                     ToolTip.text: modelData.text
                     onClicked: { field.text = modelData.text; field.forceActiveFocus() }
                 }
@@ -258,9 +258,9 @@ Item {
             Row {
                 id: headBtns
                 anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                OsdButton { kind: "osd"; glyph: "expand"; implicitHeight: 32; implicitWidth: 32; iconSize: 16; enabled: qpane.url !== "" && qpane.url !== "about:blank"; ToolTip.visible: hovered; ToolTip.text: qs.tr("Continue in Research mode"); onClicked: { qs.openInResearch(qpane.url); qs.showResults = false } }
-                OsdButton { kind: "osd"; glyph: "external"; implicitHeight: 32; implicitWidth: 32; iconSize: 16; enabled: qpane.url !== "" && qpane.url !== "about:blank"; ToolTip.visible: hovered; ToolTip.text: qs.tr("Open in the system browser"); onClicked: Qt.openUrlExternally(qpane.url) }
-                OsdButton { kind: "osd"; glyph: "close"; implicitHeight: 32; implicitWidth: 32; iconSize: 16; ToolTip.visible: hovered; ToolTip.text: qs.tr("Close the results"); onClicked: qs.showResults = false }
+                OsdButton { kind: "osd"; glyph: "expand"; implicitHeight: 32; implicitWidth: 32; iconSize: 16; enabled: qpane.url !== "" && qpane.url !== "about:blank"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: qs.tr("Continue in Research mode"); onClicked: { qs.openInResearch(qpane.url); qs.showResults = false } }
+                OsdButton { kind: "osd"; glyph: "external"; implicitHeight: 32; implicitWidth: 32; iconSize: 16; enabled: qpane.url !== "" && qpane.url !== "about:blank"; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: qs.tr("Open in the system browser"); onClicked: Qt.openUrlExternally(qpane.url) }
+                OsdButton { kind: "osd"; glyph: "close"; implicitHeight: 32; implicitWidth: 32; iconSize: 16; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: qs.tr("Close the results"); onClicked: qs.showResults = false }
             }
         }
         WebPane {

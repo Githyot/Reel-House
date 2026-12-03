@@ -78,8 +78,8 @@ Item {
                 Row {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     spacing: 4
-                    FlatButton { kind: "flatround"; glyph: "list"; implicitWidth: 32; implicitHeight: 32; checkable: true; checked: tp.episodes; onClicked: tp.episodes = !tp.episodes; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Show the episodes") }
-                    FlatButton { visible: !tp.docked; kind: "flatround"; glyph: "down"; implicitWidth: 32; implicitHeight: 32; onClicked: tp.minimized = true; ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Minimize") }
+                    FlatButton { kind: "flatround"; glyph: "list"; implicitWidth: 32; implicitHeight: 32; checkable: true; checked: tp.episodes; onClicked: tp.episodes = !tp.episodes; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Show the episodes") }
+                    FlatButton { visible: !tp.docked; kind: "flatround"; glyph: "down"; implicitWidth: 32; implicitHeight: 32; onClicked: tp.minimized = true; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Minimize") }
                 }
             }
             // One row per task.
@@ -140,7 +140,7 @@ Item {
                                             glyph: "close"
                                             implicitWidth: 26
                                             implicitHeight: 26
-                                            ToolTip.visible: hovered
+                                            ToolTip.visible: !Theme.mobile && (hovered)
                                             ToolTip.text: Core.tr(Core.uiLang, "Cancel this episode")
                                             onClicked: Core.cmd({cmd: "cancel_task", key: epRow.modelData.key})
                                         }
@@ -155,7 +155,7 @@ Item {
                             glyph: "close"
                             implicitWidth: 34
                             implicitHeight: 34
-                            ToolTip.visible: hovered
+                            ToolTip.visible: !Theme.mobile && (hovered)
                             ToolTip.text: Core.tr(Core.uiLang, "Cancel")
                             onClicked: Core.cmd({cmd: "cancel_task", key: modelData.key})
                         }
@@ -270,7 +270,7 @@ Item {
         }
         Icon { anchors.centerIn: parent; name: "download"; size: 18 }
         MouseArea { id: ringArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: tp.minimized = false }
-        ToolTip.visible: ringArea.containsMouse
+        ToolTip.visible: !Theme.mobile && (ringArea.containsMouse)
         ToolTip.text: Core.tr(Core.uiLang, "Background tasks")
     }
 }

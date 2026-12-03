@@ -22,7 +22,7 @@ Item {
         kind: Theme.look === "android" || Theme.look === "apple" ? "flatround" : "flat"
         glyph: "left"; iconSize: 22
         implicitWidth: 40; implicitHeight: 40
-        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: sh.tr("Back") + " (Esc)"
+        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: sh.tr("Back") + " (Esc)"
         onClicked: sh.back()
     }
     Column {

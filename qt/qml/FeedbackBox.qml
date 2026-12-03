@@ -55,12 +55,12 @@ Popup {
                 id: send
                 kind: "suggested"; glyph: "check"; text: Core.tr(Core.uiLang, "Send")
                 enabled: note.text.trim() !== ""
-                ToolTip.visible: hovered; ToolTip.text: "Ctrl+Enter"
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: "Ctrl+Enter"
                 onClicked: { Core.cmd({cmd: "feedback_add", text: note.text, place: box.place}); note.text = ""; box.close() }
             }
             FlatButton {
                 kind: "flat"; glyph: "folder"; implicitWidth: 40
-                ToolTip.visible: hovered; ToolTip.text: Core.tr(Core.uiLang, "Open Feedback.log")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: Core.tr(Core.uiLang, "Open Feedback.log")
                 onClicked: Core.cmd({cmd: "feedback_open"})
             }
         }

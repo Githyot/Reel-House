@@ -53,7 +53,7 @@ Column {
             kind: "flat"; glyph: vslider.value === 0 ? "mute" : "volume"
             anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
             implicitWidth: 32; implicitHeight: 32
-            ToolTip.visible: hovered; ToolTip.text: ss.tr("Volume of the card sounds and clips")
+            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: ss.tr("Volume of the card sounds and clips")
             property real before: 100
             onClicked: {
                 if (vslider.value > 0) { before = vslider.value; vslider.value = 0 }
@@ -117,7 +117,7 @@ Column {
                     }
                 }
                 MouseArea { id: boxArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: ss.openTime() }
-                ToolTip.visible: boxArea.containsMouse && ss.narrow
+                ToolTip.visible: !Theme.mobile && (boxArea.containsMouse && ss.narrow)
                 ToolTip.text: box.modelData.l + ": " + ss.dur(box.modelData.v)
             }
         }

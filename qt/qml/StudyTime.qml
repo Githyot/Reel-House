@@ -111,7 +111,7 @@ Item {
         FlatButton {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             kind: "plain"; glyph: "download"; text: tp.cw < 520 ? "" : tp.tr("Export")
-            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: tp.tr("Export study time (CSV)")
+            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: tp.tr("Export study time (CSV)")
             onClicked: csvDlg.open()
         }
     }
@@ -169,7 +169,7 @@ Item {
                             cursorShape: tile.modelData.p !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: if (tile.modelData.p !== "") tp.show(tile.modelData.p, 0)
                         }
-                        ToolTip.visible: tile.index === 4 && tileArea.containsMouse
+                        ToolTip.visible: !Theme.mobile && (tile.index === 4 && tileArea.containsMouse)
                         ToolTip.text: tp.tr("Longest streak") + ": " + (tp.st.longest || 0)
                     }
                 }
@@ -206,13 +206,13 @@ Item {
                                 spacing: 2
                                 FlatButton {
                                     kind: "flat"; glyph: "left"; implicitWidth: 36; implicitHeight: 34
-                                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: tp.tr("Earlier")
+                                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: tp.tr("Earlier")
                                     onClicked: tp.show(tp.period, tp.offset - 1)
                                 }
                                 FlatButton {
                                     kind: "flat"; glyph: "right"; implicitWidth: 36; implicitHeight: 34
                                     enabled: tp.offset < 0
-                                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: tp.tr("Later")
+                                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: tp.tr("Later")
                                     onClicked: tp.show(tp.period, tp.offset + 1)
                                 }
                             }
@@ -286,7 +286,7 @@ Item {
                                         color: bar.b.current === true ? Theme.c.accentText : Theme.c.textDim
                                         font.pixelSize: 11; font.weight: bar.b.current === true ? Font.Bold : Font.Normal; font.family: Theme.type.family
                                     }
-                                    ToolTip.visible: barHover.hovered
+                                    ToolTip.visible: !Theme.mobile && (barHover.hovered)
                                     ToolTip.text: tp.barName(bar.index) + ": " + tp.dur(bar.b.secs)
                                 }
                             }

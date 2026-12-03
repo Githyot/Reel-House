@@ -166,7 +166,7 @@ Popup {
                 kind: Theme.look === "android" || Theme.look === "apple" ? "flatround" : "flat"
                 glyph: sb.deckOpen ? "left" : "close"; iconSize: 20
                 implicitWidth: 40; implicitHeight: 40
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: (sb.deckOpen ? sb.tr("Back") : sb.tr("Close")) + " (Esc)"
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: (sb.deckOpen ? sb.tr("Back") : sb.tr("Close")) + " (Esc)"
                 onClicked: sb.back()
             }
             Column {
@@ -191,7 +191,7 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     kind: "plain"; glyph: "download"; text: sb.wide ? sb.tr("Import offline") : ""
                     enabled: sb.st.importing !== true
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: sb.tr("Add a deck file you downloaded (.apkg, .colpkg)")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: sb.tr("Add a deck file you downloaded (.apkg, .colpkg)")
                     onClicked: offline.open()
                 }
             }
@@ -282,7 +282,7 @@ Popup {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                     kind: "plain"; glyph: "list"
                     text: sb.width >= 640 ? sb.tr(sb.sortNames[sb.sortKey] || "Rating") : ""
-                    ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: sb.tr("Order")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: sb.tr("Order")
                     onClicked: sortMenu.openBelow(sortBtn, true)
                 }
             }
@@ -389,7 +389,7 @@ Popup {
                         kind: "flatround"; glyph: "plus"; iconSize: 20
                         implicitWidth: 40; implicitHeight: 40
                         enabled: !sb.busy && sb.st.importing !== true
-                        ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: sb.tr("Add to my decks")
+                        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: sb.tr("Add to my decks")
                         onClicked: sb.add(card.r.id)
                     }
                 }
@@ -589,7 +589,7 @@ Popup {
                                                 required property int index
                                                 kind: "flatround"; glyph: "volume"; iconSize: 16
                                                 implicitWidth: 34; implicitHeight: 34
-                                                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: sb.tr("Play the sound")
+                                                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: sb.tr("Play the sound")
                                                 onClicked: Core.cmd({cmd: "shared_play", url: smp.s.sounds[index]})
                                             }
                                         }

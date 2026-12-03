@@ -55,7 +55,7 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     kind: "flatround"
                     glyph: "undo"
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: Core.tr(Core.uiLang, "Back to the default key")
                     onClicked: Core.cmd({cmd: "set_shortcut", id: modelData.id, key: modelData.default})
                 }

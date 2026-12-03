@@ -354,7 +354,7 @@ Rectangle {
                         text: pieces.length > 0 ? rp.mixHtml(pieces, p.heading ? 0 : Math.max(0, rp.indentChars)) : (p.heading || rp.indentChars <= 0 ? "" : " ".repeat(rp.indentChars)) + shown
                         textFormat: pieces.length > 0 ? Text.RichText : Text.PlainText
                         // the original word of a swapped one, on hover
-                        ToolTip.visible: hoveredLink !== ""
+                        ToolTip.visible: !Theme.mobile && (hoveredLink !== "")
                         ToolTip.text: rp.tipOf(hoveredLink)
                         onLinkHovered: function(link) { if (link !== "") rp.peek() }
                         wrapMode: Text.Wrap
@@ -522,7 +522,7 @@ Rectangle {
         implicitHeight: rp.inSide ? 36 : 40
         alignStart: rp.sideLabels
         text: rp.sideLabels ? label : ""
-        ToolTip.visible: hovered && !rp.sideLabels
+        ToolTip.visible: !Theme.mobile && (hovered && !rp.sideLabels)
         ToolTip.text: label
     }
         Grid {
@@ -555,7 +555,7 @@ Rectangle {
                 kind: rp.trTarget !== "" ? "suggested" : "flat"
                 glyph: "translate"
                 label: rp.tr("Translate the chapter")
-                ToolTip.visible: hovered && !trPop.visible && !rp.sideLabels
+                ToolTip.visible: !Theme.mobile && (hovered && !trPop.visible && !rp.sideLabels)
                 onClicked: if (rp.inSide) trPop.openRight(trBtn); else trPop.openBelow(trBtn, true)
             }
             FlatButton {
@@ -565,7 +565,7 @@ Rectangle {
                 width: rp.inSide ? rp.sideSlot.width : implicitWidth
                 implicitWidth: aaRow.implicitWidth + 20
                 implicitHeight: rp.inSide ? 36 : 40
-                ToolTip.visible: hovered && !lookSheet.visible && !rp.sideLabels
+                ToolTip.visible: !Theme.mobile && (hovered && !lookSheet.visible && !rp.sideLabels)
                 ToolTip.text: rp.tr("How the text looks")
                 contentItem: Item {
                     implicitWidth: aaRow.implicitWidth

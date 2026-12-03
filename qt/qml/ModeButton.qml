@@ -36,7 +36,7 @@ Rectangle {
     Behavior on scale { NumberAnimation { duration: 90 } }
     Glass { visible: mb.liquid && !mb.on && mb.enabledBtn; anchors.fill: parent; radius: width / 2; level: "thin"; solid: "#801c1c1e" }
     Icon { anchors.centerIn: parent; name: mb.glyph; size: Math.round(mb.diameter / 2); color: mb.on ? (Theme.c.accentFg || "#ffffff") : (mb.ps === "m3" ? Theme.c.text : "#ffffff") }
-    MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; enabled: mb.enabledBtn; cursorShape: Qt.PointingHandCursor; onClicked: mb.clicked(); onPressAndHold: if (Theme.touch && mb.tip !== "") mb.ToolTip.show(mb.tip, 2500) }
-    ToolTip.visible: ma.containsMouse && tip !== ""
+    MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; enabled: mb.enabledBtn; cursorShape: Qt.PointingHandCursor; onClicked: mb.clicked(); onPressAndHold: if (Theme.touch && Qt.platform.os !== "ios" && mb.tip !== "") mb.ToolTip.show(mb.tip, 2500) }
+    ToolTip.visible: !Theme.mobile && (ma.containsMouse && tip !== "")
     ToolTip.text: tip
 }

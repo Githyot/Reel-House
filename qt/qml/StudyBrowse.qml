@@ -65,7 +65,7 @@ Item {
             kind: "plain"; glyph: "list"
             text: br.wide ? (br.did === 0 ? br.tr("All decks") : br.deckName(br.did).split("::").pop()) : ""
             implicitWidth: br.wide ? Math.min(240, contentItem.implicitWidth + 36) : 40
-            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: br.tr("Deck")
+            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: br.tr("Deck")
             onClicked: deckMenu.openBelow(deckBtn, true)
         }
     }

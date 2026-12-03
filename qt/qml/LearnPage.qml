@@ -154,7 +154,7 @@ Item {
             Text { visible: sc.label !== ""; text: sc.label; color: sc.glyph !== "" ? sc.tone : Theme.c.text; font.pixelSize: 15; font.weight: Font.Bold; font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
         }
         MouseArea { id: scArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: sc.activated() }
-        ToolTip.visible: scArea.containsMouse && sc.tip !== ""; ToolTip.delay: 400; ToolTip.text: sc.tip
+        ToolTip.visible: !Theme.mobile && (scArea.containsMouse && sc.tip !== ""); ToolTip.delay: 400; ToolTip.text: sc.tip
     }
 
     // ---------- choosing the course ----------
@@ -324,7 +324,7 @@ Item {
                                     Text { text: (unitItem.level >= 2 ? lp.tr("Replay legendary") : lp.tr("Go legendary")) + "  +" + ((lp.ln.gem_rules || {}).xp_legendary || 40) + " XP"; color: lp.cLegend; font.pixelSize: 13; font.weight: Font.Bold; font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
                                 }
                                 MouseArea { id: legArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lp.cmd({cmd: "learn_start", lesson: "legendary-" + unitItem.u.id}) }
-                                ToolTip.visible: legArea.containsMouse; ToolTip.delay: 500; ToolTip.text: lp.tr("Every word and sentence of the unit in one harder round")
+                                ToolTip.visible: !Theme.mobile && (legArea.containsMouse); ToolTip.delay: 500; ToolTip.text: lp.tr("Every word and sentence of the unit in one harder round")
                             }
                         }
                         // the level badge: progress, a crown when finished, a purple crown when legendary

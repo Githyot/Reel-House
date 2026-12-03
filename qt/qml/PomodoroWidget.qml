@@ -62,7 +62,7 @@ Item {
                 id: gear
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 kind: "flat"; glyph: pw.settingsOpen ? "check" : "settings"; implicitWidth: pw.side ? 30 : 36; implicitHeight: implicitWidth; iconSize: pw.side ? 16 : 18
-                ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: pw.settingsOpen ? pw.tr("Done") : pw.tr("Pomodoro settings")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 500; ToolTip.text: pw.settingsOpen ? pw.tr("Done") : pw.tr("Pomodoro settings")
                 onClicked: if (pw.side) sidePrefs.openRight(gear); else pw.settingsOpen = !pw.settingsOpen
             }
             // in the sidebar the settings would not fit: they open beside it, in a full timer
@@ -152,7 +152,7 @@ Item {
             FlatButton {
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "circular"; glyph: "refresh"; iconSize: 16
-                ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: pw.p.fresh === true && !pw.running ? pw.tr("Start the cycle over") : pw.tr("Reset")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 400; ToolTip.text: pw.p.fresh === true && !pw.running ? pw.tr("Start the cycle over") : pw.tr("Reset")
                 onClicked: pw.op("reset")
             }
             FlatButton {
@@ -164,13 +164,13 @@ Item {
                 text: pw.side ? "" : label
                 implicitWidth: pw.side ? 44 : Math.max(130, contentItem.implicitWidth + 40)
                 implicitHeight: pw.side ? 44 : 40
-                ToolTip.visible: pw.side && hovered; ToolTip.delay: 400; ToolTip.text: label
+                ToolTip.visible: !Theme.mobile && (pw.side && hovered); ToolTip.delay: 400; ToolTip.text: label
                 onClicked: pw.op("toggle")
             }
             FlatButton {
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "circular"; glyph: "next"; iconSize: 16
-                ToolTip.visible: hovered; ToolTip.delay: 400; ToolTip.text: pw.phase === "focus" ? pw.tr("Skip to the break") : pw.tr("Skip the break")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 400; ToolTip.text: pw.phase === "focus" ? pw.tr("Skip to the break") : pw.tr("Skip the break")
                 onClicked: pw.op("skip")
             }
         }

@@ -49,7 +49,7 @@ Item {
         glyph: shown ? "eyeoff" : "eye"
         implicitWidth: 34
         implicitHeight: 34
-        ToolTip.visible: hovered
+        ToolTip.visible: !Theme.mobile && (hovered)
         ToolTip.text: shown ? Core.tr(Core.uiLang, "Hide") : Core.tr(Core.uiLang, "Show")
         onClicked: shown = !shown
     }

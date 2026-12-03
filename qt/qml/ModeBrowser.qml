@@ -263,7 +263,7 @@ Item {
                 id: sideAdd
                 anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
                 kind: "flat"; glyph: "plus"; implicitWidth: 30; implicitHeight: 30
-                ToolTip.visible: hovered
+                ToolTip.visible: !Theme.mobile && (hovered)
                 ToolTip.text: root.tr("Add category")
                 onClicked: catPrompt.open()
             }
@@ -518,7 +518,7 @@ Item {
                                             checkable: true
                                             checked: root.pins.indexOf(src.id) >= 0
                                             glyph: "pin"
-                                            ToolTip.visible: hovered
+                                            ToolTip.visible: !Theme.mobile && (hovered)
                                             ToolTip.text: checked ? root.tr("Unpin") : root.tr("Pin to the top")
                                             onClicked: root.togglePin(src.id)
                                         }
@@ -551,7 +551,7 @@ Item {
                     id: allBack
                     anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
                     kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: root.tr("Back to the sources")
                     onClicked: root.closeSearchAll()
                 }
@@ -678,7 +678,7 @@ Item {
                     id: brBack
                     anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
                     kind: "flat"; glyph: "left"; iconSize: 22; implicitWidth: 40
-                    ToolTip.visible: hovered
+                    ToolTip.visible: !Theme.mobile && (hovered)
                     ToolTip.text: root.tr("Back to the sources")
                     onClicked: root.browsing = false
                 }
@@ -828,7 +828,7 @@ Item {
                                         kind: "plain"
                                         implicitWidth: 36; implicitHeight: 36
                                         glyph: "play"
-                                        ToolTip.visible: hovered
+                                        ToolTip.visible: !Theme.mobile && (hovered)
                                         ToolTip.text: root.isManga ? root.tr("Continue reading") : root.tr("Continue reading")
                                         onClicked: { root.autoRead = h.chapterId; root.openSeries({id: h.seriesId, title: h.title, cover: h.cover}) }
                                     }
@@ -867,7 +867,7 @@ Item {
             kind: root.catsOpen ? "plain" : "flat"
             glyph: "bookmark"
             implicitWidth: 40
-            ToolTip.visible: hovered
+            ToolTip.visible: !Theme.mobile && (hovered)
             ToolTip.text: root.tr("Categories")
             onClicked: root.catsOpen = !root.catsOpen
         }
@@ -875,17 +875,17 @@ Item {
             id: addBtn
             visible: root.tab === "library" && !root.isManga
             kind: "flat"; glyph: "plus"; implicitWidth: 40
-            ToolTip.visible: hovered && !addMenu.visible
+            ToolTip.visible: !Theme.mobile && (hovered && !addMenu.visible)
             ToolTip.text: root.tr("Add a book")
             onClicked: addMenu.openBelow(addBtn, true)
         }
-        FlatButton { visible: root.tab === "library" && root.isManga; kind: "flat"; glyph: "refresh"; implicitWidth: 40; ToolTip.visible: hovered; ToolTip.text: root.tr("Look for new chapters"); onClicked: Core.cmd({cmd: "manga_refresh_library"}) }
+        FlatButton { visible: root.tab === "library" && root.isManga; kind: "flat"; glyph: "refresh"; implicitWidth: 40; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: root.tr("Look for new chapters"); onClicked: Core.cmd({cmd: "manga_refresh_library"}) }
         FlatButton {
             visible: root.tab !== "explore"
             kind: (root.tab === "library" ? root.searchOn : root.hisSearchOn) ? "plain" : "flat"
             glyph: "search"
             implicitWidth: 40
-            ToolTip.visible: hovered
+            ToolTip.visible: !Theme.mobile && (hovered)
             ToolTip.text: root.tab === "library" ? root.tr("Search the library") : root.tr("Search the history")
             onClicked: root.doSearch()
         }

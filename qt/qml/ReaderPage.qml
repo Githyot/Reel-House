@@ -216,7 +216,7 @@ Item {
                     anchors.margins: -4
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    ToolTip.visible: containsMouse
+                    ToolTip.visible: !Theme.mobile && (containsMouse)
                     ToolTip.text: pg.rd.tr("Quiz me")
                     onClicked: pg.rd.openQuiz(bub.it.original || "", (bub.it.html || "") !== "" ? pg.plain(bub.it.html) : (bub.it.mt || ""))
                 }

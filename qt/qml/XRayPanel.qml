@@ -248,7 +248,7 @@ Item {
         color: globeHover.hovered || xr.searchOpen ? "#f2303030" : (xr.ps === "glass" ? "#b31c1c22" : "#d9202024")
         border.width: 1; border.color: xr.searchOpen ? xr.accent : xr.panelBorder
         Icon { anchors.centerIn: parent; name: "globe"; size: 16; color: "#ffffff" }
-        ToolTip.visible: globeHover.hovered && !xr.searchOpen; ToolTip.delay: 900; ToolTip.text: xr.tr("Quick search and Google Lens")
+        ToolTip.visible: !Theme.mobile && (globeHover.hovered && !xr.searchOpen); ToolTip.delay: 900; ToolTip.text: xr.tr("Quick search and Google Lens")
         HoverHandler { id: globeHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && !xr.searchOpen) globeDelay.restart(); else globeDelay.stop() }
         // a pointer only passing by does not open it
         Timer { id: globeDelay; interval: 350; onTriggered: if (globeHover.hovered && !xr.searchOpen) xr.searchAsked(false) }
@@ -290,7 +290,7 @@ Item {
                     anchors { right: closeBtn.left; rightMargin: 2; verticalCenter: parent.verticalCenter }
                     kind: "osd"; glyph: "message"; iconSize: 17; implicitHeight: 34; implicitWidth: 34
                     active: feedbackBox.opened
-                    ToolTip.visible: hovered && !feedbackBox.opened; ToolTip.delay: 600; ToolTip.text: xr.tr("Send feedback")
+                    ToolTip.visible: !Theme.mobile && (hovered && !feedbackBox.opened); ToolTip.delay: 600; ToolTip.text: xr.tr("Send feedback")
                     onClicked: { if (feedbackBox.opened) feedbackBox.close(); else feedbackBox.open() }
                 }
                 // writing the note pins the panel: opened by hover only, it would slide away as the pointer leaves it
@@ -307,7 +307,7 @@ Item {
                     radius: xr.ps === "fluent" ? 4 : (xr.ps === "adw" ? (Theme.shape.control || 6) + 2 : height / 2)
                     color: "#1fffffff"
                     border.width: xr.ps === "m3" ? 1 : 0; border.color: "#8fffffff"
-                    ToolTip.visible: srcHover.hovered; ToolTip.delay: 600; ToolTip.text: xr.tr("Pick where the cast and trivia come from")
+                    ToolTip.visible: !Theme.mobile && (srcHover.hovered); ToolTip.delay: 600; ToolTip.text: xr.tr("Pick where the cast and trivia come from")
                     HoverHandler { id: srcHover }
                     Row {
                         id: srcRow
@@ -490,7 +490,7 @@ Item {
                         FlatButton {
                             kind: "osd"; iconSize: 18; implicitHeight: 34; implicitWidth: 34
                             glyph: xr.tv.muted === true || (xr.tv.volume || 0) <= 0 ? "mute" : "volume"
-                            ToolTip.visible: hovered; ToolTip.text: xr.tr("Mute")
+                            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: xr.tr("Mute")
                             onClicked: { Core.cmd({cmd: "theme_volume", mute: !(xr.tv.muted === true)}); xr.refreshTv() }
                         }
                         // volume: a short line, the wheel works too
@@ -511,7 +511,7 @@ Item {
                                 onPositionChanged: function(m) { if (pressed) setAt(m.x) }
                                 onWheel: function(w) { Core.cmd({cmd: "theme_volume", volume: Math.max(0, Math.min(100, (xr.tv.volume || 0) + (w.angleDelta.y > 0 ? 5 : -5)))}); xr.refreshTv() }
                             }
-                            ToolTip.visible: volHover.hovered; ToolTip.text: xr.tr("Volume")
+                            ToolTip.visible: !Theme.mobile && (volHover.hovered); ToolTip.text: xr.tr("Volume")
                             HoverHandler { id: volHover }
                         }
                         Text { anchors.verticalCenter: parent.verticalCenter; leftPadding: 8; text: xr.fmt(seekLine.dragging ? seekLine.dragFrac * seekLine.dur : (xr.tv.pos || 0)) + " / " + xr.fmt(seekLine.dur); color: "#b3ffffff"; font.pixelSize: 11; font.family: xr.family; font.features: ({ "tnum": 1 }) }
@@ -519,7 +519,7 @@ Item {
                     FlatButton {
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                         kind: "osd"; glyph: "close"; iconSize: 18; implicitHeight: 34; implicitWidth: 34
-                        ToolTip.visible: hovered; ToolTip.text: xr.tr("Close the video")
+                        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: xr.tr("Close the video")
                         onClicked: { Core.cmd({cmd: "theme_stop"}); tvView.clearFrame(); xr.refreshTv() }
                     }
                 }
@@ -631,7 +631,7 @@ Item {
                 id: sm
                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                 onClicked: xr.playSong(it)
-                ToolTip.visible: containsMouse; ToolTip.delay: 600; ToolTip.text: xr.tr("Play in the X-Ray")
+                ToolTip.visible: !Theme.mobile && (containsMouse); ToolTip.delay: 600; ToolTip.text: xr.tr("Play in the X-Ray")
             }
         }
         component Fact: Rectangle {
@@ -698,7 +698,7 @@ Item {
                         glyph: "lens"; iconSize: 16; implicitHeight: 34
                         text: xr.lensBusy ? xr.tr("Asking Google Lens…") : (xr.lensDone ? xr.tr("Look again") : xr.tr("Who's in this scene?"))
                         enabled: !xr.lensBusy
-                        ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: xr.tr("Sends the frame on screen to Google Lens and finds the characters and actors it names")
+                        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 600; ToolTip.text: xr.tr("Sends the frame on screen to Google Lens and finds the characters and actors it names")
                         onClicked: xr.askLens()
                     }
                     BusyIndicator { anchors { left: lensBtn.right; leftMargin: 6; verticalCenter: parent.verticalCenter } width: 22; height: 22; running: xr.lensBusy; visible: running }
@@ -711,7 +711,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             checked: xr.lensAuto
                             onToggled: function(on) { xr.lensAutoPick = on; Core.cmd({cmd: "set_setting", path: "general.xray_lens_auto", value: on}) }
-                            ToolTip.visible: autoHover.hovered; ToolTip.delay: 600; ToolTip.text: xr.tr("Ask Google Lens by itself each time the X-Ray opens")
+                            ToolTip.visible: !Theme.mobile && (autoHover.hovered); ToolTip.delay: 600; ToolTip.text: xr.tr("Ask Google Lens by itself each time the X-Ray opens")
                             HoverHandler { id: autoHover }
                         }
                     }
@@ -762,7 +762,7 @@ Item {
                             readonly property var it: xr.allTrailers[index] || ({})
                             kind: "osd"; glyph: "play"; iconSize: 14; implicitHeight: 30
                             text: xr.tr("Trailer") + " " + (index + 1)
-                            ToolTip.visible: hovered; ToolTip.delay: 600; ToolTip.text: it.name || ""
+                            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.delay: 600; ToolTip.text: it.name || ""
                             onClicked: xr.playSong(it)
                         }
                     }

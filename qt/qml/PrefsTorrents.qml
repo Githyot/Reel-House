@@ -38,7 +38,7 @@ Column {
                 kind: "destructive"
                 text: Core.tr(Core.uiLang, "Clear")
                 implicitHeight: 34
-                ToolTip.visible: hovered
+                ToolTip.visible: !Theme.mobile && (hovered)
                 ToolTip.text: Core.tr(Core.uiLang, "Deletes the streaming cache. What you chose to keep stays.")
                 onClicked: Core.cmd({cmd: "clear_torrent_cache"})
             }

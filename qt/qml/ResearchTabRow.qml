@@ -80,7 +80,7 @@ Rectangle {
         property real startY: 0
         property int pressedId: 0
         property bool dragging: false
-        ToolTip.visible: containsMouse && !dragging && (row.compact || (row.tab.title || "").length > 26)
+        ToolTip.visible: !Theme.mobile && (containsMouse && !dragging && (row.compact || (row.tab.title || "").length > 26))
         ToolTip.text: row.tab.title || row.tab.url || ""
         ToolTip.delay: 600
         onPressed: function(m) { startY = m.y; dragging = false; pressedId = row.tab.id || 0 }
@@ -115,7 +115,7 @@ Rectangle {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            ToolTip.visible: containsMouse
+            ToolTip.visible: !Theme.mobile && (containsMouse)
             ToolTip.text: Core.tr(Core.uiLang, "Close tab") + " (Ctrl+W)"
             onClicked: row.closeRequested()
         }

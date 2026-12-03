@@ -495,7 +495,7 @@ Item {
                         Icon { name: "down"; size: 14; color: Theme.c.textDim; anchors.verticalCenter: parent.verticalCenter }
                     }
                     MouseArea { id: aiArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: aiMenu.openBelow(parent, false) }
-                    ToolTip.visible: aiArea.containsMouse && (kp.k.aiMissing || "") !== ""
+                    ToolTip.visible: !Theme.mobile && (aiArea.containsMouse && (kp.k.aiMissing || "") !== "")
                     ToolTip.text: kp.tr(kp.k.aiMissing || "")
                 }
                 Field {
@@ -630,7 +630,7 @@ Item {
                         FlatButton {
                             anchors { right: parent.right; top: parent.top; margins: 10 }
                             kind: "suggested"; glyph: "play"; implicitWidth: 34; implicitHeight: 30
-                            ToolTip.visible: hovered; ToolTip.text: kp.tr("Start the scene")
+                            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Start the scene")
                             onClicked: kp.start({mode: "custom", custom: kp.ownScene.slice(0, 3)})
                         }
                     }
@@ -688,7 +688,7 @@ Item {
                                 Row { spacing: 6; Lbl { text: lsCard.modelData.icon; size: 18 } Lbl { text: (lsCard.index + 1) + "."; dim: true; size: 12; anchors.verticalCenter: parent.verticalCenter } }
                                 Lbl { width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: kp.tr(lsCard.modelData.title); bold: true; size: 13 }
                             }
-                            ToolTip.visible: lsCard.hot; ToolTip.delay: 500; ToolTip.text: kp.tr(lsCard.modelData.goal)
+                            ToolTip.visible: !Theme.mobile && (lsCard.hot); ToolTip.delay: 500; ToolTip.text: kp.tr(lsCard.modelData.goal)
                         }
                     }
                 }
@@ -752,7 +752,7 @@ Item {
                 FlatButton {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 10 }
                     kind: "flat"; glyph: "trash"; implicitWidth: 36; implicitHeight: 34
-                    ToolTip.visible: hovered; ToolTip.text: kp.tr("Delete this conversation")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Delete this conversation")
                     onClicked: Core.cmd({cmd: "kaiwa_delete", id: hCard.modelData.id})
                 }
             }
@@ -859,7 +859,7 @@ Item {
                 id: backBtn
                 anchors.verticalCenter: parent.verticalCenter
                 kind: "flat"; glyph: "left"; implicitWidth: 38; implicitHeight: 36
-                ToolTip.visible: hovered; ToolTip.text: kp.tr("Back to Conversation")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Back to Conversation")
                 onClicked: Core.cmd({cmd: "kaiwa_open", id: 0})
                 PadMark { visible: kp.padActive; ps: kp.padPs; button: "B" }
             }
@@ -882,7 +882,7 @@ Item {
                         glyph: optBtn.modelData.l === "" ? optBtn.modelData.g : ""
                         text: optBtn.modelData.l
                         implicitWidth: 38; implicitHeight: 34
-                        ToolTip.visible: hovered; ToolTip.text: kp.tr(optBtn.modelData.t)
+                        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr(optBtn.modelData.t)
                         onClicked: {
                             kp.set(optBtn.modelData.k, !on)
                             // a spoken session: the lines heard get their reading / translation now
@@ -902,7 +902,7 @@ Item {
                     kind: on ? "suggested" : "flat"; glyph: "repeat"
                     text: kp.wide ? kp.tr("Hands-free") : ""
                     implicitHeight: 34
-                    ToolTip.visible: hovered; ToolTip.text: kp.tr("Hands-free: after each answer the microphone opens again by itself")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Hands-free: after each answer the microphone opens again by itself")
                     onClicked: { kp.set("kaiwa_handsfree", !on); kp.hfPaused = false; kp.hfEmpty = 0; if (on) kp.hfArmed = false }
                 }
                 FlatButton {
@@ -910,7 +910,7 @@ Item {
                     readonly property bool on: kp.g.kaiwa_voice === true
                     kind: on ? "suggested" : "flat"; glyph: on ? "volume" : "mute"
                     implicitWidth: 38; implicitHeight: 34
-                    ToolTip.visible: hovered; ToolTip.text: kp.tr("Read the tutor's messages aloud")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Read the tutor's messages aloud")
                     onClicked: kp.set("kaiwa_voice", !on)
                 }
                 FlatButton {
@@ -918,14 +918,14 @@ Item {
                     readonly property bool on: kp.g.kaiwa_check !== false
                     kind: on ? "suggested" : "flat"; glyph: "check"
                     implicitWidth: 38; implicitHeight: 34
-                    ToolTip.visible: hovered; ToolTip.text: kp.tr("Check each of my messages")
+                    ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Check each of my messages")
                     onClicked: kp.set("kaiwa_check", !on)
                 }
                 FlatButton {
                     visible: !talk.ended
                     kind: "flat"; glyph: "close"; text: kp.wide ? kp.tr("End") : ""
                     implicitHeight: 34
-                    ToolTip.visible: hovered && !kp.wide; ToolTip.text: kp.tr("End and see the report")
+                    ToolTip.visible: !Theme.mobile && (hovered && !kp.wide); ToolTip.text: kp.tr("End and see the report")
                     onClicked: kp.endSession()
                     PadMark { visible: kp.padActive; ps: kp.padPs; button: "Select" }
                 }
@@ -1079,7 +1079,7 @@ Item {
                                         FlatButton {
                                             anchors { right: parent.right; verticalCenter: parent.verticalCenter; rightMargin: 2 }
                                             kind: "flat"; glyph: "plus"; implicitWidth: 28; implicitHeight: 28
-                                            ToolTip.visible: hovered; ToolTip.text: kp.tr("Make a flashcard")
+                                            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Make a flashcard")
                                             onClicked: Core.cmd({cmd: "kaiwa_card", word: rwChip.modelData.word, reading: rwChip.modelData.reading || "", meaning: rwChip.modelData.meaning || ""})
                                         }
                                     }
@@ -1143,7 +1143,7 @@ Item {
                         anchors { right: parent.right; top: parent.top; margins: 4 }
                         sourceComponent: FlatButton {
                             kind: "flat"; glyph: "volume"; iconSize: 14; implicitWidth: 28; implicitHeight: 28
-                            ToolTip.visible: hovered; ToolTip.text: kp.tr("Listen")
+                            ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Listen")
                             onClicked: Core.cmd({cmd: "kaiwa_speak", text: row.msg})
                         }
                     }
@@ -1252,7 +1252,7 @@ Item {
                 anchors { left: parent.left; verticalCenter: inputBox.verticalCenter }
                 kind: "flat"; glyph: "lightbulb"; implicitWidth: 40; implicitHeight: 40
                 enabled: kp.lines.length > 0 && kp.k.hintsBusy !== true
-                ToolTip.visible: hovered; ToolTip.text: kp.tr("Hint: three replies you could send")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Hint: three replies you could send")
                 onClicked: Core.cmd({cmd: "kaiwa_hint"})
                 PadMark { visible: kp.padActive; ps: kp.padPs; button: "Y" }
             }
@@ -1262,7 +1262,7 @@ Item {
                 anchors { left: hintBtn.right; leftMargin: 2; verticalCenter: inputBox.verticalCenter }
                 kind: kp.recording ? "suggested" : "flat"; glyph: "mic"; implicitWidth: 40; implicitHeight: 40
                 enabled: kp.k.listening !== true
-                ToolTip.visible: hovered; ToolTip.text: kp.recording ? kp.tr("Stop and write what I said") : kp.tr("Speak (it stops by itself when you pause)")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.recording ? kp.tr("Stop and write what I said") : kp.tr("Speak (it stops by itself when you pause)")
                 onClicked: kp.toggleMic()
                 PadMark { visible: kp.padActive; ps: kp.padPs; button: "A" }
             }
@@ -1320,7 +1320,7 @@ Item {
                 anchors { right: parent.right; verticalCenter: inputBox.verticalCenter }
                 kind: "suggested"; glyph: "send"; implicitWidth: 44; implicitHeight: 40
                 enabled: input.text.trim() !== "" && kp.k.busy !== true
-                ToolTip.visible: hovered; ToolTip.text: kp.tr("Send")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: kp.tr("Send")
                 onClicked: { if (!enabled) return; Core.cmd({cmd: "kaiwa_send", text: input.text}); input.text = "" }
             }
         }

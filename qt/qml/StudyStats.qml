@@ -169,7 +169,7 @@ Item {
                                     radius: Math.min(3, width / 2)
                                     color: parent.v > 0 ? chart.tone : Theme.c.divider
                                 }
-                                ToolTip.visible: bh.hovered && v > 0; ToolTip.text: "" + v
+                                ToolTip.visible: !Theme.mobile && (bh.hovered && v > 0); ToolTip.text: "" + v
                                 HoverHandler { id: bh }
                             }
                         }

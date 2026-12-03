@@ -45,11 +45,12 @@ Item {
     Popover {
         id: dayPop
         contentItem: Item {
-            implicitWidth: 340
+            // never wider than the phone (16 pt margins of the iPhone grid, HP 2026-12-03)
+            implicitWidth: Math.min(340, Math.max(200, (page.Window.width || 380) - 32))
             implicitHeight: inner.implicitHeight
             Column {
                 id: inner
-            width: 340
+            width: parent.implicitWidth
             spacing: 4
             Text { x: 6; topPadding: 4; width: parent.width - 12; text: page.dayTitle(); color: Theme.c.text; font.pixelSize: 15; font.weight: Font.Bold; font.family: Theme.type.family; elide: Text.ElideRight }
             Text { x: 6; visible: page.dayEps.length === 0; bottomPadding: 6; text: Core.tr(Core.uiLang, "No episodes of your series come out this day."); color: Theme.c.textDim; font.pixelSize: 14; font.family: Theme.type.family; wrapMode: Text.Wrap; width: parent.width - 12 }
@@ -189,7 +190,7 @@ Item {
                                             height: 44
                                             radius: 4
                                             url: modelData.poster ? modelData.poster : ""
-                                            ToolTip.visible: tipArea.containsMouse
+                                            ToolTip.visible: !Theme.mobile && (tipArea.containsMouse)
                                             ToolTip.text: modelData.show + " " + modelData.label
                                             MouseArea { id: tipArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.openShow(modelData.showId) }
                                         }

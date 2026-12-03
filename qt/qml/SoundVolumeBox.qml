@@ -30,7 +30,7 @@ Rectangle {
         kind: "flat"; glyph: slider.value === 0 ? "mute" : "volume"
         anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
         implicitWidth: 32; implicitHeight: 32
-        ToolTip.visible: hovered; ToolTip.text: vb.tr("Volume of the theme sounds and music")
+        ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: vb.tr("Volume of the theme sounds and music")
         property int before: 60
         onClicked: {
             if (slider.value > 0) { before = slider.value; slider.value = 0 }

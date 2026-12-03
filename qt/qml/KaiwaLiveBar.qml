@@ -96,7 +96,7 @@ Item {
                 visible: lb.running
                 kind: "flat"; glyph: "lightbulb"; implicitWidth: 44; implicitHeight: 44
                 enabled: !lb.connecting
-                ToolTip.visible: hovered; ToolTip.text: lb.tr("Hint: something you could say")
+                ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: lb.tr("Hint: something you could say")
                 onClicked: Core.cmd({cmd: "kaiwa_hint"})
             }
             Item {

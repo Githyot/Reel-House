@@ -150,7 +150,7 @@ Item {
                     font.pixelSize: 13; font.weight: Font.Bold; font.family: Theme.type.family
                     font.capitalization: Font.AllUppercase
                 }
-                OsdButton { kind: "round"; glyph: "repeat"; visible: sq.challenge !== "card" && !(sq.quiz && sq.quiz.kind === "credits"); enabled: sq.busy && !sq.quiz.replaying; ToolTip.visible: hovered; ToolTip.text: sq.tr("Play the line again"); onClicked: sq.replay() }
+                OsdButton { kind: "round"; glyph: "repeat"; visible: sq.challenge !== "card" && !(sq.quiz && sq.quiz.kind === "credits"); enabled: sq.busy && !sq.quiz.replaying; ToolTip.visible: !Theme.mobile && (hovered); ToolTip.text: sq.tr("Play the line again"); onClicked: sq.replay() }
             }
             Text {
                 Layout.fillWidth: true
