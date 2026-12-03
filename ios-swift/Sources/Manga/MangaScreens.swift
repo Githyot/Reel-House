@@ -10,11 +10,21 @@ struct Series: Identifiable, Hashable {
 
 enum MangaRoute: Hashable { case series(id: String) }
 
+/// The Images mode (manga, comics) and the Text mode (novels) share their pages: the same shapes in the core, under
+/// `manga` and `manga.novels`, with commands named manga_… and novel_….
+enum Shelf: Hashable {
+    case manga, novel
+    var prefix: String { self == .manga ? "manga" : "novel" }
+    @MainActor var root: JSON { self == .manga ? Core.shared.manga : Core.shared.manga["novels"] }
+    func cmd(_ name: String) -> String { prefix + "_" + name }
+}
+
 extension Core {
     var mangaReaderOpen: Bool { !manga["reader"].isNull }
+    var novelReaderOpen: Bool { !manga["novels"]["reader"].isNull }
 
-    func openSeries(_ s: Series, path: Binding<[MangaRoute]>) {
-        cmd(["cmd": "manga_open", "series": s.json.any])
+    func openSeries(_ s: Series, shelf: Shelf, path: Binding<[MangaRoute]>) {
+        cmd(["cmd": shelf.cmd("open"), "series": s.json.any])
         path.wrappedValue.append(.series(id: s.id))
     }
 }
@@ -52,6 +62,7 @@ struct CoverCard: View {
 /// Covers in three columns between the margins.
 struct CoverGrid<Footer: View>: View {
     let items: [Series]
+    let shelf: Shelf
     @Binding var path: [MangaRoute]
     var badges: [String: Int] = [:]
     @ViewBuilder var footer: () -> Footer
@@ -63,7 +74,7 @@ struct CoverGrid<Footer: View>: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(w), spacing: Grid.gutter * 2, alignment: .top), count: 3),
                           alignment: .leading, spacing: Grid.rowSpacing) {
                     ForEach(items) { s in
-                        Button { Core.shared.openSeries(s, path: $path) } label: { CoverCard(s: s, width: w, badge: badges[s.id] ?? 0) }
+                        Button { Core.shared.openSeries(s, shelf: shelf, path: $path) } label: { CoverCard(s: s, width: w, badge: badges[s.id] ?? 0) }
                             .buttonStyle(PressableStyle())
                     }
                 }
@@ -77,6 +88,7 @@ struct CoverGrid<Footer: View>: View {
 
 /// Explore (Images mode): the titles of a source, popular or latest, and the search; the source is chosen in the bar.
 struct MangaExploreScreen: View {
+    var shelf: Shelf = .manga
     @State private var path: [MangaRoute] = []
     @State private var query = ""
     @State private var what = "popular"
@@ -84,13 +96,13 @@ struct MangaExploreScreen: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            let list = core.manga["list"]
+            let list = shelf.root["list"]
             let items = list["items"].arr.map(Series.init)
-            CoverGrid(items: items, path: $path) {
+            CoverGrid(items: items, shelf: shelf, path: $path) {
                 if list["loading"].bool {
                     ProgressView().frame(maxWidth: .infinity).padding(.bottom, 24)
                 } else if list["more"].bool {
-                    Button(T("Load more")) { core.cmd(["cmd": "manga_more"]) }.modifier(PlainGlass()).padding(.bottom, 24)
+                    Button(T("Load more")) { core.cmd(["cmd": shelf.cmd("more")]) }.modifier(PlainGlass()).padding(.bottom, 24)
                         .frame(maxWidth: .infinity)
                 } else if items.isEmpty {
                     ContentUnavailableView(T("Nothing here yet"), systemImage: "books.vertical",
@@ -99,9 +111,9 @@ struct MangaExploreScreen: View {
             }
             .navigationTitle(T("Explore"))
             .searchable(text: $query, prompt: T("Search this source"))
-            .onSubmit(of: .search) { core.cmd(["cmd": "manga_browse", "what": "search", "text": query]) }
+            .onSubmit(of: .search) { core.cmd(["cmd": shelf.cmd("browse"), "what": "search", "text": query]) }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { SourceMenu() }
+                ToolbarItem(placement: .topBarLeading) { SourceMenu(shelf: shelf) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Picker("", selection: $what) {
                         Text(T("Popular")).tag("popular")
@@ -110,25 +122,26 @@ struct MangaExploreScreen: View {
                     .pickerStyle(.menu)
                 }
             }
-            .onChange(of: what) { _, w in core.cmd(["cmd": "manga_browse", "what": w]) }
-            .task { if core.manga["list"]["items"].arr.isEmpty { core.cmd(["cmd": "manga_browse", "what": what]) } }
+            .onChange(of: what) { _, w in core.cmd(["cmd": shelf.cmd("browse"), "what": w]) }
+            .task { if shelf.root["list"]["items"].arr.isEmpty { core.cmd(["cmd": shelf.cmd("browse"), "what": what]) } }
             .navigationDestination(for: MangaRoute.self) { r in
-                if case .series(let id) = r { SeriesScreen(id: id, path: $path) }
+                if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
             }
         }
-        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": "manga_close"]) } }
+        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
     }
 }
 
 /// The source of Explore (the user's extensions; none come with the app).
 struct SourceMenu: View {
+    let shelf: Shelf
     private var core: Core { Core.shared }
     var body: some View {
-        let sources = core.manga["sources"].arr
-        let cur = core.manga["source"].str
+        let sources = shelf.root["sources"].arr
+        let cur = shelf.root["source"].str
         Menu {
             ForEach(sources, id: \.self) { s in
-                Button { core.cmd(["cmd": "manga_set_source", "id": s["id"].str]) } label: {
+                Button { core.cmd(["cmd": shelf.cmd("set_source"), "id": s["id"].str]) } label: {
                     let name = s["name"].str + (s["code"].text.map { " (\($0.uppercased()))" } ?? "")
                     if s["id"].str == cur { Label(name, systemImage: "checkmark") } else { Text(name) }
                 }
@@ -143,12 +156,13 @@ struct SourceMenu: View {
 
 /// The shelf (Images mode library): the series added, with their unread chapters, and the recent reading.
 struct MangaLibraryScreen: View {
+    var shelf: Shelf = .manga
     @State private var path: [MangaRoute] = []
     private var core: Core { Core.shared }
 
     var body: some View {
         NavigationStack(path: $path) {
-            let lib = core.manga["library"].arr
+            let lib = shelf.root["library"].arr
             let items = lib.map(Series.init)
             let badges = Dictionary(lib.map { ($0["id"].str, $0["unread"].int) }, uniquingKeysWith: { a, _ in a })
             Group {
@@ -156,32 +170,35 @@ struct MangaLibraryScreen: View {
                     ContentUnavailableView(T("Your library is empty"), systemImage: "books.vertical",
                                            description: Text(T("Add series with + on their page.")))
                 } else {
-                    CoverGrid(items: items, path: $path, badges: badges) { EmptyView() }
+                    CoverGrid(items: items, shelf: shelf, path: $path, badges: badges) { EmptyView() }
                 }
             }
             .navigationTitle(T("Library"))
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { core.cmd(["cmd": "manga_refresh_library"]) } label: { Image(systemName: "arrow.clockwise") }
-                        .accessibilityLabel(T("Check for new chapters"))
+                if shelf == .manga {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { core.cmd(["cmd": "manga_refresh_library"]) } label: { Image(systemName: "arrow.clockwise") }
+                            .accessibilityLabel(T("Check for new chapters"))
+                    }
                 }
             }
             .navigationDestination(for: MangaRoute.self) { r in
-                if case .series(let id) = r { SeriesScreen(id: id, path: $path) }
+                if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
             }
         }
-        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": "manga_close"]) } }
+        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
     }
 }
 
 /// A series: cover, facts, description, the chapters; Read / Continue at the bottom (thumb zone).
 struct SeriesScreen: View {
     let id: String
+    var shelf: Shelf = .manga
     @Binding var path: [MangaRoute]
     @State private var moreText = false
     @State private var newestFirst = false
     private var core: Core { Core.shared }
-    private var v: JSON { core.manga["view"]["series"]["id"].str == id ? core.manga["view"] : .null }
+    private var v: JSON { shelf.root["view"]["series"]["id"].str == id ? shelf.root["view"] : .null }
 
     var body: some View {
         let s = v["series"]
@@ -210,7 +227,7 @@ struct SeriesScreen: View {
                 if v["loading"].bool && chapters.isEmpty { HStack { ProgressView(); Text(T("Loading…")).foregroundStyle(.secondary) } }
                 if let e = v["error"].text { Text(e).font(.footnote).foregroundStyle(.red) }
                 ForEach(newestFirst ? chapters : chapters.reversed(), id: \.self) { ch in
-                    Button { core.cmd(["cmd": "manga_read", "id": ch["id"].str]) } label: {
+                    Button { core.cmd(["cmd": shelf.cmd("read"), "id": ch["id"].str]) } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(ch["label"].text ?? ch["title"].str)
@@ -227,7 +244,7 @@ struct SeriesScreen: View {
                     }
                     .foregroundStyle(.primary)
                     .swipeActions {
-                        Button { core.cmd(["cmd": "manga_mark", "series": id, "id": ch["id"].str, "read": !ch["read"].bool]) } label: {
+                        Button { core.cmd(["cmd": shelf.cmd("mark"), "series": id, "id": ch["id"].str, "read": !ch["read"].bool]) } label: {
                             Label(ch["read"].bool ? T("Unread") : T("Read"), systemImage: ch["read"].bool ? "eye.slash" : "eye")
                         }
                         .tint(.accentColor)
@@ -246,7 +263,7 @@ struct SeriesScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { core.cmd(["cmd": "manga_toggle_library", "series": s.any]) } label: {
+                Button { core.cmd(["cmd": shelf.cmd("toggle_library"), "series": s.any]) } label: {
                     Image(systemName: s["inLibrary"].bool ? "checkmark.circle.fill" : "plus.circle")
                 }
                 .accessibilityLabel(T("My list"))
@@ -257,7 +274,7 @@ struct SeriesScreen: View {
             if let cur {
                 PrimaryButton(title: (chapters.contains { $0["read"].bool } ? T("Continue") : T("Read")) + "  ·  " + (cur["label"].text ?? cur["title"].str),
                               systemImage: "book.fill") {
-                    core.cmd(["cmd": "manga_read", "id": cur["id"].str])
+                    core.cmd(["cmd": shelf.cmd("read"), "id": cur["id"].str])
                 }
                 .pageMargins()
                 .padding(.vertical, 8)
