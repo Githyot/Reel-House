@@ -386,6 +386,9 @@ else:
                 log("   ", l[:230])
             bad = [l for l in lines if l.startswith(("OVERLAP", "TAP OVERLAP", "COVERED", "UNSAFE", "OFF EDGE", "CUT SHORT", "WORD BROKEN"))]
             if bad:
+                # the items of the screen, to see where the faulty ones sit (the artifact cannot always be read)
+                for l in tool("ui_tree", max_items=90).splitlines()[:90]:
+                    log("    tree:", l[:200])
                 problems.append(f"layout faults on {label}: " + "; ".join(bad))
 
         # HP (2026-12-03): the reader's sheets (Translation...) opened under the header. A chapter from the built-in

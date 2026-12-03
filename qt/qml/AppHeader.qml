@@ -358,7 +358,7 @@ Rectangle {
         FlatButton {
             id: bellBtn
             opacity: hb.nativeOn ? 0 : 1
-            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner))   // HP: the bell stays at the top right on the iPhone too
+            visible: hb.chrome && !hb.side && !(hb.mobile && (hb.deep || hb.inner || hb.study))   // HP: the bell stays at the top right on the iPhone too
             kind: "flat"
             readonly property int count: Core.notices.items !== undefined ? Core.notices.items.length : 0
             implicitWidth: bellRow.implicitWidth + 20
