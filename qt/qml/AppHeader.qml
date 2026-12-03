@@ -168,7 +168,8 @@ Rectangle {
             id: catBtn
             opacity: hb.nativeOn ? 0 : 1
             // a phone: the Catalog sits where the mode menu was (HP 2026-12-02)
-            visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.deep
+            // not over a detail page on a phone: its back and cover buttons float there (HP 2026-12-03)
+            visible: hb.chrome && !hb.modal && !hb.study && !hb.research && !hb.side && !hb.deep && !(hb.mobile && hb.inner)
             label: hb.platform === "" ? Core.tr(Core.uiLang, "Catalog") : hb.platform
             ToolTip.visible: hovered && !catPop.visible
             ToolTip.text: Core.tr(Core.uiLang, "Choose a streaming platform for Discover, or browse anime, movies and series by category")

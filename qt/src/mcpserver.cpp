@@ -8,6 +8,8 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QHostAddress>
 #include <QImage>
@@ -377,9 +379,11 @@ QJsonArray McpServer::toolList() const {
               {"all", prop("boolean", "Also list plain items without text or action")}}, {}, true),
         tool("layout_check", "Looks for layout faults in what is on screen (no picture needed): texts drawn over each other, texts with no "
                              "room (zero size), texts running out of their box or off the window edge, cut names (elided), and texts under "
-                             "the phone's safe area (notch / Dynamic Island, home indicator).",
+                             "the phone's safe area (notch / Dynamic Island, home indicator), short labels cut, words split over two lines, and "
+                             "buttons on top of each other.",
              {{"safe_top", prop("number", "Height of the top unsafe band (default 0)")}, {"safe_bottom", prop("number", "Height of the bottom band (default 0)")},
-              {"max", prop("integer", "Most faults listed per kind (default 40)")}}, {}, true),
+              {"max", prop("integer", "Most faults listed per kind (default 40)")},
+              {"extra", prop("array", "Native (UIKit) buttons drawn over the QML: [{name, x, y, w, h}] in window points")}}, {}, true),
         tool("ui_click", "Clicks in the window like the mouse (moves there first, so hover works). Target by index (last ui_tree), text, or x/y.", click),
         tool("ui_scroll", "Turns the mouse wheel over a point or item.", scroll),
         tool("ui_key", "Presses a key or shortcut in the window: Escape, Return, Tab, Backspace, Left, F11, Space, Ctrl+F, Alt+Left...",
@@ -660,7 +664,9 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
     const int maxN = qBound(5, a.value("max").toInt(40), 500);
     struct T { QQuickItem *it; QString text; QRectF r; QRectF raw; };
     QList<T> texts;
-    QStringList zero, overflow, edge, elided, unsafeBand;
+    struct C { QQuickItem *it; QRectF r; QString name; };
+    QList<C> controls;   // small things to tap (buttons, tap areas): two of them on top of each other is a fault
+    QStringList zero, overflow, edge, elided, unsafeBand, broken, cutShort;
     int inScroll = 0;   // inside a Flickable: a text scrolled to the edge or under the home indicator is normal there
     std::function<void(QQuickItem *, QRectF, double)> walk = [&](QQuickItem *it, QRectF clipR, double op) {
         if (!it->isVisible()) return;
@@ -689,7 +695,19 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                     if (box.intersects(clipR) || bw < 2 || bh < 2) zero << name + at(box) + QStringLiteral(" box %1x%2").arg(bw, 0, 'f', 0).arg(bh, 0, 'f', 0);
                 } else {
                     texts.append({it, text, vis, raw});
-                    if (it->property("truncated").toBool()) elided << name + at(vis);
+                    if (it->property("truncated").toBool()) {
+                        // a short label (a button, a tab, a heading) cut with … is a fault; a long title in a card may be cut
+                        if (text.size() <= 24) cutShort << name + at(vis); else elided << name + at(vis);
+                    }
+                    // a word split over two lines ("Catalo / g"): the box is narrower than one of its words
+                    if (it->inherits("QQuickText") && it->property("wrapMode").toInt() != 0 && it->property("lineCount").toInt() > 1) {
+                        const QFontMetricsF fm(it->property("font").value<QFont>());
+                        for (const QString &word : text.split(' ', Qt::SkipEmptyParts))
+                            if (fm.horizontalAdvance(word) > bw + 1) {
+                                broken << name + at(vis) + QStringLiteral(" \"%1\" needs %2, has %3").arg(word).arg(qRound(fm.horizontalAdvance(word))).arg(qRound(bw));
+                                break;
+                            }
+                    }
                     else if (cw > bw + 2 && it->property("elide").toInt() == 0 && it->property("wrapMode").toInt() == 0 && !it->clip())
                         overflow << name + at(raw) + QStringLiteral(" needs %1, has %2").arg(qRound(cw)).arg(qRound(bw));
                     if (!inScroll && (raw.left() < -1 || raw.right() > winRect.right() + 1)) {
@@ -698,6 +716,28 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
                     if (!inScroll && ((safeTop > 0 && vis.top() < safeTop - 1) || (safeBottom > 0 && vis.bottom() > winRect.bottom() - safeBottom + 1)))
                         unsafeBand << name + at(vis);
                 }
+            }
+        }
+        if ((it->inherits("QQuickAbstractButton") || it->inherits("QQuickMouseArea")) && it->isEnabled()
+            && it->width() >= 8 && it->height() >= 8 && it->width() <= 220 && it->height() <= 120) {
+            const QRectF r = box.intersected(clipR);
+            if (r.width() >= 6 && r.height() >= 6) {
+                // a name for the report: its text, or the first text inside it, or its type
+                QString nm = it->property("text").toString().simplified();
+                if (nm.isEmpty() && it->parentItem()) nm = it->parentItem()->property("text").toString().simplified();
+                if (nm.isEmpty()) {
+                    std::function<QString(QQuickItem *)> firstText = [&](QQuickItem *k) -> QString {
+                        for (QQuickItem *c : k->childItems()) {
+                            const QString t = c->property("text").toString().simplified();
+                            if (!t.isEmpty()) return t;
+                            const QString d = firstText(c);
+                            if (!d.isEmpty()) return d;
+                        }
+                        return QString();
+                    };
+                    nm = firstText(it->parentItem() && it->inherits("QQuickMouseArea") ? it->parentItem() : it);
+                }
+                controls.append({it, r, (nm.isEmpty() ? typeName(it) : "\"" + nm.left(30) + "\"")});
             }
         }
         const bool scroller = it->inherits("QQuickFlickable");
@@ -745,6 +785,39 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
             over << QStringLiteral("\"%1\" over \"%2\" at %3,%4 (%5x%6)").arg(p.text.left(40), q.text.left(40)).arg(qRound(x.x())).arg(qRound(x.y()))
                         .arg(qRound(x.width())).arg(qRound(x.height()));
         }
+    // tap targets on top of each other (one hides the other, or a tap lands on the wrong one); also the native buttons
+    // the caller passes (`extra`: [{name, x, y, w, h}], UIKit draws them over every QML item)
+    QStringList tapOver;
+    auto area = [](const QRectF &r) { return r.width() * r.height(); };
+    auto related = [](QQuickItem *a, QQuickItem *b) {
+        if (a->isAncestorOf(b) || b->isAncestorOf(a)) return true;
+        // a tap area filling its own button, or two areas of one control
+        QQuickItem *pa = a->parentItem(), *pb = b->parentItem();
+        return pa && (pa == pb || pa == b || pb == a);
+    };
+    for (int i = 0; i < controls.size(); ++i)
+        for (int j = i + 1; j < controls.size(); ++j) {
+            const C &p = controls[i], &q = controls[j];
+            if (related(p.it, q.it)) continue;
+            const QRectF x = p.r.intersected(q.r);
+            if (x.isEmpty()) continue;
+            const double small = qMin(area(p.r), area(q.r));
+            const bool twin = area(x) >= small * 0.97 && qAbs(area(p.r) - area(q.r)) < small * 0.05;   // the same target twice
+            if (area(x) < small * 0.25 || twin) continue;
+            tapOver << QStringLiteral("%1 over %2 at %3,%4 (%5x%6)").arg(p.name, q.name).arg(qRound(x.x())).arg(qRound(x.y()))
+                           .arg(qRound(x.width())).arg(qRound(x.height()));
+        }
+    for (const QJsonValue &v : a.value("extra").toArray()) {
+        const QVariantMap m = v.toObject().toVariantMap();
+        const QRectF r(m.value("x").toDouble(), m.value("y").toDouble(), m.value("w").toDouble(), m.value("h").toDouble());
+        if (r.width() < 2 || r.height() < 2) continue;
+        for (const C &q : controls) {
+            const QRectF x = r.intersected(q.r);
+            if (x.isEmpty() || area(x) < qMin(area(r), area(q.r)) * 0.25) continue;
+            tapOver << QStringLiteral("native %1 over %2 at %3,%4 (%5x%6)").arg(m.value("name").toString(), q.name).arg(qRound(x.x())).arg(qRound(x.y()))
+                           .arg(qRound(x.width())).arg(qRound(x.height()));
+        }
+    }
     QStringList out;
     auto section = [&](const QString &title, const QStringList &l) {
         if (l.isEmpty()) return;
@@ -752,10 +825,13 @@ QJsonObject McpServer::toolLayout(const QJsonObject &a) {
         for (int i = 0; i < l.size() && i < maxN; ++i) out << "  " + l[i];
     };
     section("OVERLAP (texts drawn over each other)", over);
+    section("TAP OVERLAP (buttons on top of each other)", tapOver);
     section("NO ROOM (text with zero or tiny size)", zero);
     section("OVERFLOW (text wider than its box)", overflow);
     section("OFF EDGE (text cut by the window edge)", edge);
     section("UNSAFE (text under the notch / home indicator band)", unsafeBand);
+    section("WORD BROKEN (a word split over two lines)", broken);
+    section("CUT SHORT (a short label cut with …)", cutShort);
     section("ELIDED (name cut with …)", elided);
     const QString head = QStringLiteral("window %1x%2, %3 texts checked, safe area top %4 bottom %5").arg(w->width()).arg(w->height()).arg(texts.size()).arg(safeTop).arg(safeBottom);
     const QString headFull = head + (coverNote.isEmpty() ? QString() : QStringLiteral("; dialogs: %1%2").arg(coverNote.join(", "), covered ? " (pages under it skipped)" : ""));

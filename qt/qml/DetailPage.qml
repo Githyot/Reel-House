@@ -140,12 +140,20 @@ Item {
     // and the streams side by side, so the episode list is not pushed below the fold
     readonly property bool stacked: Theme.mobile && page.width < page.height * 1.2
     readonly property real safeTop: Theme.mobile && Theme.safe !== undefined && Theme.safe.top !== undefined ? Theme.safe.top : 0
+    // HP (2026-12-03): a series on a phone held upright shows the information and the episodes on the whole screen; the
+    // streams panel splits it only after an episode is picked (a film keeps it: its streams are the next step), and
+    // its × gives the whole screen back
+    property bool streamsOpen: false
+    onStreamsChanged: if (streams) streamsOpen = true
+    readonly property bool streamsShown: !page.stacked || !page.isSeries || (page.streams !== null && page.streamsOpen)
     Rectangle {
         id: infoPanel
         x: Theme.mobile ? 12 : Math.max(64, page.width * 0.078)
-        y: Theme.mobile ? 56 + page.safeTop : 14
+        y: Theme.mobile ? 52 + page.safeTop : 14
         width: page.stacked ? page.width - 24 : Math.min(page.width * 0.5, page.width - streamsPanel.width - x - (Theme.mobile ? 24 : 32))
-        height: page.stacked ? Math.round((page.height - y - 12) * 0.56) : page.height - y - (Theme.mobile ? 12 : 10)
+        height: page.stacked ? (page.streamsShown ? Math.round((page.height - y - 12) * 0.56) : page.height - y - 12 - (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0))
+                             : page.height - y - (Theme.mobile ? 12 : 10)
+        Behavior on height { enabled: page.stacked; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
         radius: Theme.shape.large
         color: Theme.c.panelInfo
         border.width: 1
@@ -164,14 +172,14 @@ Item {
             Column {
                 id: info
                 x: Theme.mobile ? 14 : 20
-                y: 16
+                y: Theme.mobile ? 10 : 16
                 width: infoScroll.width - (Theme.mobile ? 28 : 40)
-                spacing: 14
+                spacing: Theme.mobile ? 10 : 14
 
                 PosterImage {
                     visible: !!page.meta.logo
                     width: Math.min(320, parent.width)
-                    height: 100
+                    height: Theme.mobile ? 64 : 100
                     fillMode: Image.PreserveAspectFit
                     horizontalAlignment: Image.AlignLeft
                     url: page.meta.logo ? page.meta.logo : ""
@@ -500,6 +508,7 @@ Item {
     // ---- streams ----
     Rectangle {
         id: streamsPanel
+        visible: page.streamsShown
         anchors { left: page.stacked ? parent.left : undefined; leftMargin: 12; right: parent.right; rightMargin: Theme.mobile ? 12 : 17; top: page.stacked ? infoPanel.bottom : parent.top; topMargin: page.stacked ? 10 : (Theme.mobile ? infoPanel.y : (page.winButtons ? 46 : 14)); bottom: parent.bottom; bottomMargin: Theme.mobile ? 12 : 18 }
         width: Math.max(360, page.width * 0.345)
         radius: Theme.shape.large
@@ -510,12 +519,21 @@ Item {
             id: sHead
             x: 14
             y: 14
-            width: parent.width - 28
+            width: parent.width - 28 - (page.stacked && page.isSeries ? 40 : 0)
             spacing: 6
             Row {
                 spacing: 10
                 Text { text: Core.tr(Core.uiLang, "Streams") + (page.streams && page.streams.label ? " · " + page.streams.label : ""); color: Theme.c.text; font.pixelSize: 24; font.weight: Font.ExtraBold; font.family: Theme.type.family }
                 BusyIndicator { visible: !!(page.streams && page.streams.loading); running: visible; implicitWidth: 26; implicitHeight: 26; anchors.verticalCenter: parent.verticalCenter }
+            }
+            // phone, series: close the streams, the information takes the whole screen again
+            FlatButton {
+                visible: page.stacked && page.isSeries
+                parent: streamsPanel
+                anchors { right: parent.right; top: parent.top; rightMargin: 8; topMargin: 10 }
+                kind: "flat"; glyph: "close"; implicitWidth: 40; implicitHeight: 40
+                Accessible.name: Core.tr(Core.uiLang, "Close")
+                onClicked: page.streamsOpen = false
             }
             // What to do next (GTK streams_hint).
             Text {

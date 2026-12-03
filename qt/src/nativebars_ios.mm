@@ -219,9 +219,16 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         else
             c.attributedTitle = nil;
         c.contentInsets = NSDirectionalEdgeInsetsMake(0, title.isEmpty() ? 0 : 12, 0, title.isEmpty() ? 0 : 12);
-        b.configuration = c;
         b.accessibilityLabel = ns(m.value("label").toString());
-        b.frame = CGRectMake(m.value("x").toDouble(), m.value("y").toDouble(), m.value("w").toDouble(), m.value("h").toDouble());
+        c.titleLineBreakMode = NSLineBreakByTruncatingTail;
+        b.configuration = c;
+        // never narrower than what it shows (the glass button's padding is wider than the QML one's): one line, grown
+        // towards the left from its right edge, like the header's action row
+        const CGFloat h = m.value("h").toDouble(), w0 = m.value("w").toDouble();
+        const CGSize fit = [b sizeThatFits:CGSizeMake(CGFLOAT_MAX, h)];
+        const CGFloat w = MAX(MAX(w0, h), ceil(fit.width));
+        b.frame = CGRectMake(m.value("x").toDouble() + w0 - w, m.value("y").toDouble(), w, h);
+        b.titleLabel.numberOfLines = 1;
     }
     for (NSString *key in self.buttons.allKeys)
         if (![seen containsObject:key]) { [self.buttons[key] removeFromSuperview]; [self.buttons removeObjectForKey:key]; }

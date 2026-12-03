@@ -252,7 +252,10 @@ else:
                    ("text", "Core.cmd({cmd:'set_mode', mode:'text'})"), ("text explore", "win.modeTab('explore')"),
                    ("text history", "win.modeTab('history')"), ("text library", "win.modeTab('library')"),
                    ("study", "Core.cmd({cmd:'set_mode', mode:'study'})"),
-                   ("back to video", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'")]
+                   ("back to video", "Core.cmd({cmd:'set_mode', mode:'video'}); win.tab = 'discover'"),
+                   # a detail page (HP 2026-12-03: buttons over each other there): the first title of Discover
+                   ("detail", "var h = (Core.home.hero || []); var r = (Core.home.rows || []); for (var i = 0; i < r.length && h.length === 0; ++i) h = r[i].items || []; if (h.length) Core.cmd({cmd:'open_detail', item: h[0]})"),
+                   ("detail back", "win.back()")]
         # every page of Preferences, as its own list names them
         screens.append(("prefs", "win.openPrefs('general')"))
         try:
@@ -273,7 +276,7 @@ else:
             shot_n[0] += 1
             sh("xcrun", "simctl", "io", UDID, "screenshot", "--type=png",
                os.path.join(shots, f"{shot_n[0]:02d}-{label.replace(' ', '-').replace('/', '-')}.png"), check=False)
-        want_shot = {"video discover", "video library", "video calendar", "video search", "images", "images explore",
+        want_shot = {"detail", "video discover", "video library", "video calendar", "video search", "images", "images explore",
                      "text", "text explore", "study", "prefs"}
         faults = 0
         for label, expr in screens:
@@ -282,13 +285,21 @@ else:
             if r.startswith("ERROR"):
                 log(f"layout {label}: could not open ({r[:160]})")
                 continue
-            chk = tool("layout_check", safe_top=st, safe_bottom=sb, max=25)
+            try:
+                extra = ev_json("JSON.stringify(nativeBars.lastButtons.length > 5 ? JSON.parse(nativeBars.lastButtons).filter(function(b) { return b.visible }).map(function(b) { return {name: b.id, x: b.x, y: b.y, w: b.w, h: b.h} }) : [])")
+                if not isinstance(extra, list):
+                    extra = []
+            except Exception:
+                extra = []
+            chk = tool("layout_check", safe_top=st, safe_bottom=sb, max=25, extra=extra)
             if label in want_shot or label.startswith("prefs app/"):
                 shot(label)
             save(f"07-layout-{label.replace(' ', '-').replace('/', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
             lines = chk.splitlines()
             bad = [l for l in lines if l.split(":")[0] in ("OVERLAP (texts drawn over each other)", "NO ROOM (text with zero or tiny size)",
-                                                       "OFF EDGE (text cut by the window edge)", "UNSAFE (text under the notch / home indicator band)")]
+                                                       "OFF EDGE (text cut by the window edge)", "UNSAFE (text under the notch / home indicator band)",
+                                                       "OVERFLOW (text wider than its box)", "WORD BROKEN (a word split over two lines)",
+                                                       "CUT SHORT (a short label cut with …)", "TAP OVERLAP (buttons on top of each other)")]
             log(f"layout {label}: {lines[0] if lines else chk[:100]}")
             for l in lines[1:]:
                 log("   ", l[:230])
