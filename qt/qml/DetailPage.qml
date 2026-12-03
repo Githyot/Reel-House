@@ -176,7 +176,7 @@ Item {
         id: infoPanel
         x: Theme.mobile ? 12 : Math.max(64, page.width * 0.078)
         y: Theme.mobile ? 52 + page.safeTop : 14
-        width: page.stacked ? page.width - 24 : Math.min(page.width * 0.5, page.width - streamsPanel.width - x - (Theme.mobile ? 24 : 32))
+        width: page.stacked ? page.width - 24 : Math.max(220, Math.min(page.width * 0.5, page.width - streamsPanel.width - x - (Theme.mobile ? 24 : 32)))
         // a phone with Play at the bottom: the information ends above it, so Play never lies over an episode
         height: page.stacked ? (page.streamsShown ? Math.round((page.height - y - 12) * (1 - page.sheetFrac)) - 5 : page.height - y - 8 - 52 - 8 - (Theme.safe && Theme.safe.bottom ? Theme.safe.bottom : 0))
                              : page.height - y - (Theme.mobile ? 12 : 10)
@@ -553,7 +553,8 @@ Item {
         id: streamsPanel
         visible: page.streamsShown
         anchors { left: page.stacked ? parent.left : undefined; leftMargin: 12; right: parent.right; rightMargin: Theme.mobile ? 12 : 17; top: page.stacked ? infoPanel.bottom : parent.top; topMargin: page.stacked ? 10 : (Theme.mobile ? infoPanel.y : (page.winButtons ? 46 : 14)); bottom: parent.bottom; bottomMargin: Theme.mobile ? 12 : 18 }
-        width: Math.max(360, page.width * 0.345)
+        // a phone on its side: never wider than what is left beside the information
+        width: Theme.mobile && !page.stacked ? Math.max(260, Math.min(420, page.width - 12 - 220 - 24)) : Math.max(360, page.width * 0.345)
         radius: Theme.shape.large
         color: Theme.c.panelDark
         border.width: 1

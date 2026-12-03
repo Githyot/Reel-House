@@ -558,7 +558,7 @@ ApplicationWindow {
         }
         Item {
             id: body
-            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.readerImmersive ? 0 : (win.bottomBar ? (bottomNav.liquid ? bottomNav.height - 26 : bottomNav.height) : 0); top: parent.top; topMargin: win.readerImmersive ? 0 : (win.chromeFloats || win.iosFloatHome ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
+            anchors { left: parent.left; leftMargin: win.sideW + (win.bottomBar ? (win.safe.left || 0) : 0); right: parent.right; rightMargin: win.bottomBar ? (win.safe.right || 0) : 0; bottom: parent.bottom; bottomMargin: win.readerImmersive ? 0 : (win.bottomBar ? (bottomNav.liquid && win.height > win.width ? bottomNav.height - 26 : bottomNav.height) : 0); top: parent.top; topMargin: win.readerImmersive ? 0 : (win.chromeFloats || win.iosFloatHome ? (win.bottomBar ? (win.safe.top || 0) : 0) : header.height) + (searchBar.visible ? searchBar.height : 0) }
             // Apple: a large title over the pages of the sidebar (Discover, Library, Calendar; Library, Explore, History).
             // A phone: every theme has the large title (Material "top app bar, large", iOS large title).
             readonly property bool largeTitle: (Theme.layout.largeTitles === true || Theme.mobile) && win.top === "home" && win.modeDepth === 0 && win.tab !== "search" && !win.studySession && !win.research

@@ -358,6 +358,10 @@ else:
                     problems.append(f"window not the screen's size on {label}: {wg}")
             except Exception as e:
                 log("window size read failed:", e)
+            try:
+                log(f"sizes {label}:", ev("JSON.stringify({body: [body.width, body.height], host: [host.width, host.height], depth: win.modeDepth, top: win.top})"))
+            except Exception:
+                pass
             g = ev_json("JSON.stringify(Theme.safe)") or {}
             chk = tool("layout_check", safe_top=float((g or {}).get("top") or 0), safe_bottom=float((g or {}).get("bottom") or 0), max=25, extra=native_extra())
             save(f"08-{label.replace(' ', '-').replace('/', '-')}.txt", chk + "\n\n" + tool("ui_tree", max_items=300))
@@ -422,6 +426,7 @@ else:
                         ev("Core.cmd({cmd:'manga_close'})"); tool("wait", ms=800)
                 else:
                     log("reader test skipped: no chapters came")
+                    ev("Core.cmd({cmd:'manga_close'})"); tool("wait", ms=800)
             else:
                 log("reader test skipped: the built-in source gave nothing (network?)")
         except Exception as e:

@@ -5,6 +5,7 @@
 // Built with an older SDK or run on an older iOS, the same pieces use the system chrome blur instead.
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
+#include <QJsonDocument>
 #include <QColor>
 #include <QString>
 #include <QVariantList>
@@ -110,6 +111,10 @@ static NSString *rhCapsule(UIView *v, CGFloat r) {
 @property (nonatomic, strong) NSMutableArray<UIButton *> *tabButtons;
 @property (nonatomic, strong) NSArray<NSString *> *tabIds;
 @property (nonatomic, copy) NSString *tabKey;
+// what each tab button shows and its menu, so an unchanged button is not configured again (SF Symbol lookups on the
+// main thread on every sync were a source of lag, and froze a mode switch for seconds in the simulator)
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSString *> *tabCfg;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSString *> *tabMenuKey;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, UIButton *> *buttons;
 @end
 
@@ -118,7 +123,7 @@ static NSString *rhCapsule(UIView *v, CGFloat r) {
 + (instancetype)shared {
     static RHNativeBars *s = nil;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ s = [[RHNativeBars alloc] init]; s.tabButtons = [NSMutableArray array]; s.buttons = [NSMutableDictionary dictionary]; });
+    dispatch_once(&once, ^{ s = [[RHNativeBars alloc] init]; s.tabButtons = [NSMutableArray array]; s.buttons = [NSMutableDictionary dictionary]; s.tabCfg = [NSMutableDictionary dictionary]; s.tabMenuKey = [NSMutableDictionary dictionary]; });
     return s;
 }
 
@@ -220,12 +225,21 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
         const bool sel = m.value("sel").toBool();
         UIButton *b = self.tabButtons[i];
         b.frame = CGRectMake(side + i * cellW, 0, cellW, frame.size.height);
-        b.configuration = rhTabConfig(ns(m.value("label").toString()), ns(m.value("symbol").toString()), sel ? accent : dim, sel);
-        b.accessibilityLabel = ns(m.value("label").toString());
-        b.accessibilityTraits = UIAccessibilityTraitButton | (sel ? UIAccessibilityTraitSelected : 0);
+        NSString *cfgKey = [NSString stringWithFormat:@"%@|%@|%d|%@|%@", ns(m.value("label").toString()), ns(m.value("symbol").toString()), sel,
+                            ns(spec.value("accent").toString()), ns(spec.value("ink").toString())];
+        if (![self.tabCfg[@(i)] isEqualToString:cfgKey] || b.configuration == nil) {
+            b.configuration = rhTabConfig(ns(m.value("label").toString()), ns(m.value("symbol").toString()), sel ? accent : dim, sel);
+            b.accessibilityLabel = ns(m.value("label").toString());
+            b.accessibilityTraits = UIAccessibilityTraitButton | (sel ? UIAccessibilityTraitSelected : 0);
+            self.tabCfg[@(i)] = cfgKey;
+        }
         if (sel) selRect = CGRectInset(b.frame, 3, 5);
         const QVariantList menu = m.value("menu").toList();
-        if (!menu.isEmpty()) {
+        const QString menuKey = QString::fromUtf8(QJsonDocument::fromVariant(menu).toJson(QJsonDocument::Compact));
+        if ([self.tabMenuKey[@(i)] isEqualToString:menuKey.toNSString()] && (menu.isEmpty() || b.menu != nil)) {
+            // the same menu as before: kept
+        } else if (!menu.isEmpty()) {
+            self.tabMenuKey[@(i)] = menuKey.toNSString();
             // the choice acts once the menu has closed (it shrinks back into the More button); a mode switch at once
             // rebuilt the bar under the closing menu, which then collapsed as a square box
             b.menu = rhMenu(@"", menu, ^(NSString *key) {
@@ -235,6 +249,7 @@ static UIButtonConfiguration *rhTabConfig(NSString *label, NSString *symbol, UIC
             });
             b.showsMenuAsPrimaryAction = YES;
         } else {
+            self.tabMenuKey[@(i)] = menuKey.toNSString();
             b.menu = nil;
             b.showsMenuAsPrimaryAction = NO;
         }
