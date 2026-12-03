@@ -140,16 +140,6 @@ struct MoreScreen: View {
     }
 }
 
-struct PreferencesScreen: View {
-    var body: some View {
-        List {
-            Text(T("Preferences are coming to the new iPhone app."))
-                .foregroundStyle(.secondary)
-        }
-        .navigationTitle(T("Preferences"))
-    }
-}
-
 struct AboutScreen: View {
     var body: some View {
         List {

@@ -17,10 +17,11 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            Tab(core.mode == "images" || core.mode == "text" ? T("Explore") : T("Discover"), systemImage: core.mode == "images" || core.mode == "text" ? "safari.fill" : "play.house.fill", value: AppTab.discover) {
+            Tab(core.mode == "study" ? T("Decks") : core.mode == "images" || core.mode == "text" ? T("Explore") : T("Discover"), systemImage: core.mode == "study" ? "rectangle.stack.fill" : core.mode == "images" || core.mode == "text" ? "safari.fill" : "play.house.fill", value: AppTab.discover) {
                 switch core.mode {
                 case "images": MangaExploreScreen()
                 case "text": MangaExploreScreen(shelf: .novel).id("text-explore")
+                case "study": StudyDecksScreen()
                 default: DiscoverScreen()
                 }
             }
@@ -56,6 +57,12 @@ struct RootView: View {
             set: { if !$0 { core.cmd(["cmd": "novel_close_reader"]) } }
         )) {
             NovelReaderScreen()
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { !core.study["session"].isNull },
+            set: { if !$0 { core.cmd(["cmd": "study_close"]) } }
+        )) {
+            StudyReviewScreen()
         }
         .overlay(alignment: .bottom) { ToastView() }
         .overlay { if TestEnv.grid { GridOverlay() } }
