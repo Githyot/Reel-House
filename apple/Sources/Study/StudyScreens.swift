@@ -10,6 +10,8 @@ struct StudyDecksScreen: View {
     @State private var newDeck = ""
     @State private var askName = false
     @State private var importing = false
+    @State private var statsDeck: JSON?
+    @State private var browseDeck: JSON?
 
     var body: some View {
         NavigationStack {
@@ -35,6 +37,14 @@ struct StudyDecksScreen: View {
                                     Label(T("Delete"), systemImage: "trash")
                                 }
                             }
+                            .swipeActions(edge: .leading) {
+                                Button { statsDeck = d } label: { Label(T("Statistics"), systemImage: "chart.bar") }.tint(.indigo)
+                                Button { browseDeck = d } label: { Label(T("Browse"), systemImage: "list.bullet.rectangle") }.tint(.teal)
+                            }
+                            .contextMenu {
+                                Button { statsDeck = d } label: { Label(T("Statistics"), systemImage: "chart.bar") }
+                                Button { browseDeck = d } label: { Label(T("Browse"), systemImage: "list.bullet.rectangle") }
+                            }
                     }
                     if decks.isEmpty {
                         Text(T("No decks yet"))
@@ -43,7 +53,13 @@ struct StudyDecksScreen: View {
                 }
             }
             .navigationTitle(T("Decks"))
+            .navigationDestination(item: $statsDeck) { d in StudyStatsScreen(deck: d) }
+            .navigationDestination(item: $browseDeck) { d in CardBrowserScreen(deck: d) }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { AnkiWebScreen() } label: { Image(systemName: "arrow.triangle.2.circlepath.icloud") }
+                        .accessibilityLabel("AnkiWeb")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { askName = true } label: { Label(T("New deck"), systemImage: "plus") }

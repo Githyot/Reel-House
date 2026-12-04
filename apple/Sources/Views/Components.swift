@@ -4,6 +4,7 @@ import SwiftUI
 enum Route: Hashable {
     case detail(id: String)
     case genre(name: String, kind: String)
+    case calendar
 }
 
 /// One title of a catalog (the core's item JSON: id, kind, name, poster, background, logo, rating, releaseInfo...).

@@ -13,6 +13,12 @@ struct MangaReaderScreen: View {
     @State private var controls = false
     @State private var jump: Int?
     @State private var lastSent = -1
+    // the text of the pages (PageText.swift): pages asked of the OCR, translation requests by page, a tapped bubble
+    @State private var asked = Set<String>()
+    @State private var trIds: [String: Int] = [:]
+    @State private var nextId = Int.random(in: 100_000...900_000)
+    @State private var sheet: BubbleSheet?
+    @State private var showOriginal = false
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["reader"] }
     private var source: [URL] { r["pages"].arr.compactMap { $0.url } }
@@ -21,6 +27,21 @@ struct MangaReaderScreen: View {
         guard upscale else { return source }
         let done = core.manga["pagetools"]["upscaled"]
         return source.map { u in done[u.absoluteString]["path"].text.map { URL(fileURLWithPath: $0) } ?? u }
+    }
+
+    private var trOn: Bool { !core.g["reader_translate"].str.isEmpty }
+    private var ocrOn: Bool { core.g["reader_ocr"].bool || trOn }
+
+    /// The translations to write over each page (none while the original is asked for, or translation is off).
+    private var bubbles: [[Bubble]] {
+        guard trOn, !showOriginal else { return source.map { _ in [] } }
+        return source.map { u in
+            guard let id = trIds[u.absoluteString], let texts = PageText.translations(id) else { return [] }
+            return PageText.blocks(u).enumerated().compactMap { i, b in
+                guard i < texts.count, !texts[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                var t = b; t.text = texts[i]; return t
+            }
+        }
     }
 
     var body: some View {
@@ -38,11 +59,12 @@ struct MangaReaderScreen: View {
                 }
                 .pageMargins()
             } else if mode == "webtoon" {
-                WebtoonView(pages: pages, band: band, start: r["resume"].int, jump: $jump,
-                            onPage: { p in pageChanged(p) }, onDoubleTap: { toggleControls() })
+                WebtoonView(pages: pages, band: band, start: r["resume"].int, jump: $jump, bubbles: bubbles,
+                            onPage: { p in pageChanged(p) }, onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) })
                     .ignoresSafeArea()
             } else {
-                PagedReader(pages: pages, band: band, rtl: mode == "rtl", page: $page, onDoubleTap: { toggleControls() })
+                PagedReader(pages: pages, band: band, rtl: mode == "rtl", page: $page, bubbles: bubbles,
+                            onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) })
                     .ignoresSafeArea()
                     .onChange(of: page) { _, p in pageChanged(p) }
                     .onAppear { page = min(r["resume"].int, max(0, pages.count - 1)) }
@@ -54,7 +76,51 @@ struct MangaReaderScreen: View {
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
         .onChange(of: upscale) { _, on in if on { askUpscale(page) } }
-        .onChange(of: source) { _, _ in if upscale { askUpscale(page) } }
+        .onChange(of: source) { _, _ in
+            if upscale { askUpscale(page) }
+            asked = []; trIds = [:]
+            wantText(page)
+        }
+        .onChange(of: core.manga["pagetools"]["text"]) { _, _ in translateRead() }
+        .onChange(of: core.g["reader_translate"].str) { _, _ in trIds = [:]; wantText(page); translateRead() }
+        .onChange(of: core.g["reader_ocr"].bool) { _, _ in wantText(page) }
+        .onAppear { wantText(page) }
+        .sheet(item: $sheet) { s in BubbleSheetView(sheet: s).presentationDetents([.medium, .large]) }
+    }
+
+    /// Asks the core to read the page on screen, the one before and the next two (once each).
+    private func wantText(_ p: Int) {
+        guard ocrOn, !source.isEmpty else { return }
+        let from = max(0, min(p, source.count - 1))
+        for i in max(0, from - 1)..<min(from + 3, source.count) {
+            let u = source[i]
+            guard !asked.contains(u.absoluteString) else { continue }
+            asked.insert(u.absoluteString)
+            PageText.read(u)
+        }
+    }
+
+    /// Every page read whose bubbles were not sent to the translator yet goes now.
+    private func translateRead() {
+        guard trOn else { return }
+        let target = PageText.targetLang()
+        for u in source where trIds[u.absoluteString] == nil {
+            let b = PageText.blocks(u)
+            guard !b.isEmpty else { continue }
+            let id = nextId; nextId += 1
+            trIds[u.absoluteString] = id
+            core.cmd(["cmd": "translate_texts", "kind": "manga", "id": id, "texts": b.map { $0.text }, "target": target])
+        }
+    }
+
+    /// A tap on a page: the bubble under the finger opens with its text and translation.
+    private func tapped(_ i: Int, _ pt: CGPoint) {
+        guard source.indices.contains(i), let b = PageText.blocks(source[i]).first(where: { $0.contains(pt) }) else { return }
+        let id = nextId; nextId += 1
+        let target = PageText.targetLang()
+        core.cmd(["cmd": "translate_texts", "kind": "manga", "use": "bubbles", "id": id, "texts": [b.text],
+                  "target": target.isEmpty ? core.uiLang : target])
+        sheet = BubbleSheet(id: id, text: b.text)
     }
 
     /// Asks the core for the page on screen and the next three (the core skips pages done or asked already).
@@ -77,6 +143,7 @@ struct MangaReaderScreen: View {
     private func pageChanged(_ p: Int) {
         page = p
         askUpscale(p)
+        wantText(p)
         guard p != lastSent else { return }
         lastSent = p
         core.cmd(["cmd": "manga_page", "page": p])
@@ -127,6 +194,7 @@ struct MangaReaderScreen: View {
                         .padding(.horizontal, 16).frame(minHeight: Grid.touch)
                 }
                 .glassCapsule()
+                translateMenu
                 RoundButton(systemImage: upscale ? "sparkles.rectangle.stack.fill" : "sparkles.rectangle.stack",
                             label: upscale ? T("Upscaling on") : T("Upscale the pages")) { upscale.toggle() }
                     .foregroundStyle(upscale ? Color.yellow : Color.white)
@@ -143,6 +211,29 @@ struct MangaReaderScreen: View {
     }
 }
 
+extension MangaReaderScreen {
+    /// Translate the speech bubbles: into which language (or off), show the original for a moment, read the text.
+    fileprivate var translateMenu: some View {
+        Menu {
+            Picker(T("Translate into"), selection: Binding(get: { core.g["reader_translate"].str }, set: { core.set("general.reader_translate", $0) })) {
+                Text(T("Off")).tag("")
+                ForEach(PageText.targets, id: \.0) { t in Text(t.0 == "app" ? T(t.1) : t.1).tag(t.0) }
+            }
+            if trOn {
+                Toggle(T("Show the original"), isOn: $showOriginal)
+            }
+            Toggle(T("Read the text as the pages appear"), isOn: Binding(get: { core.g["reader_ocr"].bool }, set: { core.set("general.reader_ocr", $0) }))
+        } label: {
+            Image(systemName: trOn ? "character.bubble.fill" : "character.bubble")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: Grid.touch, height: Grid.touch)
+        }
+        .foregroundStyle(trOn ? Color.yellow : Color.white)
+        .glassCircle()
+        .accessibilityLabel(T("Translate the speech bubbles"))
+    }
+}
+
 // MARK: the long strip
 
 /// The pages one under the other, edge to edge, in a zooming scroll view (pinch 1×–4×). Pages load as they come
@@ -152,8 +243,10 @@ struct WebtoonView: UIViewRepresentable {
     let band: String
     let start: Int
     @Binding var jump: Int?
+    var bubbles: [[Bubble]] = []
     let onPage: (Int) -> Void
     let onDoubleTap: () -> Void
+    var onTap: (Int, CGPoint) -> Void = { _, _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -170,6 +263,9 @@ struct WebtoonView: UIViewRepresentable {
         let dbl = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap))
         dbl.numberOfTapsRequired = 2
         sv.addGestureRecognizer(dbl)
+        let one = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.singleTap(_:)))
+        one.require(toFail: dbl)
+        sv.addGestureRecognizer(one)
         context.coordinator.attach(sv)
         return sv
     }
@@ -177,6 +273,7 @@ struct WebtoonView: UIViewRepresentable {
     func updateUIView(_ sv: UIScrollView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.update(pages: pages, band: band)
+        context.coordinator.setBubbles(bubbles)
         if let j = jump {
             context.coordinator.scroll(to: j)
             DispatchQueue.main.async { jump = nil }
@@ -190,6 +287,7 @@ struct WebtoonView: UIViewRepresentable {
         let content = UIView()
         let bandLabel = UILabel()
         var views: [UIImageView] = []
+        var layers: [BubbleLayer] = []
         var ratios: [CGFloat] = []
         var urls: [URL] = []
         var loading = Set<Int>()
@@ -234,6 +332,13 @@ struct WebtoonView: UIViewRepresentable {
                 content.addSubview(v)
                 return v
             }
+            // the translations over each page, in the page's own coordinates (they zoom with it)
+            layers = views.map { v in
+                let l = BubbleLayer(frame: v.bounds)
+                l.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                v.addSubview(l)
+                return l
+            }
             ratios = Array(repeating: 1.45, count: pages.count)
             loading.removeAll()
             started = false
@@ -276,6 +381,17 @@ struct WebtoonView: UIViewRepresentable {
         func scrollViewDidScroll(_ scrollView: UIScrollView) { loadVisible() }
 
         @objc func doubleTap() { parent.onDoubleTap() }
+
+        func setBubbles(_ b: [[Bubble]]) {
+            for (i, l) in layers.enumerated() { l.bubbles = i < b.count ? b[i] : [] }
+        }
+
+        @objc func singleTap(_ g: UITapGestureRecognizer) {
+            let p = g.location(in: content)
+            guard let i = views.firstIndex(where: { $0.frame.contains(p) }) else { return }
+            let f = views[i].frame
+            parent.onTap(i, CGPoint(x: (p.x - f.minX) / f.width, y: (p.y - f.minY) / f.height))
+        }
 
         private func loadVisible() {
             guard let sv else { return }
@@ -332,12 +448,15 @@ struct PagedReader: View {
     let band: String
     let rtl: Bool
     @Binding var page: Int
+    var bubbles: [[Bubble]] = []
     let onDoubleTap: () -> Void
+    var onTap: (Int, CGPoint) -> Void = { _, _ in }
 
     var body: some View {
         TabView(selection: $page) {
             ForEach(Array(pages.enumerated()), id: \.offset) { i, u in
-                ZoomablePage(url: u, band: i == 0 ? band : nil, onDoubleTap: onDoubleTap)
+                ZoomablePage(url: u, band: i == 0 ? band : nil, bubbles: i < bubbles.count ? bubbles[i] : [],
+                             onDoubleTap: onDoubleTap, onTap: { pt in onTap(i, pt) })
                     .tag(i)
                     .ignoresSafeArea()
             }
@@ -352,7 +471,9 @@ struct PagedReader: View {
 struct ZoomablePage: UIViewRepresentable {
     let url: URL
     let band: String?
+    var bubbles: [Bubble] = []
     let onDoubleTap: () -> Void
+    var onTap: (CGPoint) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(onDoubleTap) }
 
@@ -369,6 +490,7 @@ struct ZoomablePage: UIViewRepresentable {
         let iv = context.coordinator.image
         iv.contentMode = .scaleAspectFit
         sv.addSubview(iv)
+        iv.addSubview(context.coordinator.layer)
         let label = context.coordinator.band
         label.numberOfLines = 0
         label.textAlignment = .center
@@ -381,6 +503,9 @@ struct ZoomablePage: UIViewRepresentable {
         let dbl = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap))
         dbl.numberOfTapsRequired = 2
         sv.addGestureRecognizer(dbl)
+        let one = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.singleTap(_:)))
+        one.require(toFail: dbl)
+        sv.addGestureRecognizer(one)
         context.coordinator.sv = sv
         return sv
     }
@@ -389,6 +514,8 @@ struct ZoomablePage: UIViewRepresentable {
         let c = context.coordinator
         c.band.text = band
         c.band.isHidden = band == nil
+        c.onTap = onTap
+        c.layer.bubbles = bubbles
         c.layout()
         guard c.url != url else { return }
         c.url = url
@@ -402,15 +529,33 @@ struct ZoomablePage: UIViewRepresentable {
     final class Coordinator: NSObject, UIScrollViewDelegate {
         let image = UIImageView()
         let band = UILabel()
+        let layer = BubbleLayer(frame: .zero)
+        var onTap: (CGPoint) -> Void = { _ in }
         weak var sv: UIScrollView?
         var url: URL?
         let onDoubleTap: () -> Void
         init(_ d: @escaping () -> Void) { onDoubleTap = d }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
         @objc func doubleTap() { onDoubleTap() }
+        /// Where the picture is drawn inside the image view (fitted, centred).
+        private var fitted: CGRect {
+            let b = image.bounds
+            guard let s = image.image?.size, s.width > 0, s.height > 0, b.width > 0, b.height > 0 else { return .zero }
+            let k = min(b.width / s.width, b.height / s.height)
+            let w = s.width * k, h = s.height * k
+            return CGRect(x: (b.width - w) / 2, y: (b.height - h) / 2, width: w, height: h)
+        }
+        @objc func singleTap(_ g: UITapGestureRecognizer) {
+            let f = fitted
+            guard f.width > 0 else { return }
+            let p = g.location(in: image)
+            guard f.contains(p) else { return }
+            onTap(CGPoint(x: (p.x - f.minX) / f.width, y: (p.y - f.minY) / f.height))
+        }
         func layout() {
             guard let sv else { return }
             if sv.zoomScale == 1 { image.frame = sv.bounds }
+            layer.frame = fitted
             let top = sv.window?.safeAreaInsets.top ?? 59
             band.frame = CGRect(x: Grid.margin, y: top + Grid.touch + 16, width: max(0, sv.bounds.width - 2 * Grid.margin), height: 72)
         }

@@ -90,6 +90,27 @@ private struct StepRow: View {
     }
 }
 
+/// A key typed by the user, saved when the field is left or Return is pressed (shown as dots).
+private struct KeyRow: View {
+    let title: String
+    let path: String
+    let value: String
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        SecureField(title, text: $text)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .focused($focused)
+            .onAppear { text = value }
+            .onSubmit { save() }
+            .onChange(of: focused) { _, f in if !f { save() } }
+    }
+    private func save() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t != value { Core.shared.set(path, t) }
+    }
+}
+
 struct AppearancePrefs: View {
     private var core: Core { Core.shared }
     var body: some View {
@@ -150,6 +171,21 @@ struct ReadingPrefs: View {
                 SwitchRow(title: T("Data saver"), subtitle: T("Smaller pictures of the pages, when the source has them"),
                           path: "general.manga_saver", on: g["manga_saver"].bool)
                 SwitchRow(title: T("Read the text as the pages appear"), path: "general.reader_ocr", on: g["reader_ocr"].bool)
+            }
+            Section {
+                PickRow(title: T("Reading service"), path: "general.ocr_provider",
+                        options: [("ocrspace", "OCR.space"), ("vision", "Google Cloud Vision")], current: g["ocr_provider"].text ?? "ocrspace")
+                KeyRow(title: T("API key (optional for OCR.space)"), path: "general.ocr_key", value: g["ocr_key"].str)
+                PickRow(title: T("Language written on the pages"), path: "general.ocr_lang",
+                        options: [("jpn", T("Japanese")), ("kor", T("Korean")), ("chs", T("Chinese")), ("eng", T("English")), ("auto", T("Automatic"))],
+                        current: g["ocr_lang"].text ?? "jpn")
+                PickRow(title: T("Translate into"), path: "general.reader_translate",
+                        options: [("", T("Off"))] + PageText.targets.map { ($0.0, $0.0 == "app" ? T($0.1) : $0.1) },
+                        current: g["reader_translate"].str)
+            } header: {
+                Text(T("Text of the pages"))
+            } footer: {
+                Text(T("The reader reads the speech bubbles (OCR); tap a bubble to see it translated. The page is sent to the reading service."))
             }
             Section(T("Text")) {
                 StepRow(title: T("Text size"), path: "general.novel_size", value: g["novel_size"].int == 0 ? 19 : g["novel_size"].int, range: 12...32, step: 1)

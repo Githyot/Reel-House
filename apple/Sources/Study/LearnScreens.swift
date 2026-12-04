@@ -13,10 +13,23 @@ struct LearnScreen: View {
                 stats
                 if ln["courses"].arr.count > 1 || ln["course"].str.isEmpty {
                     Section(T("Course")) {
-                        Picker(T("Course"), selection: Binding(get: { ln["course"].str },
-                                                              set: { core.cmd(["cmd": "learn_set_course", "lang": $0]) })) {
-                            if ln["course"].str.isEmpty { Text(T("Choose")).tag("") }
-                            ForEach(ln["courses"].arr, id: \.self) { c in Text(c["name"].str).tag(c["lang"].str) }
+                        // a menu with a full-height row (the plain menu picker's button is shorter than a touch target)
+                        Menu {
+                            Picker(T("Course"), selection: Binding(get: { ln["course"].str },
+                                                                  set: { core.cmd(["cmd": "learn_set_course", "lang": $0]) })) {
+                                if ln["course"].str.isEmpty { Text(T("Choose")).tag("") }
+                                ForEach(ln["courses"].arr, id: \.self) { c in Text(c["name"].str).tag(c["lang"].str) }
+                            }
+                        } label: {
+                            HStack {
+                                Text(T("Course")).foregroundStyle(.primary)
+                                Spacer(minLength: 8)
+                                Text(ln["courses"].arr.first(where: { $0["lang"].str == ln["course"].str })?["name"].text ?? T("Choose"))
+                                    .foregroundStyle(.secondary).lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: Grid.touch)
+                            .contentShape(Rectangle())
                         }
                     }
                 }
