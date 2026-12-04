@@ -118,6 +118,9 @@ final class GridAuditTests: XCTestCase {
             if f.isEmpty || f.width < 1 { continue }
             // scrolled content partly or wholly off the screen (rows that scroll sideways, the next hero page)
             if f.minX < -0.5 || f.maxX > screen.width + 0.5 || f.minY < -0.5 || f.maxY > screen.height + 0.5 { continue }
+            // scrolled content passing under the top bar and the Dynamic Island (iOS blurs it there): it crosses the
+            // safe-area edge; anything placed up there for good sits wholly above it or in a bar and is still checked
+            if f.minY < 59 && f.maxY > 59 + 8 && !isIn(app.navigationBars, e) { continue }
             let label = e.label.isEmpty ? e.identifier : e.label
             let name = "\(where_): \(kind) \"\(label.prefix(40))\" at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
             let fullWidth = f.width >= screen.width - 1
