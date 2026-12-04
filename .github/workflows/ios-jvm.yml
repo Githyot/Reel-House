@@ -1,0 +1,89 @@
+# Builds the Java runtime that lets the iPhone app run manga extensions itself (no server, no Mac on the user's side):
+# Eclipse OpenJ9 as an interpreter (iOS forbids JIT) with the OpenJDK 21 class library, linked statically into the
+# app, plus the extension host jar. Both come from the Oneechan runtime (MPL-2.0, github.com/leros1337/oneechan-runtime),
+# pinned below. The result is the folder "ios-jvm" (libopenj9.a, link flags, jre/, host jar, licences), uploaded as
+# an artifact and kept in the Actions cache for ios.yml. A first build takes 1 to 3 hours, so it runs only when this
+# file changes or by hand.
+name: Build iOS Java runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci/ios-extensions"]
+    paths: [".github/workflows/ios-jvm.yml", "ci/ios-jvm/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ios-jvm-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  ONEECHAN_RUNTIME_COMMIT: 4a414a02df2db4d678f2c92261688399add63a7d
+jobs:
+  jvm:
+    runs-on: macos-26
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cached runtime
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ios-jvm
+          key: ios-jvm-${{ env.ONEECHAN_RUNTIME_COMMIT }}-${{ hashFiles('.github/workflows/ios-jvm.yml', 'ci/ios-jvm/**') }}
+      - name: Xcode
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          ls -d /Applications/Xcode*.app
+          x="$(ls -d /Applications/Xcode_*.app | sort -V | tail -n1)"
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version
+          sysctl -n hw.ncpu hw.memsize; df -h . | tail -n1
+      - uses: actions/setup-java@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Oneechan runtime sources
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git init -q rt && cd rt
+          git remote add origin https://github.com/leros1337/oneechan-runtime
+          git fetch -q --depth 1 origin "$ONEECHAN_RUNTIME_COMMIT" && git checkout -q FETCH_HEAD
+          git submodule update --init --depth 1 --recursive
+          brew list autoconf >/dev/null 2>&1 || brew install --quiet autoconf
+      - name: Fetch OpenJ9, OMR and the OpenJDK 21 class library
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rt/jvm-ios/fetch-openj9.sh
+      - name: Build OpenJ9 for iPhone (interpreter only)
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          JOBS: "4"
+        run: |
+          set -o pipefail
+          rt/jvm-ios/build-openj9-ios.sh iphoneos 2>&1 | tee jvm-build.log | grep -E "^(Building|Finished|Creating|ERROR|error:)|Error [0-9]|\*\*\*" | head -n 400
+      - name: Package (jre, host jar, static archive, licences)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -o pipefail
+          # jlink/jmod from Semeru 21.0.12.15, the JDK these OpenJ9 commits were released as, instead of a second
+          # (macOS) OpenJ9 build: jlink checks only the feature version of java.base.
+          sed -i '' 's#^BJDK=.*#BJDK="$W/semeru21/Contents/Home"#' rt/jvm-ios/jlink-ios.sh
+          EMBEDDED_DIR="$PWD/ios-jvm" rt/jvm-ios/package.sh 2>&1 | tee jvm-package.log | tail -n 40
+          cp rt/LICENSE ios-jvm/licenses/oneechan-runtime-LICENSE-MPL-2.0
+          cp rt/NOTICE ios-jvm/licenses/oneechan-runtime-NOTICE
+          echo "$ONEECHAN_RUNTIME_COMMIT" > ios-jvm/oneechan-runtime.commit
+          cp "rt/jvm-ios/work/openj9-ios/iphoneos/prelinked/"*.a ios-jvm/ 2>/dev/null || true
+          ls -la ios-jvm "rt/jvm-ios/work/openj9-ios/iphoneos/prelinked"; cat ios-jvm/jvm.xcconfig | cut -c1-600
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: ios-jvm-logs
+          path: |
+            jvm-build.log
+            jvm-package.log
+            rt/jvm-ios/work/openj9-jdk21/build/*/configure-support/config.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-jvm
+          path: ios-jvm
+          retention-days: 90

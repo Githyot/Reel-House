@@ -1,0 +1,252 @@
+import SwiftUI
+
+/// Preferences on the iPhone: Apple's own grouped lists, one page per part of the app, over the core's settings
+/// (`set_setting {path, value}` writes one value and saves; the page reads them back from the "prefs" state).
+struct PreferencesScreen: View {
+    var body: some View {
+        List {
+            Section {
+                NavigationLink { AppearancePrefs() } label: { Label(T("Appearance"), systemImage: "paintbrush") }
+                NavigationLink { PlaybackPrefs() } label: { Label(T("Playback"), systemImage: "play.rectangle") }
+                NavigationLink { ReadingPrefs() } label: { Label(T("Reading"), systemImage: "book") }
+                NavigationLink { StudyPrefs() } label: { Label(T("Study"), systemImage: "graduationcap") }
+            }
+            Section {
+                NavigationLink { AddonsPrefs() } label: { Label(T("Addons"), systemImage: "puzzlepiece.extension") }
+                NavigationLink { AccountsPrefs() } label: { Label(T("Accounts and keys"), systemImage: "person.badge.key") }
+                NavigationLink { NetworkPrefs() } label: { Label(T("Connection & privacy"), systemImage: "network") }
+                NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }
+            }
+        }
+        .navigationTitle(T("Preferences"))
+        .task { Core.shared.refresh(["prefs"]) }
+    }
+}
+
+extension Core {
+    /// general.* and the other sections of the settings, as the prefs state has them
+    var g: JSON { prefs["general"] }
+    func set(_ path: String, _ value: Any) {
+        cmd(["cmd": "set_setting", "path": path, "value": value]) { _ in Core.shared.refresh(["prefs", "settings"]) }
+    }
+}
+
+/// A picker row bound to one setting.
+private struct PickRow: View {
+    let title: String
+    let path: String
+    let options: [(String, String)]   // (value, label)
+    let current: String
+    var body: some View {
+        Picker(title, selection: Binding(get: { current }, set: { Core.shared.set(path, $0) })) {
+            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+        }
+    }
+}
+
+private struct IntPickRow: View {
+    let title: String
+    let path: String
+    let options: [(Int, String)]
+    let current: Int
+    var body: some View {
+        Picker(title, selection: Binding(get: { current }, set: { Core.shared.set(path, $0) })) {
+            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+        }
+    }
+}
+
+private struct SwitchRow: View {
+    let title: String
+    var subtitle: String? = nil
+    let path: String
+    let on: Bool
+    var body: some View {
+        Toggle(isOn: Binding(get: { on }, set: { Core.shared.set(path, $0) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+private struct StepRow: View {
+    let title: String
+    let path: String
+    let value: Int
+    let range: ClosedRange<Int>
+    let step: Int
+    var unit: String = ""
+    var body: some View {
+        Stepper(value: Binding(get: { value }, set: { Core.shared.set(path, $0) }), in: range, step: step) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(value)\(unit)").foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+    }
+}
+
+struct AppearancePrefs: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let g = core.g
+        Form {
+            Section {
+                PickRow(title: T("Style"), path: "general.color_scheme",
+                        options: [("system", T("Follow the system")), ("light", T("Light")), ("dark", T("Dark"))],
+                        current: g["color_scheme"].text ?? "system")
+                PickRow(title: T("UI language"), path: "general.ui_language",
+                        options: [("system", T("Automatic (main language)")), ("en", "English"), ("pt", "Português (Brasil)"), ("es", "Español")],
+                        current: g["ui_language"].text ?? g["language"].text ?? "system")
+            }
+            Section {
+                SwitchRow(title: T("Blur unwatched episodes"), subtitle: T("Hides the pictures of episodes you have not watched, so they do not spoil the story"),
+                          path: "general.blur_unwatched", on: g["blur_unwatched"].bool)
+            }
+        }
+        .navigationTitle(T("Appearance"))
+    }
+}
+
+struct PlaybackPrefs: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let g = core.g
+        Form {
+            Section(T("Playback")) {
+                PickRow(title: T("When I choose a title"), path: "general.pick_mode",
+                        options: [("ask", T("Let me choose the torrent")), ("best", T("Start the best stream"))],
+                        current: g["pick_mode"].text ?? "ask")
+                IntPickRow(title: T("Preferred quality"), path: "general.preferred_height",
+                           options: [(480, "480p"), (720, "720p"), (1080, "1080p"), (2160, "4K")],
+                           current: g["preferred_height"].int == 0 ? 1080 : g["preferred_height"].int)
+                SwitchRow(title: T("Play the next episode by itself"), subtitle: T("When an episode ends, the next one starts"),
+                          path: "general.autoplay_next", on: g["autoplay_next"].bool)
+                StepRow(title: T("Next episode card"), path: "general.next_popup_secs", value: g["next_popup_secs"].int == 0 ? 30 : g["next_popup_secs"].int,
+                        range: 5...120, step: 5, unit: " s")
+                StepRow(title: T("Skip button"), path: "general.skip_seconds", value: g["skip_seconds"].int == 0 ? 90 : g["skip_seconds"].int,
+                        range: 5...300, step: 5, unit: " s")
+            }
+            Section(T("Torrents")) {
+                StepRow(title: T("Buffer"), path: "general.buffer_seconds", value: g["buffer_seconds"].int == 0 ? 12 : g["buffer_seconds"].int,
+                        range: 4...120, step: 2, unit: " s")
+                SwitchRow(title: T("Delete watched episodes"), path: "general.delete_watched", on: g["delete_watched"].bool)
+            }
+        }
+        .navigationTitle(T("Playback"))
+    }
+}
+
+struct ReadingPrefs: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let g = core.g
+        Form {
+            Section(T("Images")) {
+                SwitchRow(title: T("Data saver"), subtitle: T("Smaller pictures of the pages, when the source has them"),
+                          path: "general.manga_saver", on: g["manga_saver"].bool)
+                SwitchRow(title: T("Read the text as the pages appear"), path: "general.reader_ocr", on: g["reader_ocr"].bool)
+            }
+            Section(T("Text")) {
+                StepRow(title: T("Text size"), path: "general.novel_size", value: g["novel_size"].int == 0 ? 19 : g["novel_size"].int, range: 12...32, step: 1)
+            }
+        }
+        .navigationTitle(T("Reading"))
+    }
+}
+
+struct StudyPrefs: View {
+    private var core: Core { Core.shared }
+    private let langs: [(String, String)] = [("", "—"), ("ja", "日本語"), ("en", "English"), ("es", "Español"), ("fr", "Français"), ("de", "Deutsch"),
+                                             ("it", "Italiano"), ("ko", "한국어"), ("zh", "中文"), ("ru", "Русский"), ("pt", "Português")]
+    var body: some View {
+        let g = core.g
+        Form {
+            Section {
+                PickRow(title: T("Study language"), path: "general.study_lang", options: langs, current: g["study_lang"].str)
+                SwitchRow(title: T("Study while watching"), path: "general.study_in_player", on: g["study_in_player"].bool)
+                SwitchRow(title: T("Hints"), path: "general.study_hints", on: g["study_hints"].bool)
+                SwitchRow(title: T("Arara's cues"), subtitle: T("The mascot shows up when study mode hides what you already know"),
+                          path: "general.study_mascot_cues", on: g["study_mascot_cues"].bool)
+            }
+        }
+        .navigationTitle(T("Study"))
+    }
+}
+
+struct NetworkPrefs: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        Form {
+            Section {
+                Toggle(T("Offline mode"), isOn: Binding(get: { core.g["offline_mode"].bool },
+                                                         set: { on in core.cmd(["cmd": "offline_mode", "on": on]) { _ in Core.shared.refresh(["prefs"]) } }))
+            }
+        }
+        .navigationTitle(T("Connection & privacy"))
+    }
+}
+
+struct AddonsPrefs: View {
+    @State private var url = ""
+    private var core: Core { Core.shared }
+    var body: some View {
+        let addons = core.prefs["extra"]["addons"].arr
+        Form {
+            Section {
+                ForEach(addons, id: \.self) { a in
+                    Toggle(isOn: Binding(get: { a["enabled"].bool }, set: { on in
+                        core.cmd(["cmd": "toggle_addon", "url": a["url"].str, "on": on]) { _ in Core.shared.refresh(["prefs"]) }
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(a["name"].text ?? a["url"].str).lineLimit(2)
+                            Text(a["url"].str).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            core.cmd(["cmd": "remove_addon", "url": a["url"].str]) { _ in Core.shared.refresh(["prefs"]) }
+                        } label: { Label(T("Remove"), systemImage: "trash") }
+                    }
+                }
+                if addons.isEmpty { Text(T("No addons yet")).foregroundStyle(.secondary) }
+            } footer: {
+                Text(T("You can add your own addons and extensions. None come preconfigured."))
+            }
+            Section(T("Add an addon")) {
+                TextField("https://…/manifest.json", text: $url)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button(T("Add")) {
+                    let u = url.trimmingCharacters(in: .whitespaces)
+                    guard !u.isEmpty else { return }
+                    core.cmd(["cmd": "install_addon", "url": u]) { _ in Core.shared.refresh(["prefs"]) }
+                    url = ""
+                }
+                .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .navigationTitle(T("Addons"))
+    }
+}
+
+struct AccountsPrefs: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let logged = core.prefs["extra"]["malLogged"].bool
+        Form {
+            Section("MyAnimeList") {
+                if logged {
+                    if let info = core.prefs["extra"]["malListInfo"].text { Text(info).font(.footnote).foregroundStyle(.secondary) }
+                    Button(T("Refresh the list")) { core.cmd(["cmd": "refresh_mal_list"]) }
+                    Button(T("Sign out"), role: .destructive) { core.cmd(["cmd": "mal_logout"]) { _ in Core.shared.refresh(["prefs"]) } }
+                } else {
+                    Button(T("Sign in")) { core.cmd(["cmd": "mal_login"]) }
+                }
+            }
+        }
+        .navigationTitle(T("Accounts and keys"))
+    }
+}

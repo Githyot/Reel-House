@@ -241,6 +241,43 @@ impl Core {
         });
     }
 
+    /// "Search every source" of Explore with the installed plugins in `sources` (the ids Explore shows, in its order).
+    pub fn novel_search_all(&mut self, text: &str, sources: Vec<String>) {
+        let (q, ids, gen) = self.novel_search.start(text, sources);
+        self.events.push(Event::NovelList);
+        if ids.is_empty() {
+            return;
+        }
+        let (dir, store) = (self.plugins_dir(), self.text_cache());
+        let what = Browse::Search(q.clone());
+        super::controller_manga::search_sources(self, true, gen, ids, move |http, plugin| {
+            let key = format!("list|{}|{}|{}", plugin, browse_name(&what), 0);
+            let cached = store.get(&key);
+            if let Some((l, _)) = cached.as_ref().filter(|h| readcache::fresh(h.age, readcache::LIST_TTL)).and_then(|h| manga::list_from_json(&h.data)) {
+                return Ok(l);
+            }
+            let stale = cached.and_then(|h| manga::list_from_json(&h.data)).map(|(l, _)| l);
+            if !crate::connectivity::online() {
+                return stale.ok_or_else(|| "No internet connection.".to_string());
+            }
+            match novel_call(http, &dir, plugin, "searchNovels", vec![q.as_str().into(), 1.0.into()]) {
+                Ok(j) => {
+                    let l = novels::parse_list(plugin, &j);
+                    if !l.is_empty() {
+                        store.put(&key, manga::list_to_json(&l, true));
+                    }
+                    Ok(l)
+                }
+                Err(e) => stale.ok_or(e),
+            }
+        });
+    }
+
+    pub fn novel_search_all_close(&mut self) {
+        self.novel_search.close();
+        self.events.push(Event::NovelList);
+    }
+
     pub(super) fn on_novel_list(&mut self, gen: u64, offset: usize, r: Result<(Vec<Series>, bool), String>) {
         if gen != self.novel_list.gen || offset != self.novel_list.offset {
             return;

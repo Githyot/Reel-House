@@ -1,0 +1,220 @@
+import SwiftUI
+import WebKit
+
+/// The Study mode on the iPhone: the decks with what is due today, and the review (card, show the answer, how well
+/// it was known) with the frequent buttons at the bottom, under the thumb. Anki-style collection in the core
+/// (`study` state; study_open / study_show / study_answer / study_undo / study_close).
+struct StudyDecksScreen: View {
+    private var core: Core { Core.shared }
+    @State private var newDeck = ""
+    @State private var askName = false
+
+    var body: some View {
+        NavigationStack {
+            let decks = core.study["decks"].arr
+            List {
+                let g = core.study["game"]
+                if !g.isNull {
+                    Section {
+                        HStack(spacing: 16) {
+                            Label("\(g["streak"].int)", systemImage: "flame.fill").foregroundStyle(.orange)
+                            Label("\(g["xpToday"].int) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
+                            Spacer()
+                        }
+                        .font(.headline)
+                    }
+                }
+                Section {
+                    ForEach(decks, id: \.self) { d in
+                        Button { core.cmd(["cmd": "study_open", "id": d["id"].int]) } label: { DeckRow(d: d) }
+                            .buttonStyle(.plain)
+                            .swipeActions {
+                                Button(role: .destructive) { core.cmd(["cmd": "study_delete_deck", "id": d["id"].int]) } label: {
+                                    Label(T("Delete"), systemImage: "trash")
+                                }
+                            }
+                    }
+                    if decks.isEmpty {
+                        Text(T("No decks yet"))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle(T("Decks"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { askName = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel(T("New deck"))
+                }
+            }
+            .alert(T("New deck"), isPresented: $askName) {
+                TextField(T("Name"), text: $newDeck)
+                Button(T("Create")) {
+                    let n = newDeck.trimmingCharacters(in: .whitespaces)
+                    if !n.isEmpty { core.cmd(["cmd": "study_create_deck", "name": n]) }
+                    newDeck = ""
+                }
+                Button(T("Cancel"), role: .cancel) { newDeck = "" }
+            }
+            .refreshable { core.refresh(["study"]) }
+        }
+    }
+}
+
+private struct DeckRow: View {
+    let d: JSON
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(d["short"].text ?? d["name"].str).font(.body.weight(.medium)).lineLimit(2)
+                Text("\(d["total"].int) " + T("cards")).font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(.leading, CGFloat(d["depth"].int) * 16)
+            Spacer(minLength: 8)
+            Count(n: d["new"].int, color: .blue)
+            Count(n: d["learn"].int, color: .red)
+            Count(n: d["review"].int, color: .green)
+        }
+        .frame(minHeight: Grid.touch)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct Count: View {
+    let n: Int
+    let color: Color
+    var body: some View {
+        Text("\(n)").font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(n > 0 ? color : .secondary)
+            .frame(minWidth: 28)
+    }
+}
+
+/// The review, over everything while a deck is open.
+struct StudyReviewScreen: View {
+    private var core: Core { Core.shared }
+    private var s: JSON { core.study["session"] }
+    private var card: JSON { s["card"] }
+    @State private var lastSounds = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if card.isNull {
+                    VStack(spacing: 12) {
+                        Image(systemName: "checkmark.seal.fill").font(.system(size: 56)).foregroundStyle(.green)
+                        Text(T("Congratulations!")).font(.title3.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                        if s["buried"].int > 0 {
+                            Button(T("Unbury")) { core.cmd(["cmd": "study_unbury"]) }
+                        }
+                    }
+                    .pageMargins()
+                    .frame(maxHeight: .infinity)
+                } else {
+                    CardView(html: s["showAnswer"].bool ? card["a"].str : card["q"].str)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .safeAreaInset(edge: .bottom) { if !card.isNull { answerBar } }
+            .navigationTitle(s["name"].str)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { core.cmd(["cmd": "study_close"]) } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(T("Close"))
+                }
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 10) {
+                        Text("\(s["new"].int)").foregroundStyle(.blue)
+                        Text("\(s["learn"].int)").foregroundStyle(.red)
+                        Text("\(s["review"].int)").foregroundStyle(.green)
+                    }
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { core.cmd(["cmd": "study_undo"]) } label: { Image(systemName: "arrow.uturn.backward") }
+                        .disabled(!s["canUndo"].bool)
+                        .accessibilityLabel(T("Undo"))
+                }
+            }
+            .onChange(of: soundKey) { _, _ in playSounds() }
+            .onAppear { playSounds() }
+        }
+    }
+
+    private var soundKey: String { "\(card["id"].int)-\(s["showAnswer"].bool)" }
+
+    /// the card's sounds play by themselves when its side shows (Anki autoplay)
+    private func playSounds() {
+        guard soundKey != lastSounds, !card.isNull else { return }
+        lastSounds = soundKey
+        let names = (s["showAnswer"].bool ? card["aSounds"] : card["qSounds"]).arr.map(\.str)
+        if !names.isEmpty { core.cmd(["cmd": "study_play_sounds", "names": names]) }
+    }
+
+    private var answerBar: some View {
+        Group {
+            if s["showAnswer"].bool {
+                HStack(spacing: Grid.gutter) {
+                    ease(1, T("Again"), .red)
+                    ease(2, T("Hard"), .orange)
+                    ease(3, T("Good"), .green)
+                    ease(4, T("Easy"), .blue)
+                }
+            } else {
+                PrimaryButton(title: T("Show answer"), systemImage: "eye") { core.cmd(["cmd": "study_show"]) }
+            }
+        }
+        .pageMargins()
+        .padding(.vertical, 8)
+    }
+
+    private func ease(_ n: Int, _ label: String, _ color: Color) -> some View {
+        Button { core.cmd(["cmd": "study_answer", "ease": n]) } label: {
+            Text(label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 50)
+        }
+        .tint(color)
+        .modifier(ProminentGlass())
+    }
+}
+
+/// The card's HTML (Anki templates, pictures from the collection's media folder), in a web view that follows the
+/// app's light or dark look.
+struct CardView: UIViewRepresentable {
+    let html: String
+    @Environment(\.colorScheme) private var scheme
+
+    func makeUIView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.scrollView.backgroundColor = .clear
+        return w
+    }
+
+    func updateUIView(_ w: WKWebView, context: Context) {
+        let key = html + (scheme == .dark ? "d" : "l")
+        guard context.coordinator.last != key else { return }
+        context.coordinator.last = key
+        let ink = scheme == .dark ? "#f2f2f7" : "#1c1c1e"
+        let page = """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>html,body{background:transparent;color:\(ink);font:-apple-system-body;font-size:22px;text-align:center;
+        margin:0;padding:24px 16px;word-wrap:break-word}img{max-width:100%;height:auto}hr{border:0;border-top:1px solid #8884;margin:20px 0}</style>
+        </head><body class="card">\(html)</body></html>
+        """
+        // written next to the data so the card's pictures (file paths in the media folder) can be read
+        let data = URL(fileURLWithPath: ProcessInfo.processInfo.environment["REELHOUSE_DATA"] ?? NSTemporaryDirectory())
+        let file = data.appendingPathComponent("study-card.html")
+        if (try? page.write(to: file, atomically: true, encoding: .utf8)) != nil {
+            w.loadFileURL(file, allowingReadAccessTo: data)
+        } else {
+            w.loadHTMLString(page, baseURL: data)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var last = "" }
+}

@@ -343,8 +343,9 @@ pub fn java_args(jar: &Path, dirs: &Dirs, port: u16, repos: &[String]) -> Vec<St
         p("systemTrayEnabled", "false"),
         p("webUIEnabled", "false"),
         p("debugLogsEnabled", "false"),
-        // The repositories are also given at start, in case the server does not take them later through its API.
-        p("extensionRepos", &format!("[{}]", repos.iter().map(|r| format!("\"{}\"", r)).collect::<Vec<_>>().join(","))),
+        // The repositories are also given at start (Suwayomi 2.4+ "extension stores", read when it starts);
+        // an older server gets them through its API once it is up (suwayomi::set_repos).
+        p("extensionStores", &format!("[{}]", repos.iter().map(|r| format!("\"{}\"", crate::suwayomi::store_url(r))).collect::<Vec<_>>().join(","))),
     ];
     v.extend(socks);
     v.push("-jar".to_string());
@@ -623,7 +624,7 @@ mod tests {
         assert!(a.contains(&format!("-Dsuwayomi.tachidesk.config.server.backupPath={}", d("backups"))));
         assert!(a.contains(&format!("-Djava.io.tmpdir={}", d("tmp"))));
         assert!(a.contains(&owner_mark(Path::new("/d"))));
-        assert!(a.iter().any(|x| x.ends_with("extensionRepos=[\"https://github.com/a/b/tree/repo\"]")));
+        assert!(a.iter().any(|x| x.ends_with("extensionStores=[\"https://raw.githubusercontent.com/a/b/repo/repo.json\"]")));
         assert_eq!(a[a.len() - 2], "-jar");
         assert_eq!(a[a.len() - 1], "/s/Suwayomi-Server.jar");
         // every -D comes before -jar (Java reads what follows the jar as the program's own arguments)
