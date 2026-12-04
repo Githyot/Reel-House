@@ -14,11 +14,7 @@ bool upscaleRgb(const unsigned char *rgb, int w, int h, int stride, const std::s
 } // namespace pageupscale
 
 #ifndef PAGEUPSCALE_NO_QT
-extern "C" {
-typedef int (*rh_page_upscale_fn)(const char *input, const char *output, const char *model, int scale, int tile, char *err, int errLen);
-// The Rust core (qtbridge/src/lib.rs): from now on, pages are upscaled by `f` instead of the desktop program.
-void rh_set_page_upscaler(rh_page_upscale_fn f);
-}
+#include "bridge.h" // rh_set_page_upscaler
 // Called by main.cpp in builds that carry ncnn (REELHOUSE_NCNN).
 void registerPageUpscaler();
 #endif

@@ -45,6 +45,11 @@ size_t rh_ds4_poll(float *out, size_t cap);
 unsigned char *rh_nav_blip(int kind, size_t *len);
 // What this build of the core can do where it runs (JSON: os, mobile, localProcesses, browser...). Free with rh_free_str.
 char *rh_platform_caps(void);
+// The app's own upscaler of manga pages (Qt on Android: qt/src/pageupscale.cpp with ncnn; the iPhone app in Swift:
+// Core ML, ios-swift/Sources/Manga/PageUpscaler.swift). Reads `input`, writes the 2x page to `output`; 0 when done,
+// else the reason in err. Registered before rh_new; the core then calls it instead of starting the realesrgan program.
+typedef int (*rh_page_upscale_fn)(const char *input, const char *output, const char *model, int scale, int tile, char *err, int errLen);
+void rh_set_page_upscaler(rh_page_upscale_fn f);
 // IP protection (src/privacy.rs): the local gateway's port when the app's traffic must go through it, else 0.
 int rh_privacy_port(void);
 char *rh_tr(const char *lang, const char *text);

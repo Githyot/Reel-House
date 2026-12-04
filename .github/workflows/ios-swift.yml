@@ -87,6 +87,10 @@ jobs:
           cut -c1-400 ios-swift/Config/Link.xcconfig
           mkdir -p ios-swift/Bundled
           cp -R assets/learn assets/kana ios-swift/Bundled/ 2>/dev/null || true
+          # the manga page upscaler (Core ML, PageUpscaler.swift): compiled here, read from Bundled/ in the app
+          xcrun coremlcompiler compile ios-swift/Models/RealESRGANAnime2x.mlpackage ios-swift/Bundled/ \
+            || cp -R ios-swift/Models/RealESRGANAnime2x.mlpackage ios-swift/Bundled/
+          ls ios-swift/Bundled
           du -sh ios-swift/Bundled || true
       - name: Xcode project
         run: |
