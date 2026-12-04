@@ -25,10 +25,11 @@ struct RootView: View {
                 default: DiscoverScreen()
                 }
             }
-            Tab(T("Library"), systemImage: "books.vertical.fill", value: AppTab.library) {
+            Tab(core.mode == "study" ? T("Learn") : T("Library"), systemImage: core.mode == "study" ? "graduationcap.fill" : "books.vertical.fill", value: AppTab.library) {
                 switch core.mode {
                 case "images": MangaLibraryScreen()
                 case "text": MangaLibraryScreen(shelf: .novel).id("text-library")
+                case "study": LearnScreen()
                 default: LibraryScreen()
                 }
             }
@@ -63,6 +64,12 @@ struct RootView: View {
             set: { if !$0 { core.cmd(["cmd": "study_close"]) } }
         )) {
             StudyReviewScreen()
+        }
+        .fullScreenCover(isPresented: Binding(
+            get: { !core.learn["session"].isNull },
+            set: { if !$0 { core.cmd(["cmd": "learn_quit"]) } }
+        )) {
+            LessonScreen()
         }
         .overlay(alignment: .bottom) { ToastView() }
         .overlay { if TestEnv.grid { GridOverlay() } }
