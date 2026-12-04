@@ -7,13 +7,21 @@ import UIKit
 /// Pinch zooms. The long strip (webtoon) is the phone's default; pages right-to-left / left-to-right page sideways.
 struct MangaReaderScreen: View {
     @AppStorage("mangaMode") private var mode = "webtoon"
+    /// Sharper pages with AI (Real-ESRGAN on Core ML, PageUpscaler): each page is done once and kept by the core.
+    @AppStorage("mangaUpscale") private var upscale = false
     @State private var page = 0
     @State private var controls = false
     @State private var jump: Int?
     @State private var lastSent = -1
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["reader"] }
-    private var pages: [URL] { r["pages"].arr.compactMap { $0.url } }
+    private var source: [URL] { r["pages"].arr.compactMap { $0.url } }
+    /// The pages shown: with upscaling on, the upscaled file of each page that is ready, else the page itself.
+    private var pages: [URL] {
+        guard upscale else { return source }
+        let done = core.manga["pagetools"]["upscaled"]
+        return source.map { u in done[u.absoluteString]["path"].text.map { URL(fileURLWithPath: $0) } ?? u }
+    }
 
     var body: some View {
         ZStack {
@@ -45,6 +53,17 @@ struct MangaReaderScreen: View {
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
+        .onChange(of: upscale) { _, on in if on { askUpscale(page) } }
+        .onChange(of: source) { _, _ in if upscale { askUpscale(page) } }
+    }
+
+    /// Asks the core for the page on screen and the next three (the core skips pages done or asked already).
+    private func askUpscale(_ p: Int) {
+        guard upscale, !source.isEmpty else { return }
+        let from = max(0, min(p, source.count - 1))
+        for i in from..<min(from + 4, source.count) {
+            core.cmd(["cmd": "upscale_page", "url": source[i].absoluteString])
+        }
     }
 
     private var band: String {
@@ -57,6 +76,7 @@ struct MangaReaderScreen: View {
 
     private func pageChanged(_ p: Int) {
         page = p
+        askUpscale(p)
         guard p != lastSent else { return }
         lastSent = p
         core.cmd(["cmd": "manga_page", "page": p])
@@ -107,6 +127,9 @@ struct MangaReaderScreen: View {
                         .padding(.horizontal, 16).frame(minHeight: Grid.touch)
                 }
                 .glassCapsule()
+                RoundButton(systemImage: upscale ? "sparkles.rectangle.stack.fill" : "sparkles.rectangle.stack",
+                            label: upscale ? T("Upscaling on") : T("Upscale the pages")) { upscale.toggle() }
+                    .foregroundStyle(upscale ? Color.yellow : Color.white)
                 Spacer()
                 RoundButton(systemImage: "forward.end.fill", label: T("Next chapter")) { core.cmd(["cmd": "manga_next", "delta": 1]) }
                     .disabled(!r["hasNext"].bool)
@@ -191,6 +214,16 @@ struct WebtoonView: UIViewRepresentable {
         func update(pages: [URL], band: String) {
             bandLabel.text = band
             guard pages != urls else { layout(); return }
+            let up = { (u: URL) in u.isFileURL && u.path.contains("/upscaled/") }
+            if pages.count == urls.count, pages.indices.allSatisfy({ pages[$0] == urls[$0] || up(pages[$0]) || up(urls[$0]) }) {
+                // same chapter, some pages now point at their upscaled file (or back): reload those, keep the place
+                for i in pages.indices where pages[i] != urls[i] {
+                    urls[i] = pages[i]
+                    loading.remove(i)
+                    load(i, again: true)
+                }
+                return
+            }
             urls = pages
             views.forEach { $0.removeFromSuperview() }
             views = pages.map { _ in
@@ -262,8 +295,8 @@ struct WebtoonView: UIViewRepresentable {
             }
         }
 
-        private func load(_ i: Int) {
-            guard !loading.contains(i), views[i].image == nil else { return }
+        private func load(_ i: Int, again: Bool = false) {
+            guard !loading.contains(i), again || views[i].image == nil else { return }
             loading.insert(i)
             let url = urls[i]
             let px = Int((sv?.bounds.width ?? 393) * UIScreen.main.scale * 1.5)

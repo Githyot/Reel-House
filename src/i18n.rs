@@ -1163,6 +1163,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Read the text as the pages appear", "Ler o texto conforme as páginas aparecem", "Leer el texto a medida que aparecen las páginas"),
     ("Reads every page, finds out the language by itself and writes the translation over the speech bubbles.", "Lê todas as páginas, descobre o idioma sozinho e escreve a tradução por cima dos balões de fala.", "Lee todas las páginas, detecta el idioma por sí solo y escribe la traducción sobre los bocadillos."),
     ("Upscale the pages", "Melhorar as páginas", "Mejorar las páginas"),
+    ("Upscaling on", "Melhoria ligada", "Mejora activada"),
     ("Enlarges the pictures with AI. The engine (about 40 MB) is downloaded the first time.", "Amplia as imagens com IA. O motor (cerca de 40 MB) é baixado na primeira vez.", "Amplía las imágenes con IA. El motor (unos 40 MB) se descarga la primera vez."),
     ("Install upscaler", "Instalar o upscaler", "Instalar el upscaler"),
     ("Loading pages…", "Carregando páginas…", "Cargando páginas…"),
