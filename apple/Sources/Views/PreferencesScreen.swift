@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Preferences on the iPhone: Apple's own grouped lists, one page per part of the app, over the core's settings
 /// (`set_setting {path, value}` writes one value and saves; the page reads them back from the "prefs" state).
@@ -216,19 +217,48 @@ struct AddonsPrefs: View {
             } footer: {
                 Text(T("You can add your own addons and extensions. None come preconfigured."))
             }
-            Section(T("Add an addon")) {
-                TextField("https://…/manifest.json", text: $url)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button(T("Add")) {
-                    let u = url.trimmingCharacters(in: .whitespaces)
-                    guard !u.isEmpty else { return }
-                    core.cmd(["cmd": "install_addon", "url": u]) { _ in Core.shared.refresh(["prefs"]) }
-                    url = ""
+            // extension repositories (Images) and novel plugin lists (Text) the user added
+            let repos = core.g["suwayomi_repos"].arr.map(\.str) + [core.g["images_repo"].str, core.g["text_repo"].str].filter { !$0.isEmpty }
+            if !repos.isEmpty {
+                Section(T("Sources")) {
+                    ForEach(repos, id: \.self) { r in
+                        Text(r).font(.footnote).lineLimit(2).truncationMode(.middle)
+                    }
                 }
-                .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            // one box for everything, as in the computer app: a video addon (Stremio manifest), a repository of manga
+            // extensions, a list of novel plugins, many links at once, or a pack (JSON by mode, with what to install)
+            Section {
+                TextField(T("Link, several links or a pack"), text: $url, axis: .vertical)
+                    .lineLimit(2...8)
+                    .font(.footnote.monospaced())
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .frame(minHeight: Grid.touch)
+                HStack(spacing: Grid.gutter) {
+                    Button {
+                        if let t = UIPasteboard.general.string { url = t }
+                    } label: { Label(T("Paste"), systemImage: "doc.on.clipboard").frame(maxWidth: .infinity, minHeight: Grid.touch) }
+                    .buttonStyle(.bordered)
+                    Button {
+                        add()
+                    } label: { Label(T("Add"), systemImage: "plus").frame(maxWidth: .infinity, minHeight: Grid.touch) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            } header: {
+                Text(T("Add an addon"))
+            } footer: {
+                Text(T("Video addons, manga extension repositories and novel plugin lists. A pack with many links works too."))
             }
         }
         .navigationTitle(T("Addons"))
+    }
+
+    private func add() {
+        let text = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        core.cmd(["cmd": "add_any_addon", "url": text, "kind": "auto"]) { _ in Core.shared.refresh(["prefs"]) }
+        url = ""
     }
 }
 

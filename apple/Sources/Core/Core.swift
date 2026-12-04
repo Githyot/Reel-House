@@ -172,7 +172,7 @@ final class Core {
                 case "study": want.insert("study")
                 case "profiles": want.insert("profiles")
                 case "downloads": want.insert("detail")
-                case "info": want.insert("prefs")
+                case "info": want.insert("prefs"); others.append(e)
                 case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings"])
                 default: others.append(e)
                 }
@@ -223,6 +223,8 @@ final class Core {
         case "open_url": if let u = e["url"].url { UIApplication.shared.open(u) }
         case "privacy": ImageLoader.shared.setProxyPort(e["proxy_port"].int)
         case "playback": refresh(["player"])
+        // what the addon box did ("Installed X.", "Adding 9 links…", an error), shown like the computer app's line
+        case "info": if e["kind"].str == "addon", let t = e["text"].text { toast = tr(t) }
         default: break
         }
     }

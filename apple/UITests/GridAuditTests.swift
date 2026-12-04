@@ -44,10 +44,12 @@ final class GridAuditTests: XCTestCase {
             sleep(4)
             shot("03-pagina-do-titulo")
             audit("pagina-do-titulo")
+            detailChecks("pagina-do-titulo")
             app.swipeUp()
             sleep(1)
             shot("04-pagina-do-titulo-episodios")
             audit("pagina-do-titulo-episodios")
+            detailChecks("pagina-do-titulo-episodios")
             let back = app.navigationBars.buttons.element(boundBy: 0)
             if back.exists { back.tap(); sleep(1) }
         }
@@ -116,6 +118,25 @@ final class GridAuditTests: XCTestCase {
                 if x.width * x.height > 0.2 * min(a.width * a.height, b.width * b.height) {
                     faults.append("BUTTONS OVERLAP \(buttons[i].0) / \(buttons[j].0)")
                 }
+            }
+        }
+    }
+
+    /// HP 2026-12-04: on the title page the floating tab bar sat on Play and the episodes showed through the buttons.
+    /// The tab bar must be away, and nothing else tappable may sit inside the Play / + bar.
+    private func detailChecks(_ where_: String) {
+        let tb = app.tabBars.firstMatch
+        if tb.exists && tb.isHittable && tb.frame.height > 1 { faults.append("\(where_): TAB BAR SHOWN OVER THE TITLE PAGE at \(tb.frame)") }
+        let acts = app.otherElements["detail-actions"]
+        guard acts.exists else { faults.append("\(where_): Play bar not found"); return }
+        let bar = acts.frame
+        print("GRID DETAIL actions \(bar)")
+        let inside = Set(acts.buttons.allElementsBoundByIndex.map { "\($0.frame)" })
+        for b in app.buttons.allElementsBoundByIndex where b.exists && b.isHittable {
+            let f = b.frame
+            if inside.contains("\(f)") { continue }
+            if bar.contains(CGPoint(x: f.midX, y: f.midY)) {
+                faults.append("\(where_): BUTTON INSIDE THE PLAY BAR \"\(b.label.prefix(40))\" at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))")
             }
         }
     }
