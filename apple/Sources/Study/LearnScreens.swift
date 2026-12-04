@@ -407,7 +407,7 @@ struct LessonScreen: View {
 }
 
 /// Words laid out in rows that wrap (the word bank of a lesson).
-private struct FlowRow: View {
+struct FlowRow: View {
     let items: [(Int, String)]
     var dimmed: Set<Int> = []
     let tap: (Int) -> Void
@@ -427,7 +427,7 @@ private struct FlowRow: View {
     }
 }
 
-private struct WrapLayout: Layout {
+struct WrapLayout: Layout {
     var spacing: CGFloat
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let w = proposal.width ?? .infinity

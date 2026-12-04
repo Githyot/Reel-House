@@ -65,6 +65,7 @@ struct PlayerScreen: View {
     @State private var shown = true
     @State private var scrub: Double?
     @State private var hideTask: Task<Void, Never>?
+    @State private var swaps = false
     private var core: Core { Core.shared }
     private var p: JSON { core.player }
 
@@ -73,14 +74,57 @@ struct PlayerScreen: View {
             Color.black.ignoresSafeArea()
             VideoView().ignoresSafeArea()
             if p["stage"].str != "playing" { loading }
-            if shown { controls.transition(.opacity) }
+            if p["stage"].str == "playing" { study }
+            if shown && p["studyQuiz"].isNull { controls.transition(.opacity) }
         }
         .contentShape(Rectangle())
         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide() }
         .statusBarHidden(!shown)
         .persistentSystemOverlays(shown ? .automatic : .hidden)
         .onAppear { armHide() }
+        .sheet(isPresented: $swaps) { StudySwapsSheet().presentationDetents([.medium, .large]) }
         .preferredColorScheme(.dark)
+    }
+
+    /// Study while watching over the video (StudyOverlay.swift): the notice and Arara at the top, the word card, and
+    /// the question on the paused video, which takes the taps while it shows.
+    @ViewBuilder private var study: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: Grid.gutter) {
+                if !p["flash"].isNull && p["studyQuiz"].isNull { FlashWord(f: p["flash"]).transition(.opacity) }
+                Spacer(minLength: 0)
+                AraraCue(cue: p["studyCue"])
+            }
+            if let n = p["studyNotice"].text, p["studyQuiz"].isNull {
+                StudyNotice(text: n).frame(maxWidth: .infinity)
+            }
+            Spacer(minLength: 0)
+        }
+        .pageMargins()
+        .padding(.top, shown ? 64 : 8)
+        .allowsHitTesting(false)
+        if !p["studyQuiz"].isNull {
+            ZStack {
+                LinearGradient(colors: [.clear, .black.opacity(0.45), .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                GeometryReader { geo in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 56)
+                            StudyQuizCard(quiz: p["studyQuiz"])
+                        }
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .bottom)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .defaultScrollAnchor(.bottom)
+                }
+                .pageMargins()
+                .padding(.bottom, 8)
+            }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 
     private func armHide() {
@@ -122,6 +166,18 @@ struct PlayerScreen: View {
                 RoundButton(systemImage: "xmark", label: T("Close")) { core.cmd(["cmd": "close_player"]) }
                 Text(p["title"].str).font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if !p["studySwaps"].arr.isEmpty {
+                    Button { swaps = true } label: {
+                        Arara(mood: "peek", size: 30).frame(width: Grid.touch, height: Grid.touch)
+                            .overlay(alignment: .topTrailing) {
+                                Text("\(p["studySwaps"].arr.count)").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                                    .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                                    .background(Capsule().fill(Color.accentColor))
+                            }
+                    }
+                    .glassCircle()
+                    .accessibilityLabel(T("Words Arara swapped"))
+                }
                 TrackMenu()
             }
             .pageMargins()
@@ -147,6 +203,8 @@ struct PlayerScreen: View {
                     if !editing, let s = scrub { core.cmd(["cmd": "seek", "pos": s]); scrub = nil; armHide() }
                 })
                 .tint(.white)
+                // the study questions and the parts without subtitles, on the track (the thumb's radius in from each end)
+                .background { StudyMarks(marks: p["studyMarks"].arr, dur: dur).padding(.horizontal, 14) }
                 HStack {
                     Text(clock(pos)).font(.caption.monospacedDigit())
                     Spacer()
@@ -192,6 +250,7 @@ struct TrackMenu: View {
                     }
                 }
             }
+            KaraokeMenu()
             Section(T("Speed")) {
                 ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { v in
                     Button(String(format: "%.2g×", v)) { core.cmd(["cmd": "speed", "value": v]) }
