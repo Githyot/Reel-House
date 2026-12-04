@@ -251,6 +251,20 @@ struct TrackMenu: View {
                 }
             }
             KaraokeMenu()
+            // Anime4K: sharper anime with mpv's shaders (the core downloads them the first time)
+            Menu {
+                Button { core.cmd(["cmd": "upscale_mode", "n": 0]) { _ in Core.shared.refresh(["player"]) } } label: {
+                    if !p["upscaling"].bool { Label(T("Off"), systemImage: "checkmark") } else { Text(T("Off")) }
+                }
+                ForEach(Array(p["upscaleModes"].arr.enumerated()), id: \.offset) { i, m in
+                    Button { core.cmd(["cmd": "upscale_mode", "n": i + 1]) { _ in Core.shared.refresh(["player"]) } } label: {
+                        let on = p["upscaling"].bool && p["upscaleMode"].str == m.str
+                        if on { Label(T("Mode") + " " + m.str, systemImage: "checkmark") } else { Text(T("Mode") + " " + m.str) }
+                    }
+                }
+            } label: {
+                Label("Anime4K", systemImage: "sparkles.tv")
+            }
             Section(T("Speed")) {
                 ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { v in
                     Button(String(format: "%.2g×", v)) { core.cmd(["cmd": "speed", "value": v]) }
