@@ -3526,6 +3526,13 @@ pub extern "C" fn rh_privacy_port() -> c_int {
     reelhouse::privacy::qt_port() as c_int
 }
 
+/// The Qt app's own upscaler of manga pages (qt/src/pageupscale.cpp, ncnn): phones register it at start, and the
+/// core then calls it instead of starting the realesrgan program. Null takes it away.
+#[no_mangle]
+pub extern "C" fn rh_set_page_upscaler(f: Option<reelhouse::mangaup::NativeUpscaler>) {
+    reelhouse::mangaup::set_native(f);
+}
+
 #[no_mangle]
 pub extern "C" fn rh_platform_caps() -> *mut c_char {
     let out = std::panic::catch_unwind(|| reelhouse::platform::caps().dump()).unwrap_or_else(|_| "{}".to_string());

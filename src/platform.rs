@@ -70,7 +70,9 @@ pub fn caps() -> Json {
         // the rqbit program on desktop, the engine inside the app on Android (feature `torrent-embed`)
         ("torrentEngine", Json::Bool(local || cfg!(feature = "torrent-embed"))),
         ("suwayomiLocal", Json::Bool(local)),
-        ("upscaler", Json::Bool(local)),
+        // manga pages: the realesrgan program on desktop, ncnn inside the app on phones (registered by the Qt app)
+        ("upscaler", Json::Bool(local || crate::mangaup::has_builtin())),
+        ("upscalerBuiltin", Json::Bool(crate::mangaup::has_builtin())),
         ("themeSongs", Json::Bool(local)),
         ("localAi", Json::Bool(local && DESKTOP_AI)),
         ("conversation", Json::Bool(DESKTOP_AI)),
