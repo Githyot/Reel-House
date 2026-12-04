@@ -8,6 +8,9 @@ struct DetailScreen: View {
     @Binding var path: [Route]
     @State private var showStreams = false
     @State private var moreText = false
+    /// the wallpaper has scrolled away: the top bar gets its background and the title, so back and the heart never
+    /// sit bare on top of the episodes
+    @State private var scrolled = false
     private var core: Core { Core.shared }
 
     private var d: JSON { core.detail["meta"]["id"].str == id ? core.detail : .null }
@@ -39,8 +42,15 @@ struct DetailScreen: View {
             }
         }
         .ignoresSafeArea(edges: .top)
+        .onScrollGeometryChange(for: Bool.self) { g in g.contentOffset.y + g.contentInsets.top > 230 } action: { _, on in
+            withAnimation(.easeOut(duration: 0.2)) { scrolled = on }
+        }
+        .navigationTitle(scrolled ? meta["name"].str : "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(scrolled ? .visible : .hidden, for: .navigationBar)
+        // HP 2026-12-04: the floating tab bar (home, search) sat on Play and on the episodes; a title page is a step
+        // inside a tab, so the tab bar steps aside while it is open (Apple Music and TV do the same)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { core.cmd(["cmd": "toggle_favorite", "item": meta.any]) } label: {
@@ -177,6 +187,11 @@ struct DetailScreen: View {
         .pageMargins()
         .padding(.top, 8)
         .padding(.bottom, 8)
+        // its own background, so the episodes scrolling under it never show through Play and the + button
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("detail-actions")
         .opacity(d.isNull ? 0 : 1)
     }
 
@@ -202,11 +217,18 @@ struct DetailScreen: View {
 /// One episode: still, number and name, date or watched mark, downloaded state.
 struct EpisodeRow: View {
     let e: JSON
+    private var blurred: Bool {
+        let g = Core.shared.prefs["general"]
+        return !e["watched"].bool && (g["blur_unwatched"].isNull || g["blur_unwatched"].bool)
+    }
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack(alignment: .bottomTrailing) {
                 RemoteImage(url: e["thumbnail"].url)
                     .frame(width: 128, height: 72)
+                    // episodes not watched yet are blurred so their pictures do not spoil the story (as on the
+                    // computer; Preferences > Playback "Blur unwatched episodes", on by default)
+                    .blur(radius: blurred ? 10 : 0, opaque: true)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 if e["watched"].bool {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.white, Color.accentColor).padding(4)

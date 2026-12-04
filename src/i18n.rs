@@ -1219,6 +1219,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Broadcast", "Transmissão", "Emisión"),
     ("Built on", "Feito com", "Hecho con"),
     ("Chapter", "Capítulo", "Capítulo"),
+    ("Link, several links or a pack", "Link, vários links ou um pacote", "Enlace, varios enlaces o un paquete"),
+    ("Video addons, manga extension repositories and novel plugin lists. A pack with many links works too.", "Addons de vídeo, repositórios de extensões de mangá e listas de plugins de novel. Um pacote com vários links também funciona.", "Addons de vídeo, repositorios de extensiones de manga y listas de plugins de novelas. También sirve un paquete con muchos enlaces."),
     ("Follow the system", "Seguir o sistema", "Seguir el sistema"),
     ("Buffer", "Buffer", "Búfer"),
     ("Delete watched episodes", "Apagar episódios assistidos", "Borrar episodios vistos"),
