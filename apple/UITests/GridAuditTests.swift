@@ -73,6 +73,13 @@ final class GridAuditTests: XCTestCase {
             shot("08-\(mode)")
             audit(mode)
             let ext = app.buttons["puzzlepiece.extension"].exists ? app.buttons["puzzlepiece.extension"] : app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Extensions", "Extensões", "Extensiones", "Plugins"])).firstMatch
+            if mode == "estudo" {
+                // Learn: the course path (second tab in Study)
+                app.tabBars.buttons.element(boundBy: 1).tap(); sleep(4)
+                shot("09-estudo-aprender")
+                audit("estudo-aprender")
+                app.tabBars.buttons.element(boundBy: 0).tap(); sleep(1)
+            }
             if mode != "estudo" && ext.exists {
                 ext.tap(); sleep(3)
                 shot("09-\(mode)-fontes")

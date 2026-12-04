@@ -22,6 +22,7 @@ final class Core {
     var genre: JSON = .null
     var manga: JSON = .null
     var study: JSON = .null
+    var learn: JSON = .null
     var tasks: JSON = .null
     var profiles: JSON = .null
     var calendar: JSON = .null
@@ -45,6 +46,8 @@ final class Core {
     @ObservationIgnored var frameHandler: (() -> Void)?
     /// the extensions page is open: their list lives in the prefs state but changes with the "manga" events
     nonisolated(unsafe) static var watchPrefs = false
+    /// Learn is on screen (or a lesson is open): its state changes with the "study" events
+    nonisolated(unsafe) static var watchLearn = false
 
     /// The data folder of the Qt app (Qt's AppDataLocation on iOS), so the library, progress and settings carry over.
     nonisolated static var dataDir: URL {
@@ -186,7 +189,7 @@ final class Core {
                 case "calendar": want.insert("calendar")
                 case "manga": want.insert("manga"); if Core.watchPrefs { want.insert("prefs") }
                 case "mode": want.formUnion(["manga", "prefs"])
-                case "study": want.insert("study")
+                case "study": want.insert("study"); if Core.watchLearn { want.insert("learn") }
                 case "profiles": want.insert("profiles")
                 case "downloads": want.insert("detail")
                 case "info": want.insert("prefs"); others.append(e)
@@ -226,6 +229,7 @@ final class Core {
             case "calendar": calendar = v
             case "manga": manga = v
             case "study": study = v
+            case "learn": learn = v; Core.watchLearn = Core.watchLearn || !v["session"].isNull
             case "profiles": profiles = v
             default: break
             }
