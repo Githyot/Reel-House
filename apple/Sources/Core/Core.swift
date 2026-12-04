@@ -224,7 +224,7 @@ final class Core {
             case "player": player = v
             case "settings": settings = v
             case "prefs": prefs = v; trCache.removeAll()
-            case "notices": notices = v
+            case "notices": notices = v; Notifier.shared.update(v)
             case "genre": genre = v
             case "calendar": calendar = v
             case "manga": manga = v

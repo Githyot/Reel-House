@@ -42,6 +42,12 @@ struct LibraryScreen: View {
                 }
             }
             .navigationTitle(T("Library"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { path.append(.calendar) } label: { Image(systemName: "calendar") }
+                        .accessibilityLabel(T("Release calendar"))
+                }
+            }
             .navigationDestination(for: Route.self) { r in RouteView(route: r, path: $path) }
         }
         .onChange(of: path.count) { old, new in if new < old { core.closeDetailIfLeft(path) } }
@@ -123,6 +129,16 @@ struct MoreScreen: View {
                         .foregroundStyle(.primary)
                     }
                 }
+                Section {
+                    NavigationLink { ProfilesScreen() } label: {
+                        let me = core.profiles["list"].arr.first(where: { $0["active"].bool })
+                        HStack(spacing: 12) {
+                            ProfileAvatar(preset: me?["preset"].int ?? 0, photo: me?["photo"].str ?? "", size: 32)
+                            Text(me?["name"].text ?? T("Profiles"))
+                        }
+                    }
+                }
+                .task { core.refresh(["profiles"]) }
                 Section {
                     NavigationLink { PreferencesScreen() } label: { Label(T("Preferences"), systemImage: "gearshape") }
                     NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }

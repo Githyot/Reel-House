@@ -89,6 +89,7 @@ struct RouteView: View {
         switch route {
         case .detail(let id): DetailScreen(id: id, path: $path)
         case .genre(let name, let kind): GenreScreen(name: name, kind: kind, path: $path)
+        case .calendar: CalendarScreen(path: $path)
         }
     }
 }

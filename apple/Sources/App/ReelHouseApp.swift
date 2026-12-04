@@ -4,6 +4,7 @@ import SwiftUI
 struct ReelHouseApp: App {
     init() {
         Core.shared.start()
+        Notifier.shared.start()
     }
 
     var body: some Scene {
