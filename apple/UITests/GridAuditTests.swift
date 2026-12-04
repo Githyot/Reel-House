@@ -61,6 +61,32 @@ final class GridAuditTests: XCTestCase {
             shot("0\(5 + i)-\(name.1)")
             audit(name.1)
         }
+        // the other modes (HP 2026-12-04: every function of the Qt app): Images, Text and Study, each on the grid
+        for (mode, names) in [("imagens", ["Images", "Imagens", "Imágenes"]), ("texto", ["Text", "Texto"]), ("estudo", ["Study", "Estudo", "Estudio"])] {
+            let more = app.tabBars.buttons.element(boundBy: 2)
+            guard more.exists else { break }
+            more.tap(); sleep(1)
+            let b = app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+            guard b.waitForExistence(timeout: 5) else { faults.append("mode \(mode): its button is missing in More"); continue }
+            b.tap(); sleep(3)
+            app.tabBars.buttons.element(boundBy: 0).tap(); sleep(3)
+            shot("08-\(mode)")
+            audit(mode)
+            let ext = app.buttons["puzzlepiece.extension"].exists ? app.buttons["puzzlepiece.extension"] : app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Extensions", "Extensões", "Extensiones", "Plugins"])).firstMatch
+            if mode != "estudo" && ext.exists {
+                ext.tap(); sleep(3)
+                shot("09-\(mode)-fontes")
+                audit("\(mode)-fontes")
+                let back = app.navigationBars.buttons.element(boundBy: 0)
+                if back.exists { back.tap(); sleep(1) }
+            }
+        }
+        // back to Video for whoever runs next
+        let moreTab = app.tabBars.buttons.element(boundBy: 2)
+        if moreTab.exists { moreTab.tap(); sleep(1) }
+        let video = app.buttons.matching(NSPredicate(format: "label IN %@", ["Video", "Vídeo"])).firstMatch
+        if video.exists { video.tap(); sleep(2) }
+
         let search = app.tabBars.buttons.element(boundBy: 3)
         if search.exists { search.tap(); sleep(2) }
         shot("07-busca")
@@ -92,6 +118,9 @@ final class GridAuditTests: XCTestCase {
             if f.isEmpty || f.width < 1 { continue }
             // scrolled content partly or wholly off the screen (rows that scroll sideways, the next hero page)
             if f.minX < -0.5 || f.maxX > screen.width + 0.5 || f.minY < -0.5 || f.maxY > screen.height + 0.5 { continue }
+            // scrolled content passing under the top bar and the Dynamic Island (iOS blurs it there): it crosses the
+            // safe-area edge; anything placed up there for good sits wholly above it or in a bar and is still checked
+            if f.minY < 59 && f.maxY > 59 + 8 && !isIn(app.navigationBars, e) { continue }
             let label = e.label.isEmpty ? e.identifier : e.label
             let name = "\(where_): \(kind) \"\(label.prefix(40))\" at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
             let fullWidth = f.width >= screen.width - 1

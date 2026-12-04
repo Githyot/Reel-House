@@ -105,8 +105,15 @@ struct MangaExploreScreen: View {
                     Button(T("Load more")) { core.cmd(["cmd": shelf.cmd("more")]) }.modifier(PlainGlass()).padding(.bottom, 24)
                         .frame(maxWidth: .infinity)
                 } else if items.isEmpty {
-                    ContentUnavailableView(T("Nothing here yet"), systemImage: "books.vertical",
-                                           description: Text(list["error"].text ?? T("Add an extension source in Preferences.")))
+                    VStack(spacing: 12) {
+                        ContentUnavailableView(T("Nothing here yet"), systemImage: "books.vertical",
+                                               description: Text(list["error"].text ?? T("Add an extension source in Preferences.")))
+                        NavigationLink { SourcesManagerScreen(shelf: shelf) } label: {
+                            Label(shelf == .manga ? T("Extensions") : T("Plugins"), systemImage: "puzzlepiece.extension")
+                                .frame(minHeight: Grid.touch).padding(.horizontal, 16)
+                        }
+                        .modifier(PlainGlass())
+                    }
                 }
             }
             .navigationTitle(T("Explore"))
@@ -114,6 +121,10 @@ struct MangaExploreScreen: View {
             .onSubmit(of: .search) { core.cmd(["cmd": shelf.cmd("browse"), "what": "search", "text": query]) }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { SourceMenu(shelf: shelf) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { SourcesManagerScreen(shelf: shelf) } label: { Image(systemName: "puzzlepiece.extension") }
+                        .accessibilityLabel(shelf == .manga ? T("Extensions") : T("Plugins"))
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Picker("", selection: $what) {
                         Text(T("Popular")).tag("popular")

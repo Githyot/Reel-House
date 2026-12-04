@@ -34,15 +34,16 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.reelhouse.app
         INFOPLIST_FILE: Info.plist
         SWIFT_OBJC_BRIDGING_HEADER: Sources/Core/ReelHouse-Bridging-Header.h
-        HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/Core"
+        # the REELHOUSE_* values come from Config/Link.xcconfig (apple.yml): the Java VM's switches in the device build
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/Core $(REELHOUSE_JNI_HEADERS)"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
         ENABLE_BITCODE: "NO"
-        DEAD_CODE_STRIPPING: "YES"
-        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GLES_SILENCE_DEPRECATION=1"
+        DEAD_CODE_STRIPPING: "$(REELHOUSE_DEAD_STRIP)"
+        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GLES_SILENCE_DEPRECATION=1 $(REELHOUSE_C_DEFS)"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(REELHOUSE_SWIFT_FLAGS)"
   ReelHouseUITests:
     type: bundle.ui-testing

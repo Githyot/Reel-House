@@ -43,6 +43,8 @@ final class Core {
     @ObservationIgnored private var tasksRaw = ""
     @ObservationIgnored private var trCache: [String: String] = [:]
     @ObservationIgnored var frameHandler: (() -> Void)?
+    /// the extensions page is open: their list lives in the prefs state but changes with the "manga" events
+    nonisolated(unsafe) static var watchPrefs = false
 
     /// The data folder of the Qt app (Qt's AppDataLocation on iOS), so the library, progress and settings carry over.
     nonisolated static var dataDir: URL {
@@ -83,6 +85,7 @@ final class Core {
         refresh(["settings", "prefs", "notices", "profiles", "manga", "library", "study"])
         cmd(["cmd": "load_home"])
         Player.shared.prepare()
+        startExtensionHost()
         if let extra = ProcessInfo.processInfo.environment["REELHOUSE_TEST_CMDS"],
            let arr = try? JSONSerialization.jsonObject(with: Data(extra.utf8)) as? [[String: Any]] {
             for (i, c) in arr.enumerated() {
@@ -94,6 +97,20 @@ final class Core {
         let t = Timer(timeInterval: 0.05, repeats: true) { _ in Task { @MainActor in Core.shared.tick() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    /// The manga extensions run inside the app on the Java VM linked into the device build (src/exthost_ios.rs,
+    /// Sources/JVM/ExtJVM.mm); the core is told the host's port, as the Qt app did. Booting takes about a second.
+    private func startExtensionHost() {
+        #if REELHOUSE_IOS_JVM
+        let dir = Core.dataDir.appendingPathComponent("extensions", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bundle = Bundle.main.bundlePath
+        queue.async {
+            let port = bundle.withCString { b in dir.path.withCString { d in rh_ios_ext_host_start(b, d) } }
+            Task { @MainActor in Core.shared.cmd(["cmd": "ext_host", "port": Int(port), "dir": dir.path]) }
+        }
+        #endif
     }
 
     // MARK: commands and states
@@ -167,7 +184,7 @@ final class Core {
                 case "notices": want.formUnion(["notices", "home", "library"])
                 case "genre": want.insert("genre")
                 case "calendar": want.insert("calendar")
-                case "manga": want.insert("manga")
+                case "manga": want.insert("manga"); if Core.watchPrefs { want.insert("prefs") }
                 case "mode": want.formUnion(["manga", "prefs"])
                 case "study": want.insert("study")
                 case "profiles": want.insert("profiles")
