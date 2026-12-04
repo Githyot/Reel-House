@@ -18,6 +18,7 @@ struct LearnScreen: View {
                             if ln["course"].str.isEmpty { Text(T("Choose")).tag("") }
                             ForEach(ln["courses"].arr, id: \.self) { c in Text(c["name"].str).tag(c["lang"].str) }
                         }
+                        .frame(minHeight: Grid.touch)
                     }
                 }
                 if ln["loading"].bool {
