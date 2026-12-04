@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import WebKit
 
 /// The Study mode on the iPhone: the decks with what is due today, and the review (card, show the answer, how well
@@ -8,6 +9,7 @@ struct StudyDecksScreen: View {
     private var core: Core { Core.shared }
     @State private var newDeck = ""
     @State private var askName = false
+    @State private var importing = false
 
     var body: some View {
         NavigationStack {
@@ -43,8 +45,11 @@ struct StudyDecksScreen: View {
             .navigationTitle(T("Decks"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { askName = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel(T("New deck"))
+                    Menu {
+                        Button { askName = true } label: { Label(T("New deck"), systemImage: "plus") }
+                        Button { importing = true } label: { Label(T("Import an Anki deck"), systemImage: "square.and.arrow.down") }
+                    } label: { Image(systemName: "plus") }
+                    .accessibilityLabel(T("New deck"))
                 }
             }
             .alert(T("New deck"), isPresented: $askName) {
@@ -57,6 +62,19 @@ struct StudyDecksScreen: View {
                 Button(T("Cancel"), role: .cancel) { newDeck = "" }
             }
             .refreshable { core.refresh(["study"]) }
+            // an Anki deck (.apkg / .colpkg) from Files: copied next to the data, then read by the core
+            .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "apkg") ?? .data,
+                                                                         UTType(filenameExtension: "colpkg") ?? .data],
+                          allowsMultipleSelection: false) { r in
+                guard case .success(let urls) = r, let u = urls.first else { return }
+                let ok = u.startAccessingSecurityScopedResource()
+                defer { if ok { u.stopAccessingSecurityScopedResource() } }
+                let dir = Core.dataDir.appendingPathComponent("imports", isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let dst = dir.appendingPathComponent(u.lastPathComponent)
+                try? FileManager.default.removeItem(at: dst)
+                if (try? FileManager.default.copyItem(at: u, to: dst)) != nil { core.cmd(["cmd": "study_import", "path": dst.path]) }
+            }
         }
     }
 }

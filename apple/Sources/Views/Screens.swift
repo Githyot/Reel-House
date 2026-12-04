@@ -128,12 +128,6 @@ struct MoreScreen: View {
                     NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }
                     NavigationLink { AboutScreen() } label: { Label(T("About"), systemImage: "info.circle") }
                 }
-                if core.mode != "video" {
-                    Section {
-                        Text(T("This mode is coming to the new iPhone app. For now the Video mode is ready."))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
             }
             .navigationTitle(T("More"))
         }

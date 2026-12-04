@@ -58,6 +58,36 @@ jobs:
           for f in $(find apple/third_party/mpvkit/Libdovi.xcframework -type f -name Libdovi); do
             "$OC" --weaken-symbol=_rust_eh_personality "$f" "$f.tmp" && mv "$f.tmp" "$f"
           done
+      # The Java VM for the manga extensions (built by ios-jvm.yml, which takes hours, so it is reused): the cache
+      # first, else the artifact of its latest good run. Device build only (the VM has no simulator slice).
+      - name: iOS Java runtime (cache)
+        if: matrix.kind == 'ipa'
+        uses: actions/cache/restore@v4
+        with:
+          path: ios-jvm
+          key: ios-jvm-none
+          restore-keys: ios-jvm-
+      - name: iOS Java runtime (artifact of the last build)
+        if: matrix.kind == 'ipa'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f ios-jvm/libopenj9.a ]; then
+            for br in "${{ github.head_ref || github.ref_name }}" main ci/ios-extensions; do
+              id="$(gh run list -R "${{ github.repository }}" --workflow ios-jvm.yml --branch "$br" --status success -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
+              if [ -n "$id" ]; then gh run download "$id" -R "${{ github.repository }}" -n ios-jvm -D ios-jvm && break; fi
+            done
+          fi
+          if [ -f ios-jvm/libopenj9.a ] && [ -f ios-jvm/jre/lib/modules ]; then
+            echo "JVM=1" >> "$GITHUB_ENV"; du -sh ios-jvm/libopenj9.a ios-jvm/jre ios-jvm/host
+          else
+            echo "::warning::No iOS Java runtime (run ios-jvm.yml): this .ipa cannot run manga extensions"
+          fi
+      - uses: actions/setup-java@v4
+        if: matrix.kind == 'ipa' && env.JVM == '1'
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Rust core (${{ matrix.triple }})
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "18.0"
@@ -69,7 +99,7 @@ jobs:
           export "BINDGEN_EXTRA_CLANG_ARGS_${T}=$EXTRA"
           cargo build --release --target ${{ matrix.triple }} \
             --manifest-path qtbridge/Cargo.toml --target-dir target-ios \
-            --no-default-features --features "mobile,js-bindgen,torrent-embed,mpv-static"
+            --no-default-features --features "mobile,js-bindgen,torrent-embed,mpv-static${JVM:+,ios-jvm}"
           ls -la target-ios/${{ matrix.triple }}/release/libreelhouse_qtbridge.a
       - name: Link settings and bundled files
         run: |
@@ -84,8 +114,22 @@ jobs:
               [ -n "$bin" ] && file -b "$bin" | grep -Eq "ar archive|random library" && LIBS="$LIBS \"$PWD/$bin\""
             done
           done
+          JVMLD=""
+          if [ "${JVM:-}" = 1 ] && [ "${{ matrix.kind }}" = ipa ]; then JVMLD="-Wl,-force_load,\"$PWD/ios-jvm/libopenj9.a\" -framework CFNetwork -framework MobileCoreServices"; fi
           {
-            echo "OTHER_LDFLAGS = \$(inherited) \"$RUST\" $LIBS -framework UIKit -framework Security -framework CoreFoundation -framework Foundation -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework CoreVideo -framework CoreMedia -framework VideoToolbox -framework Metal -framework IOSurface -framework QuartzCore -framework CoreText -framework CoreGraphics -framework OpenGLES -framework GLKit -framework SystemConfiguration -lbz2 -liconv -lexpat -lresolv -lxml2 -lz -lc++"
+            echo "OTHER_LDFLAGS = \$(inherited) \"$RUST\" $LIBS $JVMLD -framework UIKit -framework Security -framework CoreFoundation -framework Foundation -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework CoreVideo -framework CoreMedia -framework VideoToolbox -framework Metal -framework IOSurface -framework QuartzCore -framework CoreText -framework CoreGraphics -framework OpenGLES -framework GLKit -framework SystemConfiguration -lbz2 -liconv -lexpat -lresolv -lxml2 -lz -lc++"
+            if [ "${JVM:-}" = 1 ] && [ "${{ matrix.kind }}" = ipa ]; then
+              # the VM linked whole (its JDK libraries are found by name in the executable: no dead-code stripping),
+              # jni.h, and the Swift/C switch (read by project.yml's target settings)
+              echo "REELHOUSE_JNI_HEADERS = \"$JAVA_HOME/include\" \"$JAVA_HOME/include/darwin\""
+              echo "REELHOUSE_C_DEFS = REELHOUSE_IOS_JVM=1"
+              echo "REELHOUSE_SWIFT_FLAGS = REELHOUSE_IOS_JVM"
+              echo "OTHER_SWIFT_FLAGS = \$(inherited) -Xcc -DREELHOUSE_IOS_JVM=1"
+              echo "REELHOUSE_DEAD_STRIP = NO"
+              echo "STRIP_STYLE = non-global"
+            else
+              echo "REELHOUSE_DEAD_STRIP = YES"
+            fi
           } > apple/Config/Link.xcconfig
           cut -c1-400 apple/Config/Link.xcconfig
           mkdir -p apple/Bundled
@@ -109,6 +153,15 @@ jobs:
           grep -q "BUILD SUCCEEDED" ../build-swift.log || { grep -E -B2 -A12 "error:|Undefined symbols" ../build-swift.log | head -n 200; exit 1; }
           app="$(find build -type d -name 'ReelHouse.app' -path '*Release-iphoneos*' | head -n1)"
           du -sh "$app"
+          if [ "${JVM:-}" = 1 ]; then
+            # the VM's java.home and the extension host jar ride inside the app (ExtJVM.mm looks in <app>/jvm)
+            nm -gU "$app/ReelHouse" | grep -E " _(JNI_CreateJavaVM|rh_extjvm_reply)$" || { echo "::error::the Java VM is not in the app"; exit 1; }
+            rm -rf "$app/jvm" && mkdir -p "$app/jvm"
+            cp -R ../ios-jvm/jre "$app/jvm/jre"
+            cp ../ios-jvm/host/oneechan-host.jar "$app/jvm/oneechan-host.jar"
+            cp -R ../ios-jvm/licenses "$app/jvm/licenses" 2>/dev/null || true
+            du -sh "$app/jvm"
+          fi
           mkdir -p ../dist/Payload && cp -R "$app" ../dist/Payload/ReelHouse.app
           cd ../dist && zip -qr ReelHouse-swift-unsigned.ipa Payload && ls -la ReelHouse-swift-unsigned.ipa
       - name: Simulator (iPhone 14 Pro) and the grid check

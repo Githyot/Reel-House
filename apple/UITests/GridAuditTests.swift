@@ -66,6 +66,31 @@ final class GridAuditTests: XCTestCase {
         shot("07-busca")
         audit("busca")
 
+        // the other modes (HP 2026-12-04: every function of the Qt app): Images, Text and Study, each on the grid
+        for (mode, names) in [("imagens", ["Images", "Imagens", "Imágenes"]), ("texto", ["Text", "Texto"]), ("estudo", ["Study", "Estudo", "Estudio"])] {
+            let more = app.tabBars.buttons.element(boundBy: 2)
+            guard more.exists else { break }
+            more.tap(); sleep(1)
+            let b = app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+            guard b.waitForExistence(timeout: 5) else { faults.append("mode \(mode): its button is missing in More"); continue }
+            b.tap(); sleep(3)
+            app.tabBars.buttons.element(boundBy: 0).tap(); sleep(3)
+            shot("08-\(mode)")
+            audit(mode)
+            let ext = app.buttons["puzzlepiece.extension"].exists ? app.buttons["puzzlepiece.extension"] : app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Extensions", "Extensões", "Extensiones", "Plugins"])).firstMatch
+            if mode != "estudo" && ext.exists {
+                ext.tap(); sleep(3)
+                shot("09-\(mode)-fontes")
+                audit("\(mode)-fontes")
+                let back = app.navigationBars.buttons.element(boundBy: 0)
+                if back.exists { back.tap(); sleep(1) }
+            }
+        }
+        // back to Video for whoever runs next
+        app.tabBars.buttons.element(boundBy: 2).tap(); sleep(1)
+        let video = app.buttons.matching(NSPredicate(format: "label IN %@", ["Video", "Vídeo"])).firstMatch
+        if video.exists { video.tap(); sleep(2) }
+
         print("GRID: \(faults.count) faults")
         for f in faults { print("GRID FAULT: \(f)") }
         let report = XCTAttachment(string: faults.isEmpty ? "no faults" : faults.joined(separator: "\n"))
