@@ -148,7 +148,8 @@ final class PageUpscaler: @unchecked Sendable {
                 guard let arr = res.featureValue(for: "output")?.multiArrayValue else { throw Failure("The model gave no picture.") }
                 let ox = (x0 - wx) * s, oy = (y0 - wy) * s, cw = (x1 - x0) * s, ch = (y1 - y0) * s
                 func copy<F: BinaryFloatingPoint & MLShapedArrayScalar>(_: F.Type) {
-                    arr.withUnsafeBufferPointer(ofType: F.self) { p, strides in
+                    let strides = arr.strides.map { $0.intValue }
+                    arr.withUnsafeBufferPointer(ofType: F.self) { p in
                         let cs = strides[1], ys = strides[2], xs = strides[3]
                         for yy in 0..<ch {
                             var d = ((y0 * s + yy) * ow + x0 * s) * 4
