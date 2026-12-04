@@ -61,11 +61,6 @@ final class GridAuditTests: XCTestCase {
             shot("0\(5 + i)-\(name.1)")
             audit(name.1)
         }
-        let search = app.tabBars.buttons.element(boundBy: 3)
-        if search.exists { search.tap(); sleep(2) }
-        shot("07-busca")
-        audit("busca")
-
         // the other modes (HP 2026-12-04: every function of the Qt app): Images, Text and Study, each on the grid
         for (mode, names) in [("imagens", ["Images", "Imagens", "Imágenes"]), ("texto", ["Text", "Texto"]), ("estudo", ["Study", "Estudo", "Estudio"])] {
             let more = app.tabBars.buttons.element(boundBy: 2)
@@ -87,9 +82,15 @@ final class GridAuditTests: XCTestCase {
             }
         }
         // back to Video for whoever runs next
-        app.tabBars.buttons.element(boundBy: 2).tap(); sleep(1)
+        let moreTab = app.tabBars.buttons.element(boundBy: 2)
+        if moreTab.exists { moreTab.tap(); sleep(1) }
         let video = app.buttons.matching(NSPredicate(format: "label IN %@", ["Video", "Vídeo"])).firstMatch
         if video.exists { video.tap(); sleep(2) }
+
+        let search = app.tabBars.buttons.element(boundBy: 3)
+        if search.exists { search.tap(); sleep(2) }
+        shot("07-busca")
+        audit("busca")
 
         print("GRID: \(faults.count) faults")
         for f in faults { print("GRID FAULT: \(f)") }
