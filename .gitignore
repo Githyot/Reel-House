@@ -10,3 +10,10 @@ __pycache__/
 .continuity/
 CLAUDE.md
 .claude/
+
+# the Apple app (apple/): made by its workflow, never committed
+apple/third_party/
+apple/Bundled/
+apple/build/
+apple/ReelHouse.xcodeproj/
+target-ios/

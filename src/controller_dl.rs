@@ -1,7 +1,26 @@
 //! Torrents kept on disk: choosing one, downloading it in the background, marking the episodes,
 //! and the list on the Torrents page. This file is part of `controller` (it needs the private parts of `Core`).
 use super::*;
-use crate::downloads::{self, Download, EpState};
+use crate::downloads::{self, DlFile, Download, EpState};
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+/// Marks an error of `dl_begin` that only means "every episode of this torrent was already watched".
+const SKIPPED_ALL: &str = "\u{1}skipped:";
+
+/// Episodes added to a running torrent (another season ticked while it downloads): hash -> (file index, size).
+/// The monitor of the torrent counts them too.
+fn added() -> &'static Mutex<HashMap<String, Vec<(usize, u64)>>> {
+    static A: std::sync::OnceLock<Mutex<HashMap<String, Vec<(usize, u64)>>>> = std::sync::OnceLock::new();
+    A.get_or_init(Default::default)
+}
+
+/// Episodes cancelled one by one from the progress panel while their torrent goes on: torrent hash -> file indexes.
+/// The monitor of the torrent stops counting them.
+fn dropped() -> &'static Mutex<HashMap<String, HashSet<usize>>> {
+    static D: std::sync::OnceLock<Mutex<HashMap<String, HashSet<usize>>>> = std::sync::OnceLock::new();
+    D.get_or_init(Default::default)
+}
 use crate::model::Video;
 
 /// The "Keep downloaded" window: the torrents found for the first episode of a season.
@@ -90,7 +109,10 @@ fn monitor(tx: &Sender<Msg>, http: &dyn Http, base: &str, id: u64, hash: &str, f
                 misses = 0;
                 let (mut got, mut total) = (0u64, 0u64);
                 let mut done = Vec::new();
-                for (idx, len) in files {
+                let gone = dropped().lock().ok().and_then(|g| g.get(hash).cloned()).unwrap_or_default();
+                let more = added().lock().ok().and_then(|g| g.get(hash).cloned()).unwrap_or_default();
+                let files: Vec<&(usize, u64)> = files.iter().chain(more.iter().filter(|(i, _)| !files.iter().any(|(j, _)| j == i))).filter(|(i, _)| !gone.contains(i)).collect();
+                for (idx, len) in files.iter().copied() {
                     let p = st.file_progress.get(*idx).copied().unwrap_or(0).min(*len);
                     got += p;
                     total += *len;
@@ -131,14 +153,14 @@ impl Core {
     pub fn episode_state(&self, v: &Video) -> EpState {
         let Some(d) = self.detail.as_ref() else { return EpState::Online };
         let (Some(e), s) = (v.episode, v.season.unwrap_or(1)) else { return EpState::Online };
-        downloads::episode_state(&self.downloads, &self.data_dir.join("torrents"), &d.meta.id, s, e)
+        downloads::episode_state(&self.downloads, &self.torrents_dir(), &d.meta.id, s, e)
     }
 
     /// The copy on disk of an episode, as a stream that goes first in the list.
     pub(super) fn local_stream_for(&self, video_id: &str) -> Option<Stream> {
         let d = self.detail.as_ref()?;
         let (s, e) = self.season_episode_of(video_id)?;
-        let (dl, f, path) = downloads::saved_for(&self.downloads, &self.data_dir.join("torrents"), &d.meta.id, s, e)?;
+        let (dl, f, path) = downloads::saved_for(&self.downloads, &self.torrents_dir(), &d.meta.id, s, e)?;
         Some(Stream {
             addon: "Saved on disk".to_string(),
             name: if dl.headline.is_empty() { streams::res_label(dl.res) } else { dl.headline.clone() },
@@ -217,19 +239,151 @@ impl Core {
 
     /// Starts keeping the chosen torrent: every episode of the ticked seasons that it holds. Episodes it does
     /// not hold are looked for in other torrents of the same release family (same group, quality, source).
-    pub fn dl_start(&mut self, idx: usize, seasons: Vec<i64>) {
+    ///
+    /// `next_only` (HP, 2026-11-29): only the episodes after the furthest one the user watched in each season, and
+    /// never one marked watched; otherwise every episode.
+    pub fn dl_start(&mut self, idx: usize, seasons: Vec<i64>, next_only: bool) {
         let Some(p) = self.dl_pick.as_ref() else { return };
         let Some(stream) = p.list.get(idx).cloned() else { return };
         let Some(d) = self.detail.as_ref() else { return };
         let reference = d.meta.episodes(p.season).first().and_then(|v| v.episode).map(|e| (p.season, e));
         let meta = d.meta.clone();
+        let skip = if next_only { self.dl_watched_skip(&meta, &seasons) } else { HashSet::new() };
+        let wanted: usize = seasons.iter().map(|s| meta.episodes(*s).len()).sum();
         self.dl_pick = None;
         self.events.push(Event::DlPick);
+        if next_only && wanted > 0 && skip.len() >= wanted {
+            self.toast("You already watched every episode of the chosen seasons.");
+            return;
+        }
         self.toast("Looking for the files in this torrent…");
-        self.dl_begin(stream, seasons, reference, meta, None, true);
+        self.dl_begin(stream, seasons, reference, meta, None, true, skip);
     }
 
-    fn dl_begin(&mut self, stream: Stream, seasons: Vec<i64>, reference: Option<(i64, i64)>, meta: MetaItem, only: Option<(i64, i64)>, find_rest: bool) {
+    /// The torrent of this title being kept (the newest), if any: ticking another season adds to it.
+    pub fn dl_keeping(&self, meta_id: &str) -> Option<&Download> {
+        self.downloads.iter().filter(|d| d.saved && d.meta_id == meta_id && !d.magnet.is_empty()).max_by_key(|d| d.added)
+    }
+
+    /// "Also season N" ticked while this title is already being kept (HP, 2026-11-29): the season starts at once,
+    /// from the same torrent when it holds it, else from torrents of the same release family.
+    pub fn dl_add_season(&mut self, season: i64, next_only: bool) {
+        let Some(d) = self.detail.as_ref() else { return };
+        let meta = d.meta.clone();
+        let Some(cur) = self.dl_keeping(&meta.id).cloned() else { return };
+        let skip = if next_only { self.dl_watched_skip(&meta, &[season]) } else { HashSet::new() };
+        let eps = meta.episodes(season);
+        if eps.is_empty() {
+            return;
+        }
+        if next_only && skip.len() >= eps.len() {
+            self.toast("You already watched every episode of the chosen seasons.");
+            return;
+        }
+        let reference = Stream {
+            name: cur.headline.clone(),
+            desc: cur.lines.join("\n"),
+            info_hash: Some(cur.hash.clone()),
+            res: cur.res,
+            seeders: cur.seeders,
+            size_mb: cur.size_mb,
+            ..Default::default()
+        };
+        let running = self.dl_running.contains(&cur.hash);
+        self.dl_running.insert(cur.hash.clone());
+        self.toast(&format!("Adding season {} to the download…", season));
+        let (engine, exe, rt_dir, dl_dir) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.torrents_dir());
+        let abs = {
+            let before: usize = meta.seasons().into_iter().filter(|x| *x >= 1 && *x < season).map(|x| meta.episodes(x).len()).sum();
+            (before > 0).then_some((eps.len(), before as i64))
+        };
+        self.spawn(move |tx, http| {
+            let got = (|| -> Result<(String, u64, Vec<DlFile>), String> {
+                let base = ensure_engine(&*http, &engine, exe.as_deref(), &rt_dir, &dl_dir, &|_| {})?;
+                let rq = Rqbit { http: &*http, base: base.clone() };
+                let (_, files) = rq.list_files(&cur.magnet)?;
+                let mut plan = downloads::plan_for(&files, &[season], None, None, abs);
+                plan.retain(|f| !skip.contains(&(f.season.unwrap_or(season), f.episode.unwrap_or(0))));
+                plan.retain(|f| !cur.files.iter().any(|g| g.idx == f.idx));
+                if plan.is_empty() {
+                    return Ok((base, 0, plan));
+                }
+                let only: Vec<usize> = cur.files.iter().filter(|f| !f.done).map(|f| f.idx).chain(plan.iter().map(|f| f.idx)).collect();
+                let (id, _, _) = rq.add_only(&cur.magnet, &only)?;
+                Ok((base, id, plan))
+            })();
+            let (base, id, plan) = match got {
+                Ok(x) => x,
+                Err(e) => {
+                    send(tx, Msg::DlAdded(Err(e), if running { String::new() } else { cur.hash.clone() }));
+                    return;
+                }
+            };
+            // the episodes of the season this torrent does not hold: the same release family
+            let missing: Vec<(i64, i64, String)> = meta
+                .episodes(season)
+                .iter()
+                .filter_map(|v| v.episode.map(|e| (e, v.id.clone())))
+                .filter(|(e, _)| !skip.contains(&(season, *e)) && !plan.iter().any(|f| f.episode == Some(*e)))
+                .map(|(e, id)| (season, e, id))
+                .collect();
+            if !missing.is_empty() {
+                send(tx, Msg::DlMissing(Box::new(meta.clone()), Box::new(reference.clone()), missing));
+            }
+            if plan.is_empty() {
+                if !running {
+                    send(tx, Msg::DlAdded(Err(String::new()), cur.hash.clone()));
+                }
+                return;
+            }
+            let more: Vec<(usize, u64)> = plan.iter().map(|f| (f.idx, f.len)).collect();
+            if let Ok(mut g) = added().lock() {
+                g.entry(cur.hash.clone()).or_default().extend(more.iter().copied());
+            }
+            send(tx, Msg::DlExtended(cur.hash.clone(), plan));
+            if !running {
+                // the torrent had finished (or was not running): follow it again
+                let mut all: Vec<(usize, u64)> = cur.files.iter().map(|f| (f.idx, f.len)).collect();
+                all.extend(more);
+                monitor(tx, &*http, &base, id, &cur.hash, &all);
+            }
+        });
+    }
+
+    pub(super) fn on_dl_extended(&mut self, hash: String, files: Vec<DlFile>) {
+        let Some(d) = self.downloads.iter_mut().find(|d| d.hash == hash) else { return };
+        let n = files.len();
+        for f in files {
+            if !d.files.iter().any(|g| g.idx == f.idx) {
+                d.files.push(f);
+            }
+        }
+        d.complete = false;
+        let title = d.title.clone();
+        downloads::save(&self.data_dir, &self.downloads);
+        self.events.push(Event::Downloads);
+        self.events.push(Event::Detail);
+        self.toast(&format!("{}: {} more episodes downloading.", title, n));
+    }
+
+    /// Episodes "only the next ones" leaves out: in each season, every episode up to the furthest one watched,
+    /// and any other episode marked watched.
+    pub(super) fn dl_watched_skip(&self, meta: &MetaItem, seasons: &[i64]) -> HashSet<(i64, i64)> {
+        let mut skip = HashSet::new();
+        for s in seasons {
+            let eps: Vec<(i64, bool)> = meta.episodes(*s).iter().filter_map(|v| v.episode.map(|e| (e, self.is_watched(&v.id)))).collect();
+            let furthest = eps.iter().filter(|(_, w)| *w).map(|(e, _)| *e).max();
+            for (e, w) in eps {
+                if w || furthest.map(|f| e <= f).unwrap_or(false) {
+                    skip.insert((*s, e));
+                }
+            }
+        }
+        skip
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn dl_begin(&mut self, stream: Stream, seasons: Vec<i64>, reference: Option<(i64, i64)>, meta: MetaItem, only: Option<(i64, i64)>, find_rest: bool, skip: HashSet<(i64, i64)>) {
         let Some(hash) = stream.info_hash.clone() else { return };
         let Some(magnet) = streams::magnet(&stream) else { return };
         // the page of the title is kept with its episodes, so they open and play offline (controller.rs open_detail)
@@ -259,7 +413,7 @@ impl Core {
             return;
         }
         self.dl_running.insert(hash);
-        let (engine, exe, rt_dir, dl_dir) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.data_dir.join("torrents"));
+        let (engine, exe, rt_dir, dl_dir) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.torrents_dir());
         // For torrents that number episodes over all seasons.
         let abs = seasons.first().and_then(|s| {
             let before: usize = meta.seasons().into_iter().filter(|x| *x >= 1 && x < s).map(|x| meta.episodes(x).len()).sum();
@@ -267,13 +421,33 @@ impl Core {
             (before > 0 && len > 0).then_some((len, before as i64))
         });
         self.spawn(move |tx, http| {
+            let wanted = |s: i64, e: i64| !skip.contains(&(s, e));
+            // Episodes of the wanted seasons that a torrent with these files does not hold.
+            let missing_from = |files: &[DlFile]| -> Vec<(i64, i64, String)> {
+                let mut missing = Vec::new();
+                for s in &seasons {
+                    for v in meta.episodes(*s) {
+                        let e = v.episode.unwrap_or(0);
+                        if wanted(*s, e) && !files.iter().any(|f| f.season.unwrap_or(1) == *s && f.episode == Some(e)) {
+                            missing.push((*s, e, v.id.clone()));
+                        }
+                    }
+                }
+                missing
+            };
             let prepared = (|| -> Result<(String, u64, Vec<(usize, u64)>, Download), String> {
                 let base = ensure_engine(&*http, &engine, exe.as_deref(), &rt_dir, &dl_dir, &|_| {})?;
                 let rq = Rqbit { http: &*http, base: base.clone() };
                 let (name, files) = rq.list_files(&magnet)?;
-                let plan = downloads::plan_for(&files, &seasons, reference, only, abs);
+                let mut plan = downloads::plan_for(&files, &seasons, reference, only, abs);
                 if plan.is_empty() {
                     return Err("No episodes of the chosen seasons were found in this torrent. Try another one.".to_string());
+                }
+                let held = plan.clone();
+                plan.retain(|f| wanted(f.season.unwrap_or(1), f.episode.unwrap_or(0)));
+                if plan.is_empty() {
+                    // Everything this torrent holds was already watched: only the rest is looked for elsewhere.
+                    return Err(format!("{SKIPPED_ALL}{}", held.len()));
                 }
                 let only_idx: Vec<usize> = plan.iter().map(|f| f.idx).collect();
                 let (id, name2, _) = rq.add_only(&magnet, &only_idx)?;
@@ -283,20 +457,20 @@ impl Core {
                 Ok((base, id, included, dl))
             })();
             match prepared {
+                Err(e) if e.starts_with(SKIPPED_ALL) => {
+                    if find_rest {
+                        let missing = missing_from(&[]);
+                        if !missing.is_empty() {
+                            send(tx, Msg::DlMissing(Box::new(meta.clone()), Box::new(stream.clone()), missing));
+                        }
+                    }
+                    send(tx, Msg::DlAdded(Err(String::new()), stream.info_hash.clone().unwrap_or_default()));
+                }
                 Err(e) => send(tx, Msg::DlAdded(if find_rest { Err(e) } else { Err(String::new()) }, stream.info_hash.clone().unwrap_or_default())),
                 Ok((base, id, included, dl)) => {
                     let hash = dl.hash.clone();
                     if find_rest {
-                        // Episodes of the wanted seasons that this torrent does not hold.
-                        let mut missing: Vec<(i64, i64, String)> = Vec::new();
-                        for s in &seasons {
-                            for v in meta.episodes(*s) {
-                                let e = v.episode.unwrap_or(0);
-                                if !dl.files.iter().any(|f| f.season.unwrap_or(1) == *s && f.episode == Some(e)) {
-                                    missing.push((*s, e, v.id.clone()));
-                                }
-                            }
-                        }
+                        let missing = missing_from(&dl.files);
                         if !missing.is_empty() {
                             send(tx, Msg::DlMissing(Box::new(meta.clone()), Box::new(stream.clone()), missing));
                         }
@@ -347,7 +521,7 @@ impl Core {
     }
 
     fn episode_state_of(&self, meta_id: &str, season: i64, episode: i64) -> EpState {
-        downloads::episode_state(&self.downloads, &self.data_dir.join("torrents"), meta_id, season, episode)
+        downloads::episode_state(&self.downloads, &self.torrents_dir(), meta_id, season, episode)
     }
 
     pub(super) fn on_dl_sibling(&mut self, meta: MetaItem, season: i64, episode: i64, stream: Option<Stream>) {
@@ -358,7 +532,7 @@ impl Core {
         if !matches!(self.episode_state_of(&meta.id, season, episode), EpState::Online) {
             return;
         }
-        self.dl_begin(stream, vec![season], Some((season, episode)), meta, Some((season, episode)), false);
+        self.dl_begin(stream, vec![season], Some((season, episode)), meta, Some((season, episode)), false, HashSet::new());
     }
 
     pub(super) fn on_dl_siblings_done(&mut self, found: usize, total: usize) {
@@ -439,7 +613,7 @@ impl Core {
         let todo: Vec<Download> = self.downloads.iter().filter(|d| d.saved && !d.complete && !d.magnet.is_empty() && !self.dl_running.contains(&d.hash)).cloned().collect();
         for d in todo {
             self.dl_running.insert(d.hash.clone());
-            let (engine, exe, rt_dir, dl_dir) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.data_dir.join("torrents"));
+            let (engine, exe, rt_dir, dl_dir) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.torrents_dir());
             self.spawn(move |tx, http| {
                 let only: Vec<usize> = d.files.iter().filter(|f| !f.done).map(|f| f.idx).collect();
                 let started = ensure_engine(&*http, &engine, exe.as_deref(), &rt_dir, &dl_dir, &|_| {}).and_then(|base| {
@@ -463,7 +637,7 @@ impl Core {
     // ----- the Torrents page -----
 
     pub fn torrent_overview(&mut self) -> Overview {
-        let dl_dir = self.data_dir.join("torrents");
+        let dl_dir = self.torrents_dir();
         let on_disk = downloads::folder_entries(&dl_dir);
         let total: u64 = on_disk.iter().map(|(_, s)| *s).sum();
         let mut rows: Vec<(String, TorrentRow)> = Vec::new();
@@ -552,7 +726,7 @@ impl Core {
 
     /// Deletes one torrent from the disk.
     pub fn remove_torrent(&mut self, key: &str) {
-        let dl_dir = self.data_dir.join("torrents");
+        let dl_dir = self.torrents_dir();
         let playing = self.session.as_ref().and_then(|s| s.torrent.as_ref()).map(|t| t.2.clone());
         let engine = self.engine.clone();
         if let Some(name) = key.strip_prefix("folder:") {
@@ -605,6 +779,126 @@ impl Core {
             }
             send(tx, Msg::DlRemoved(format!("Freed {}.", torrent::human_bytes(freed)), restart));
         });
+    }
+
+    /// Cancels one episode of a torrent being kept, from the progress panel; the others go on (HP, 2026-11-29).
+    pub fn dl_cancel_file(&mut self, hash: &str, idx: usize) {
+        let Some(d) = self.downloads.iter_mut().find(|d| d.hash == hash) else { return };
+        if !d.files.iter().any(|f| f.idx == idx && !f.done) {
+            return;
+        }
+        if d.files.iter().filter(|f| !f.done).count() <= 1 && !d.files.iter().any(|f| f.done) {
+            // the last episode of the torrent: the same as cancelling the whole download
+            self.remove_torrent(hash);
+            return;
+        }
+        d.files.retain(|f| f.idx != idx);
+        let only: Vec<usize> = d.files.iter().filter(|f| !f.done).map(|f| f.idx).collect();
+        if let Ok(mut g) = dropped().lock() {
+            g.entry(hash.to_string()).or_default().insert(idx);
+        }
+        let finished = only.is_empty();
+        if finished {
+            d.complete = true;
+            d.percent = 100.0;
+        }
+        let title = d.title.clone();
+        downloads::save(&self.data_dir, &self.downloads);
+        self.events.push(Event::Downloads);
+        self.events.push(Event::Detail);
+        if finished {
+            self.dl_running.remove(hash);
+            self.toast(&format!("{} is saved on disk.", title));
+        }
+        let (engine, hash) = (self.engine.clone(), hash.to_string());
+        self.spawn(move |_tx, http| {
+            let base = engine.lock().ok().and_then(|g| g.as_ref().map(|p| p.base()));
+            if let Some(b) = base {
+                let rq = Rqbit { http: &*http, base: b };
+                if only.is_empty() {
+                    // the episodes already downloaded stay on disk: only stop the torrent
+                    let _ = http.send(&crate::http::Request::post(&format!("{}/torrents/{}/pause", rq.base, hash)).timeout(20));
+                } else {
+                    let _ = rq.update_only(&hash, &only);
+                }
+            }
+        });
+    }
+
+    /// Where torrents are saved: the folder chosen in Preferences > Torrents, or `<data>/torrents`.
+    pub fn torrents_dir(&self) -> PathBuf {
+        let d = self.settings.general.torrent_dir.trim();
+        if !d.is_empty() && Path::new(d).is_absolute() {
+            PathBuf::from(d)
+        } else {
+            self.data_dir.join("torrents")
+        }
+    }
+
+    /// Saves torrents in another folder (an external drive, say; empty = the default one). The engine is stopped,
+    /// what was in the old folder is moved there, and the downloads that were running go on from the new place.
+    pub fn set_torrent_dir(&mut self, path: &str) {
+        let old = self.torrents_dir();
+        let before = self.settings.general.torrent_dir.clone();
+        self.settings.general.torrent_dir = path.trim().to_string();
+        let new = self.torrents_dir();
+        if new == old {
+            self.save_settings();
+            return;
+        }
+        let refuse = |c: &mut Core, msg: &str| {
+            c.settings.general.torrent_dir = before.clone();
+            c.toast(msg);
+        };
+        if self.session.as_ref().and_then(|s| s.torrent.as_ref()).is_some() {
+            return refuse(self, "Stop the video first.");
+        }
+        if new.starts_with(&old) {
+            return refuse(self, "Choose a folder outside the current torrents folder.");
+        }
+        if std::fs::create_dir_all(&new).is_err() || std::fs::metadata(&new).map(|m| m.permissions().readonly()).unwrap_or(true) {
+            return refuse(self, "This folder cannot be written to. Choose another one.");
+        }
+        self.save_settings();
+        // the engine holds the old folder (and its open files): stop it; it starts again in the new one
+        if let Ok(mut g) = self.engine.lock() {
+            g.take();
+        }
+        self.dl_running_reset();
+        self.events.push(Event::Downloads);
+        self.toast("Moving your downloads to the new folder…");
+        self.spawn(move |tx, _http| {
+            std::thread::sleep(Duration::from_millis(500));
+            let (mut moved, mut left) = (0usize, 0usize);
+            if let Ok(rd) = std::fs::read_dir(&old) {
+                for e in rd.flatten() {
+                    let to = new.join(e.file_name());
+                    if to.exists() {
+                        left += 1;
+                        continue;
+                    }
+                    if move_path(&e.path(), &to) {
+                        moved += 1;
+                    } else {
+                        left += 1;
+                    }
+                }
+            }
+            let text = if left == 0 {
+                format!("Downloads now go to {}.", new.display())
+            } else {
+                format!("Downloads now go to {}. {} items could not be moved and stay in {}.", new.display(), left, old.display())
+            };
+            let _ = moved;
+            send(tx, Msg::DlMoved(text));
+        });
+    }
+
+    pub(super) fn on_dl_moved(&mut self, text: String) {
+        self.toast(&text);
+        self.events.push(Event::Downloads);
+        self.events.push(Event::Detail);
+        self.dl_resume_all();
     }
 
     /// Forget which downloads were running, after the engine was stopped.
@@ -705,7 +999,7 @@ impl Core {
         if !self.settings.general.delete_watched {
             return;
         }
-        let dl_dir = self.data_dir.join("torrents");
+        let dl_dir = self.torrents_dir();
         let Some(res) = self.session.as_ref().and_then(|s| s.resolved.as_ref()) else { return };
         let found: Option<(String, PathBuf)> = match res.torrent.as_ref() {
             Some((_, _, hash)) => {
@@ -750,7 +1044,7 @@ impl Core {
             pending_edit(&self.data_dir, |v| v.retain(|x| x != &s));
             return;
         }
-        let dl_dir = self.data_dir.join("torrents");
+        let dl_dir = self.torrents_dir();
         // a copy kept on purpose must not be downloaded again
         if let Some(d) = self.downloads.iter_mut().find(|d| d.hash == f.hash) {
             for file in d.files.iter_mut() {
@@ -774,7 +1068,7 @@ impl Core {
 
     /// After a watched episode was deleted: a record with nothing left on disk goes, and so does its torrent in the engine.
     pub(super) fn on_dl_purged(&mut self, hash: String) {
-        let dl_dir = self.data_dir.join("torrents");
+        let dl_dir = self.torrents_dir();
         let playing = self.playing_hash();
         if !hash.is_empty() && playing.as_deref() != Some(hash.as_str()) && !self.dl_running.contains(&hash) {
             if let Some(i) = self.downloads.iter().position(|d| d.hash == hash) {
@@ -801,7 +1095,7 @@ impl Core {
     pub(super) fn dl_startup_cleanup(&mut self) {
         let pending = pending_load(&self.data_dir);
         if !pending.is_empty() {
-            let dl_dir = self.data_dir.join("torrents");
+            let dl_dir = self.torrents_dir();
             if self.settings.general.delete_watched {
                 for d in self.downloads.iter_mut() {
                     for file in d.files.iter_mut() {
@@ -842,7 +1136,7 @@ impl Core {
             return;
         }
         let limit = gb * 1024 * 1024 * 1024;
-        let dl_dir = self.data_dir.join("torrents");
+        let dl_dir = self.torrents_dir();
         let on_disk = downloads::folder_entries(&dl_dir);
         let mut total: u64 = on_disk.iter().map(|(_, s)| *s).sum();
         if total <= limit {
@@ -931,5 +1225,35 @@ impl Core {
             }
             send(tx, Msg::DlEvicted(freed));
         });
+    }
+}
+
+/// Moves a file or folder; across drives (rename fails there) it is copied and the original deleted.
+fn move_path(from: &Path, to: &Path) -> bool {
+    if std::fs::rename(from, to).is_ok() {
+        return true;
+    }
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        if from.is_dir() {
+            std::fs::create_dir_all(to)?;
+            for e in std::fs::read_dir(from)? {
+                let e = e?;
+                copy(&e.path(), &to.join(e.file_name()))?;
+            }
+            Ok(())
+        } else {
+            std::fs::copy(from, to).map(|_| ())
+        }
+    }
+    match copy(from, to) {
+        Ok(()) => {
+            let _ = if from.is_dir() { std::fs::remove_dir_all(from) } else { std::fs::remove_file(from) };
+            true
+        }
+        Err(_) => {
+            // half a copy is worse than none: the original stays
+            let _ = if to.is_dir() { std::fs::remove_dir_all(to) } else { std::fs::remove_file(to) };
+            false
+        }
     }
 }

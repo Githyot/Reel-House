@@ -33,6 +33,11 @@ app = ["dep:ureq", "dep:libloading", "dep:ruzstd", "dep:tungstenite", "dep:flate
 webp = ["dep:png", "dep:jpeg-decoder", "dep:libwebp"]
 # The JavaScript engine (QuickJS) that runs the Text mode plugins. Needs a C compiler.
 js = ["dep:rquickjs"]
+# libmpv linked into the program instead of opened at run time (iOS: MPVKit is static). See src/mpv.rs.
+mpv-static = []
+# iOS: Mihon extensions on an embedded Java VM (OpenJ9 interpreter + Oneechan extension host, built by
+# .github/workflows/ios-jvm.yml) served like the Android host; see src/exthost_ios.rs.
+ios-jvm = []
 # Only for testing inside a sandbox that reaches the internet through a proxy: proxy from the environment, system certificates.
 devproxy = ["app", "ureq/native-certs"]
 
@@ -92,4 +97,6 @@ codegen-units = 4
 
 # The torrent engine with one streaming fix (see third_party/librqbit/REELHOUSE.md).
 [patch.crates-io]
+# iOS: bind_device.rs treated only macOS as Apple (socket2 has no bind_device on iOS)
+librqbit-dualstack-sockets = { path = "third_party/librqbit-dualstack-sockets" }
 librqbit = { path = "third_party/librqbit" }

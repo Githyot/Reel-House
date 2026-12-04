@@ -1,0 +1,70 @@
+# The iPhone app in Swift/SwiftUI over the Rust core (HP 2026-12-03: the whole iPhone interface native).
+# XcodeGen makes ReelHouse.xcodeproj from this file (.github/workflows/apple.yml). The core is the same static
+# library the Qt app links (qtbridge, C interface in Sources/Core/bridge.h); Config/Link.xcconfig is written by the
+# workflow with the paths of that library and of MPVKit's static libraries.
+name: ReelHouse
+options:
+  bundleIdPrefix: org.reelhouse
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  ReelHouse:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # the course packs and kana sounds, as a folder "Bundled" in the app (a folder named "Resources" at the top of an
+      # iPhone app makes iOS read it as an old-style bundle: "the bundle identifier couldn't be read")
+      - path: Bundled
+        type: folder
+        optional: true
+    configFiles:
+      Debug: Config/Link.xcconfig
+      Release: Config/Link.xcconfig
+    settings:
+      base:
+        PRODUCT_NAME: ReelHouse
+        PRODUCT_BUNDLE_IDENTIFIER: org.reelhouse.app
+        INFOPLIST_FILE: Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Core/ReelHouse-Bridging-Header.h
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/Core"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: "NO"
+        DEAD_CODE_STRIPPING: "YES"
+        GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GLES_SILENCE_DEPRECATION=1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(REELHOUSE_SWIFT_FLAGS)"
+  ReelHouseUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: ReelHouse
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: ReelHouse
+        PRODUCT_BUNDLE_IDENTIFIER: org.reelhouse.app.uitests
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+schemes:
+  ReelHouse:
+    build:
+      targets:
+        ReelHouse: all
+        ReelHouseUITests: [test]
+    test:
+      targets:
+        - ReelHouseUITests

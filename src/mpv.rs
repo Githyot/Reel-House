@@ -50,6 +50,15 @@ struct Event {
     data: *mut c_void,
 }
 
+/// mpv_event_log_message
+#[repr(C)]
+struct LogMessage {
+    prefix: *const c_char,
+    level: *const c_char,
+    text: *const c_char,
+    log_level: c_int,
+}
+
 #[repr(C)]
 struct EndFile {
     reason: c_int,
@@ -72,7 +81,8 @@ const PARAM_SW_STRIDE: c_int = 19;
 const PARAM_SW_POINTER: c_int = 20;
 
 struct Api {
-    _lib: Library,
+    /// None when libmpv is linked into the program (`mpv-static`, iOS with MPVKit).
+    _lib: Option<Library>,
     create: unsafe extern "C" fn() -> Handle,
     initialize: unsafe extern "C" fn(Handle) -> c_int,
     set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
@@ -88,6 +98,7 @@ struct Api {
     render_create: unsafe extern "C" fn(*mut *mut c_void, Handle, *mut RenderParam) -> c_int,
     render_render: unsafe extern "C" fn(*mut c_void, *mut RenderParam) -> c_int,
     render_set_update_callback: unsafe extern "C" fn(*mut c_void, Option<UpdateCb>, *mut c_void),
+    request_log_messages: Option<unsafe extern "C" fn(Handle, *const c_char) -> c_int>,
 }
 
 unsafe fn sym<T: Copy>(lib: &Library, name: &[u8]) -> Result<T, String> {
@@ -131,6 +142,12 @@ fn load_library(candidates: &[PathBuf]) -> Result<Library, String> {
 
 impl Api {
     fn load(candidates: &[PathBuf]) -> Result<Api, String> {
+        #[cfg(feature = "mpv-static")]
+        {
+            let _ = candidates;
+            return Ok(Api::linked());
+        }
+        #[allow(unreachable_code)]
         let lib = load_library(candidates)?;
         unsafe {
             Ok(Api {
@@ -149,8 +166,60 @@ impl Api {
                 render_create: sym(&lib, b"mpv_render_context_create\0")?,
                 render_render: sym(&lib, b"mpv_render_context_render\0")?,
                 render_set_update_callback: sym(&lib, b"mpv_render_context_set_update_callback\0")?,
-                _lib: lib,
+                request_log_messages: sym(&lib, b"mpv_request_log_messages\0").ok(),
+                _lib: Some(lib),
             })
+        }
+    }
+}
+
+// iOS: MPVKit ships static frameworks, linked into the app (qt/CMakeLists.txt), so the functions are taken from the
+// program itself instead of a library opened at run time.
+#[cfg(feature = "mpv-static")]
+mod linked {
+    use super::*;
+    unsafe extern "C" {
+        pub fn mpv_create() -> Handle;
+        pub fn mpv_initialize(h: Handle) -> c_int;
+        pub fn mpv_set_option_string(h: Handle, n: *const c_char, v: *const c_char) -> c_int;
+        pub fn mpv_set_property_string(h: Handle, n: *const c_char, v: *const c_char) -> c_int;
+        pub fn mpv_command(h: Handle, a: *const *const c_char) -> c_int;
+        pub fn mpv_get_property_string(h: Handle, n: *const c_char) -> *mut c_char;
+        pub fn mpv_get_property(h: Handle, n: *const c_char, f: c_int, d: *mut c_void) -> c_int;
+        pub fn mpv_free(d: *mut c_void);
+        pub fn mpv_wait_event(h: Handle, t: f64) -> *mut Event;
+        pub fn mpv_observe_property(h: Handle, id: u64, n: *const c_char, f: c_int) -> c_int;
+        pub fn mpv_error_string(e: c_int) -> *const c_char;
+        pub fn mpv_terminate_destroy(h: Handle);
+        pub fn mpv_render_context_create(r: *mut *mut c_void, h: Handle, p: *mut RenderParam) -> c_int;
+        pub fn mpv_render_context_render(r: *mut c_void, p: *mut RenderParam) -> c_int;
+        pub fn mpv_render_context_set_update_callback(r: *mut c_void, cb: Option<UpdateCb>, ctx: *mut c_void);
+        pub fn mpv_request_log_messages(h: Handle, l: *const c_char) -> c_int;
+    }
+}
+
+#[cfg(feature = "mpv-static")]
+impl Api {
+    fn linked() -> Api {
+        use linked::*;
+        Api {
+            _lib: None,
+            create: mpv_create,
+            initialize: mpv_initialize,
+            set_option_string: mpv_set_option_string,
+            set_property_string: mpv_set_property_string,
+            command: mpv_command,
+            get_property_string: mpv_get_property_string,
+            get_property: mpv_get_property,
+            free: mpv_free,
+            wait_event: mpv_wait_event,
+            observe_property: mpv_observe_property,
+            error_string: mpv_error_string,
+            terminate_destroy: mpv_terminate_destroy,
+            render_create: mpv_render_context_create,
+            render_render: mpv_render_context_render,
+            render_set_update_callback: mpv_render_context_set_update_callback,
+            request_log_messages: Some(mpv_request_log_messages),
         }
     }
 }
@@ -186,6 +255,8 @@ pub enum Evt {
     /// reason 0 = end of file, 2 = stopped, 3 = quit, 4 = error
     EndFile { reason: i32, error: String },
     Shutdown,
+    /// A message of mpv's own log ("[vd] error: ..."), after `request_log`.
+    Log(String),
     /// An observed property changed (`Mpv::observe`): its name and value (None when it has no value now).
     Prop(String, Option<PropValue>),
 }
@@ -511,7 +582,17 @@ impl Mpv {
         }
         let m = Mpv { api, h, render: null_mut(), update_data: null_mut() };
         for (k, v) in opts.iter().copied() {
-            m.set_option(k, v)?;
+            let (n, val) = (Self::cstr(k)?, Self::cstr(v)?);
+            let rc = unsafe { (m.api.set_option_string)(m.h, n.as_ptr(), val.as_ptr()) };
+            // MPV_ERROR_OPTION_NOT_FOUND (-5): this libmpv was built without that part (the iOS MPVKit has no
+            // Lua, so no "osc"/"ytdl"); skip it instead of refusing to play
+            if rc == -5 {
+                eprintln!("mpv: option {} not in this libmpv, skipped", k);
+                continue;
+            }
+            if rc < 0 {
+                return Err(format!("mpv option {}={}: {}", k, v, m.err(rc)));
+            }
         }
         let rc = unsafe { (m.api.initialize)(m.h) };
         if rc < 0 {
@@ -639,6 +720,13 @@ impl Mpv {
         }
     }
 
+    /// mpv's own log messages from `level` up ("warn", "error"...) come as `Evt::Log`.
+    pub fn request_log(&self, level: &str) {
+        if let (Some(f), Ok(l)) = (self.api.request_log_messages, CString::new(level)) {
+            unsafe { f(self.h, l.as_ptr()) };
+        }
+    }
+
     pub fn events(&self) -> Vec<Evt> {
         let mut out = Vec::new();
         loop {
@@ -658,6 +746,11 @@ impl Mpv {
                         (d.reason, d.error)
                     };
                     out.push(Evt::EndFile { reason, error: if error < 0 { self.err(error) } else { String::new() } });
+                }
+                2 if !e.data.is_null() => {
+                    let m = unsafe { &*(e.data as *const LogMessage) };
+                    let s = |p: *const c_char| if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() };
+                    out.push(Evt::Log(format!("[{}] {}: {}", s(m.prefix), s(m.level), s(m.text).trim_end())));
                 }
                 8 => out.push(Evt::FileLoaded),
                 21 => out.push(Evt::PlaybackRestart),
