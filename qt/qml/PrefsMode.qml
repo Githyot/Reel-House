@@ -22,6 +22,8 @@ Column {
     // its own address (which it cannot run) gets the explanation below
     readonly property bool ownHost: Qt.platform.os === "android" && g.suwayomi_managed !== false
     readonly property bool phoneLocal: (Qt.platform.os === "ios" || (Qt.platform.os === "android" && g.suwayomi_managed === false)) && /^https?:\/\/(127\.0\.0\.1|localhost)/.test(g.suwayomi_url || "http://127.0.0.1")
+    // phones: the upscaler is inside the app (ncnn, qt/src/pageupscale.cpp), no program to download or pick
+    readonly property bool upBuiltin: Platform.caps.upscalerBuiltin === true
     function tr(s) { return Core.tr(Core.uiLang, s) }
     function set(path, v) { Core.cmd({cmd: "set_setting", path: path, value: v}) }
     function idx(list, v) { const i = list.indexOf(v); return i < 0 ? 0 : i }
@@ -146,14 +148,17 @@ Column {
     PrefGroup {
         visible: pm.images && pm.part !== "sources" && pm.adv
         title: pm.tr("Upscaling (AI)")
-        description: pm.tr("The upscale button of the reader makes the pages sharper with an AI model that runs on your graphics card (Vulkan: NVIDIA, AMD and Intel). Each page is done once and kept.")
+        description: pm.upBuiltin
+            ? pm.tr("The upscale button of the reader makes the pages sharper with an AI model that runs on this device (its graphics chip, or its processor when the chip cannot). Each page is done once and kept.")
+            : pm.tr("The upscale button of the reader makes the pages sharper with an AI model that runs on your graphics card (Vulkan: NVIDIA, AMD and Intel). Each page is done once and kept.")
         PrefRow {
             title: pm.tr("Engine")
-            subtitle: pm.pt.engine ? pm.tr("Ready") : pm.tr("Not downloaded yet (about 40 MB). The button of the reader downloads it too.")
-            FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: pm.pt.engine ? "plain" : "suggested"; implicitHeight: 34; glyph: "download"; text: pm.pt.engine ? pm.tr("Download again") : pm.tr("Download"); onClicked: Core.cmd({cmd: "upscale_install"}) }
+            subtitle: pm.upBuiltin ? pm.tr("Built into the app (Real-ESRGAN, anime model). Nothing to download.")
+                : pm.pt.engine ? pm.tr("Ready") : pm.tr("Not downloaded yet (about 40 MB). The button of the reader downloads it too.")
+            FlatButton { visible: !pm.upBuiltin; anchors.verticalCenter: parent.verticalCenter; kind: pm.pt.engine ? "plain" : "suggested"; implicitHeight: 34; glyph: "download"; text: pm.pt.engine ? pm.tr("Download again") : pm.tr("Download"); onClicked: Core.cmd({cmd: "upscale_install"}) }
         }
-        PrefEntry { title: pm.tr("Another engine (optional)"); first: false; text: pm.g.up_engine || ""; onEdited: function(t) { pm.set("general.up_engine", t.trim()) } }
-        PrefRow { title: pm.tr("Models"); first: false; subtitle: pm.tr("Any NCNN model works: put its .param and .bin files in the \"models\" folder next to the engine. The model is chosen in the options of the reader.") }
+        PrefEntry { visible: !pm.upBuiltin; title: pm.tr("Another engine (optional)"); first: false; text: pm.g.up_engine || ""; onEdited: function(t) { pm.set("general.up_engine", t.trim()) } }
+        PrefRow { visible: !pm.upBuiltin; title: pm.tr("Models"); first: false; subtitle: pm.tr("Any NCNN model works: put its .param and .bin files in the \"models\" folder next to the engine. The model is chosen in the options of the reader.") }
         PrefSpin { title: pm.tr("Tile size"); subtitle: pm.tr("0 is automatic. Lower it if the graphics card runs out of memory"); first: false; from: 0; to: 1024; step: 32; value: pm.g.up_tile || 0; onMoved: function(v) { pm.set("general.up_tile", v) } }
         PrefSpin { title: pm.tr("Space for upscaled pages (MB)"); subtitle: pm.tr("The oldest pages are deleted when it is full"); first: false; from: 100; to: 20000; step: 100; value: pm.g.up_cache_mb || 1024; onMoved: function(v) { pm.set("general.up_cache_mb", v) } }
     }

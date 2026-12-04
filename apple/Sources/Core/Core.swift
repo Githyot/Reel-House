@@ -63,6 +63,8 @@ final class Core {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback)
         try? session.setActive(true)
+        // manga pages are upscaled with Core ML (PageUpscaler); the core must know before it starts
+        PageUpscaler.register()
         queue.async {
             let b = rh_new()
             Task { @MainActor in

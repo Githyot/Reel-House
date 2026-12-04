@@ -42,6 +42,9 @@
 #include "platform.h"
 #include "orbsitem.h"
 #include "bridge.h"
+#ifdef REELHOUSE_NCNN
+#include "pageupscale.h"
+#endif
 #ifdef REELHOUSE_VOICE_INPUT
 #include "voiceinput.h"
 #endif
@@ -206,6 +209,10 @@ int main(int argc, char *argv[]) {
     if (logFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) { g_log = &logFile; qInstallMessageHandler(logHandler); }
     const QByteArray debugDirUtf8 = debugDir.toUtf8();
     rh_set_debug_dir(debugDirUtf8.constData());
+#ifdef REELHOUSE_NCNN
+    // manga pages are upscaled inside the app on phones (ncnn); the desktop starts the realesrgan program instead
+    registerPageUpscaler();
+#endif
 
     std::snprintf(g_sigPath, sizeof g_sigPath, "%s/crash-signal.txt", debugDir.toLocal8Bit().constData());
     for (int sg : {SIGABRT, SIGSEGV, SIGFPE, SIGILL}) std::signal(sg, onSignal);
