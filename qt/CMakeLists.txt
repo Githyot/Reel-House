@@ -507,6 +507,46 @@ if(REELHOUSE_MOBILE)
     endif()
 endif()
 
+# ---- Android and iOS: upscaling manga pages inside the app ----
+# The desktop starts the realesrgan-ncnn-vulkan program; a phone cannot, so the same network runs in the app through
+# the ncnn library (qt/src/pageupscale.cpp), on the graphics chip (Vulkan, Android) or on
+# the processor (always on iOS, see fetch-ncnn.sh). fetch-ncnn.sh puts the prebuilt library in third_party/ncnn/ (build-android.sh and ios.yml run it);
+# without it the app builds as before and the reader tells that upscaling is not available here.
+if(REELHOUSE_MOBILE)
+    set(_ncnn_ok OFF)
+    if(ANDROID AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/ncnn/android/${CMAKE_ANDROID_ARCH_ABI}/lib/cmake/ncnn/ncnnConfig.cmake")
+        set(ncnn_DIR "${CMAKE_SOURCE_DIR}/third_party/ncnn/android/${CMAKE_ANDROID_ARCH_ABI}/lib/cmake/ncnn")
+        find_package(ncnn QUIET)
+        if(TARGET ncnn)
+            # ncnn's own interface asks for -fno-rtti/-fno-exceptions: only its library needs them, not the app
+            set_target_properties(ncnn PROPERTIES INTERFACE_COMPILE_OPTIONS "")
+            target_link_libraries(reelhouse-qt PRIVATE ncnn)
+            set(_ncnn_ok ON)
+        endif()
+    elseif(IOS)
+        if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator" OR REELHOUSE_IOS_SIMULATOR)
+            set(_ncnn_dir "${CMAKE_SOURCE_DIR}/third_party/ncnn/ios-simulator")
+        else()
+            set(_ncnn_dir "${CMAKE_SOURCE_DIR}/third_party/ncnn/ios")
+        endif()
+        if(EXISTS "${_ncnn_dir}/ncnn.framework/ncnn")
+            # the processor-only build (fetch-ncnn.sh says why): no glslang, no Vulkan
+            target_include_directories(reelhouse-qt PRIVATE "${_ncnn_dir}/ncnn.framework/Headers/ncnn")
+            target_link_libraries(reelhouse-qt PRIVATE "${_ncnn_dir}/ncnn.framework/ncnn" "${_ncnn_dir}/openmp.framework/openmp")
+            set(_ncnn_ok ON)
+        endif()
+    endif()
+    if(_ncnn_ok)
+        target_sources(reelhouse-qt PRIVATE src/pageupscale.cpp src/pageupscale.h)
+        target_compile_definitions(reelhouse-qt PRIVATE REELHOUSE_NCNN)
+        qt_add_resources(reelhouse-qt "upscale_models" PREFIX "/upscale" BASE models FILES
+            models/realesr-animevideov3-x2.param models/realesr-animevideov3-x2.bin)
+        message(STATUS "ncnn found: manga pages are upscaled inside the app")
+    else()
+        message(WARNING "no ncnn in third_party/ncnn/ (run fetch-ncnn.sh): this build cannot upscale manga pages")
+    endif()
+endif()
+
 # Package sources (manifest, icon) live in android/. The core's `mobile` feature keeps the helper programs out; libmpv
 # comes as a prebuilt (third_party/mpv-android/<abi>/*.so, see docs/mobile-build.md) and goes into the APK with
 # QT_ANDROID_EXTRA_LIBS, where the core loads it by name ("libmpv.so"). Without it the app runs, but no video plays.
