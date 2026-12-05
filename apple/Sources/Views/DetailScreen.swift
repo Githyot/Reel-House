@@ -34,7 +34,9 @@ struct DetailScreen: View {
                             .onTapGesture { withAnimation { moreText.toggle() } }
                     }
                     genres
+                    ScoresRow(d: d)
                     if isSeries { seasonsAndEpisodes } else { movieSources }
+                    DetailExtras(d: d)
                 }
                 .pageMargins()
                 .padding(.top, 8)
@@ -108,14 +110,25 @@ struct DetailScreen: View {
     }
 
     private var genres: some View {
-        let g = meta["genres"].arr.map { $0.str }.filter { !$0.isEmpty }
+        // the chips of the core (genres of the addon and of MyAnimeList) open more titles of that genre, as in Qt
+        let chips = d["genreChips"].arr
+        let g = chips.isEmpty ? meta["genres"].arr.map { $0.str }.filter { !$0.isEmpty } : chips.map { $0["label"].text ?? $0["name"].str }
         return Group {
             if !g.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Grid.gutter) {
-                        ForEach(g, id: \.self) { x in
-                            Text(x).font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(Color(.secondarySystemFill), in: Capsule())
+                        ForEach(Array(g.enumerated()), id: \.offset) { i, x in
+                            Button {
+                                let c = i < chips.count ? chips[i] : JSON.null
+                                let name = c["name"].text ?? x
+                                let kind = c["kind"].text ?? (meta["kind"].str == "movie" ? "movie" : "series")
+                                core.cmd(["cmd": "open_genre", "id": c["id"].int, "name": name, "kind": kind])
+                                path.append(.genre(name: name, kind: kind))
+                            } label: {
+                                Text(x).font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 32)
+                                    .background(Color(.secondarySystemFill), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
