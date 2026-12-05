@@ -54,7 +54,14 @@ final class ImageLoader: @unchecked Sendable {
             lock.lock(); let s = session; lock.unlock()
             var req = URLRequest(url: url)
             req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
-            data = try? await s.data(for: req).0
+            req.setValue("image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", forHTTPHeaderField: "Accept")
+            // picture hosts that refuse pictures shown outside their own site (MangaDex's covers)
+            if let h = url.host, h.hasSuffix("mangadex.org") || h.hasSuffix("mangadex.network") {
+                req.setValue("https://mangadex.org/", forHTTPHeaderField: "Referer")
+            }
+            if let (d, r) = try? await s.data(for: req), (r as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true {
+                data = d
+            }
         }
         var img = data.flatMap { ImageLoader.decode($0, px: px, byWidth: byWidth) }
         if img == nil, !url.isFileURL {

@@ -102,7 +102,7 @@ struct EmptyHome: View {
             Arara(mood: core.home["errors"].arr.isEmpty ? "sleep" : "sad", size: 104)
             Text(T("No catalogs yet")).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             ForEach(core.home["errors"].arr.prefix(3).map { $0.str }, id: \.self) { e in
-                Text(e).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(friendly(e)).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             Button(T("Try again")) { core.cmd(["cmd": "load_home"]) }.modifier(PlainGlass())
         }

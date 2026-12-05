@@ -24,6 +24,9 @@ final class Core {
     var study: JSON = .null
     var learn: JSON = .null
     var shared: JSON = .null
+    @ObservationIgnored var extPort = 0
+    /// bumped when the mode changes from More: the app shows that mode's first tab
+    var homeTick = 0
     var tasks: JSON = .null
     var profiles: JSON = .null
     var calendar: JSON = .null
@@ -91,6 +94,10 @@ final class Core {
         cmd(["cmd": "load_home"])
         Player.shared.prepare()
         startExtensionHost()
+        // back from the background: iOS closed the app's listening sockets while it was suspended
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in Core.shared.reopenExtensionHost() }
+        }
         if let extra = ProcessInfo.processInfo.environment["REELHOUSE_TEST_CMDS"],
            let arr = try? JSONSerialization.jsonObject(with: Data(extra.utf8)) as? [[String: Any]] {
             for (i, c) in arr.enumerated() {
@@ -113,7 +120,22 @@ final class Core {
         let bundle = Bundle.main.bundlePath
         queue.async {
             let port = bundle.withCString { b in dir.path.withCString { d in rh_ios_ext_host_start(b, d) } }
-            Task { @MainActor in Core.shared.cmd(["cmd": "ext_host", "port": Int(port), "dir": dir.path]) }
+            Task { @MainActor in Core.shared.extPort = Int(port); Core.shared.cmd(["cmd": "ext_host", "port": Int(port), "dir": dir.path]) }
+        }
+        #endif
+    }
+
+    /// The extension host's local server again, on a new port if iOS closed the old one; the core is told.
+    func reopenExtensionHost() {
+        #if REELHOUSE_IOS_JVM
+        let dir = Core.dataDir.appendingPathComponent("extensions", isDirectory: true)
+        queue.async {
+            let port = dir.path.withCString { rh_ios_ext_host_relisten($0) }
+            Task { @MainActor in
+                guard port != 0, Int(port) != Core.shared.extPort else { return }
+                Core.shared.extPort = Int(port)
+                Core.shared.cmd(["cmd": "ext_host", "port": Int(port), "dir": dir.path])
+            }
         }
         #endif
     }

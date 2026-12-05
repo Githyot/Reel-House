@@ -30,7 +30,7 @@ impl UreqHttp {
             let mut g = self.guarded.lock().unwrap_or_else(|p| p.into_inner());
             if g.as_ref().map(|(p, _)| p != &proxy).unwrap_or(true) {
                 if let Ok(p) = ureq::Proxy::new(&proxy) {
-                    let a = ureq::AgentBuilder::new().proxy(p).timeout_connect(Duration::from_secs(30)).user_agent("Reelhouse/0.2").redirects(5).build();
+                    let a = ureq::AgentBuilder::new().proxy(p).timeout_connect(Duration::from_secs(30)).user_agent("Reelhouse/0.2").redirects(5).max_idle_connections(IDLE).build();
                     *g = Some((proxy.clone(), a));
                 }
             }
@@ -55,6 +55,13 @@ fn v4_first(netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
 
 /// Offline, a request to another computer is refused at once (no 12 s connect timeout per request); the callers
 /// that keep a copy on disk show it instead (src/connectivity.rs).
+/// iPhone: no kept-alive connections. iOS takes the app's sockets back while it is suspended, and a pooled connection
+/// then fails on its next use ("Socket is not connected", os error 57).
+#[cfg(target_os = "ios")]
+const IDLE: usize = 0;
+#[cfg(not(target_os = "ios"))]
+const IDLE: usize = 100;
+
 fn gate(url: &str) -> Result<(), String> {
     if crate::connectivity::is_local(url) {
         return Ok(());
@@ -80,12 +87,12 @@ impl UreqHttp {
     pub fn new() -> UreqHttp {
         crate::connectivity::start();
         #[allow(unused_mut)]
-        let mut b = ureq::AgentBuilder::new().resolver(v4_first).timeout_connect(Duration::from_secs(12)).user_agent("Reelhouse/0.2").redirects(5);
+        let mut b = ureq::AgentBuilder::new().resolver(v4_first).timeout_connect(Duration::from_secs(12)).user_agent("Reelhouse/0.2").redirects(5).max_idle_connections(IDLE);
         #[cfg(feature = "devproxy")]
         if let Some(p) = std::env::var("HTTPS_PROXY").ok().and_then(|u| ureq::Proxy::new(u).ok()) {
             b = b.proxy(p);
         }
-        let local = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(12)).user_agent("Reelhouse/0.2").redirects(5).build();
+        let local = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(12)).user_agent("Reelhouse/0.2").redirects(5).max_idle_connections(IDLE).build();
         let agent = b.build();
         UreqHttp { agent, local, guarded: std::sync::Mutex::new(None) }
     }
@@ -152,7 +159,14 @@ impl Http for UreqHttp {
         }
         let result = match &req.body {
             Some((content_type, body)) => r.set("Content-Type", content_type).send_bytes(body),
-            None => r.call(),
+            None => match r.clone().call() {
+                // a GET whose connection broke (a phone back from the background, a network change) is sent once more
+                Err(ureq::Error::Transport(_)) if req.method == "GET" => {
+                    std::thread::sleep(Duration::from_millis(300));
+                    r.call()
+                }
+                other => other,
+            },
         };
         let resp = match result {
             Ok(resp) => resp,
@@ -213,7 +227,14 @@ impl UreqHttp {
         }
         let result = match &req.body {
             Some((content_type, body)) => r.set("Content-Type", content_type).send_bytes(body),
-            None => r.call(),
+            None => match r.clone().call() {
+                // a GET whose connection broke (a phone back from the background, a network change) is sent once more
+                Err(ureq::Error::Transport(_)) if req.method == "GET" => {
+                    std::thread::sleep(Duration::from_millis(300));
+                    r.call()
+                }
+                other => other,
+            },
         };
         match result {
             Ok(resp) => read_response(resp),

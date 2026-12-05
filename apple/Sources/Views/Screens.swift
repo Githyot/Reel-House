@@ -57,6 +57,7 @@ struct LibraryScreen: View {
 struct SearchScreen: View {
     @State private var path: [Route] = []
     @State private var query = ""
+    @FocusState private var searching: Bool
     private var core: Core { Core.shared }
 
     var body: some View {
@@ -79,6 +80,9 @@ struct SearchScreen: View {
             }
             .navigationTitle(T("Search"))
             .searchable(text: $query, prompt: T("Films, series, anime"))
+            // the magnifier tab opens straight into typing (the keyboard comes up)
+            .searchFocused($searching)
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if path.isEmpty { searching = true } } }
             .onSubmit(of: .search) { if !query.trimmingCharacters(in: .whitespaces).isEmpty { core.cmd(["cmd": "search", "q": query]) } }
             .navigationDestination(for: Route.self) { r in RouteView(route: r, path: $path) }
         }
@@ -124,7 +128,9 @@ struct MoreScreen: View {
                 Section(T("Mode")) {
                     ForEach([("video", "Video", "play.rectangle"), ("images", "Images", "photo.on.rectangle"),
                              ("text", "Text", "text.book.closed"), ("study", "Study", "graduationcap")], id: \.0) { m in
-                        Button { core.cmd(["cmd": "set_mode", "mode": m.0]) } label: {
+                        Button {
+                            core.cmd(["cmd": "set_mode", "mode": m.0]) { _ in Core.shared.homeTick += 1 }
+                        } label: {
                             HStack {
                                 Label(T(m.1), systemImage: m.2)
                                 Spacer()

@@ -155,3 +155,18 @@ struct AraraBanner: View {
     }
     private func hide() { hideTask?.cancel(); current = .null }
 }
+
+/// A message for people instead of the technical one the core gives (an address, a socket error): "could not reach
+/// 127.0.0.1:49978 (… Connection refused (os error 61))" becomes a plain sentence in the app's language.
+@MainActor func friendly(_ e: String) -> String {
+    let l = e.lowercased()
+    if l.contains("127.0.0.1") || l.contains("localhost") {
+        return T("The extensions are getting ready. Try again in a moment.")
+    }
+    let net = ["could not reach", "connection refused", "connection failed", "network error", "os error", "timed out",
+               "not connected", "dns", "connect error", "unreachable"]
+    if net.contains(where: l.contains) {
+        return T("Could not connect. Check the internet and try again.")
+    }
+    return T(e)
+}

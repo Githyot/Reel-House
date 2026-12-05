@@ -2534,6 +2534,15 @@ pub unsafe extern "C" fn rh_ios_ext_host_start(bundle: *const c_char, dir: *cons
     std::panic::catch_unwind(move || reelhouse::exthost_ios::start(&bundle, &dir)).unwrap_or(0)
 }
 
+/// iPhone, back from the background: opens the extension host's local server again if iOS closed it. Returns the
+/// port (the same one when it still answers, 0 when the host never started).
+#[cfg(all(target_os = "ios", feature = "ios-jvm"))]
+#[no_mangle]
+pub unsafe extern "C" fn rh_ios_ext_host_relisten(dir: *const c_char) -> u16 {
+    let dir = text(dir).to_string();
+    std::panic::catch_unwind(move || reelhouse::exthost_ios::relisten(&dir)).unwrap_or(0)
+}
+
 #[no_mangle]
 pub extern "C" fn rh_new() -> *mut Bridge {
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2921,10 +2930,14 @@ pub unsafe extern "C" fn rh_fetch_picture(url: *const c_char, out_len: *mut usiz
     let r = std::panic::catch_unwind(|| {
         use reelhouse::http::Http;
         let http = reelhouse::net::UreqHttp::new();
-        let rq = reelhouse::http::Request::get(&u)
+        let mut rq = reelhouse::http::Request::get(&u)
             .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36")
             .header("Accept", "image/png,image/jpeg,image/gif,image/*;q=0.8")
             .timeout(25);
+        // MangaDex's covers are refused when shown outside its site
+        if u.contains("mangadex.org/") || u.contains("mangadex.network/") {
+            rq = rq.header("Referer", "https://mangadex.org/");
+        }
         match http.send(&rq) {
             Ok(r) if r.ok() && !r.body.is_empty() => Some(r.body),
             _ => None,

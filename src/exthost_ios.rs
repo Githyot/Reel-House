@@ -384,6 +384,11 @@ fn serve_one(stream: TcpStream, dir: &str) {
 /// Listens on 127.0.0.1 (a free port) and answers each connection on its own thread. Returns the port.
 pub fn serve(transport: Transport, dir: &str) -> Result<u16, String> {
     TRANSPORT.set(transport).map_err(|_| "The extension host was already started.".to_string())?;
+    listen(dir)
+}
+
+/// Opens the local HTTP server on a free port of 127.0.0.1 (the JVM behind it stays as it is).
+fn listen(dir: &str) -> Result<u16, String> {
     let l = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
     let port = l.local_addr().map_err(|e| e.to_string())?.port();
     PORT.store(port, Ordering::SeqCst);
@@ -391,13 +396,50 @@ pub fn serve(transport: Transport, dir: &str) -> Result<u16, String> {
     std::thread::Builder::new()
         .name("ext-host-http".into())
         .spawn(move || {
-            for s in l.incoming().flatten() {
-                let d = dir.clone();
-                let _ = std::thread::Builder::new().name("ext-host-req".into()).spawn(move || serve_one(s, &d));
+            let mut errors = 0;
+            for s in l.incoming() {
+                match s {
+                    Ok(s) => {
+                        errors = 0;
+                        let d = dir.clone();
+                        let _ = std::thread::Builder::new().name("ext-host-req".into()).spawn(move || serve_one(s, &d));
+                    }
+                    // a listening socket iOS took back while the app was in the background only fails from now on
+                    Err(_) => {
+                        errors += 1;
+                        if errors >= 20 {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                }
             }
         })
         .map_err(|e| e.to_string())?;
     Ok(port)
+}
+
+/// iPhone, back from the background: iOS closes the app's listening sockets while it is suspended, so the extension
+/// host stopped answering ("connection refused"). The server is opened again on a new port when the old one no
+/// longer takes connections. Returns the port to give the core (0 when the host never started).
+pub fn relisten(dir: &str) -> u16 {
+    if TRANSPORT.get().is_none() {
+        return 0;
+    }
+    let old = PORT.load(Ordering::SeqCst);
+    if old != 0 && std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], old)), std::time::Duration::from_millis(300)).is_ok() {
+        return old;
+    }
+    match listen(dir) {
+        Ok(p) => {
+            crate::debug::log("extensions", &format!("host listening again on port {}", p));
+            p
+        }
+        Err(e) => {
+            crate::debug::log("extensions", &format!("the host could not listen again: {}", e));
+            0
+        }
+    }
 }
 
 // ----- the iPhone: the JVM through the JNI shim (qt/src/ios/extjvm.mm) -----

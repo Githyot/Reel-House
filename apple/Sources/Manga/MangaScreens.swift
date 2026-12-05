@@ -67,10 +67,13 @@ struct CoverGrid<Footer: View>: View {
     var badges: [String: Int] = [:]
     @ViewBuilder var footer: () -> Footer
 
+    @State private var width: CGFloat = Grid.screen.width
+
     var body: some View {
-        GeometryReader { geo in
-            let w = max(80, (geo.size.width - 2 * Grid.margin - 4 * Grid.gutter) / 3)
-            ScrollView {
+        // the width is read without a GeometryReader around the scroll view (that one kept the last row under the
+        // tab bar: the scroll view lost the bar's safe area)
+        let w = max(80, (width - 2 * Grid.margin - 4 * Grid.gutter) / 3)
+        ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(w), spacing: Grid.gutter * 2, alignment: .top), count: 3),
                           alignment: .leading, spacing: Grid.rowSpacing) {
                     ForEach(items) { s in
@@ -81,8 +84,8 @@ struct CoverGrid<Footer: View>: View {
                 .pageMargins()
                 .padding(.vertical, 16)
                 footer()
-            }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
 
@@ -107,7 +110,7 @@ struct MangaExploreScreen: View {
                 } else if items.isEmpty {
                     VStack(spacing: 12) {
                         AraraEmpty(mood: list["error"].isNull ? "sleep" : "sad", title: T("Nothing here yet"),
-                                   message: list["error"].text ?? T("Add an extension source in Preferences."))
+                                   message: list["error"].text.map(friendly) ?? T("Add an extension source in Preferences."))
                         NavigationLink { SourcesManagerScreen(shelf: shelf) } label: {
                             Label(shelf == .manga ? T("Extensions") : T("Plugins"), systemImage: "puzzlepiece.extension")
                                 .frame(minHeight: Grid.touch).padding(.horizontal, 16)
@@ -282,14 +285,22 @@ struct SeriesScreen: View {
         .safeAreaInset(edge: .bottom) {
             let cur = chapters.first { $0["current"].bool } ?? chapters.last { !$0["read"].bool } ?? chapters.last
             if let cur {
-                PrimaryButton(title: (chapters.contains { $0["read"].bool } ? T("Continue") : T("Read")) + "  ·  " + (cur["label"].text ?? cur["title"].str),
-                              systemImage: "book.fill") {
-                    core.cmd(["cmd": shelf.cmd("read"), "id": cur["id"].str])
+                VStack(spacing: 0) {
+                    Divider()
+                    PrimaryButton(title: (chapters.contains { $0["read"].bool } ? T("Continue") : T("Read")) + "  ·  " + (cur["label"].text ?? cur["title"].str),
+                                  systemImage: "book.fill") {
+                        core.cmd(["cmd": shelf.cmd("read"), "id": cur["id"].str])
+                    }
+                    .pageMargins()
+                    .padding(.vertical, 8)
                 }
-                .pageMargins()
-                .padding(.vertical, 8)
+                // a solid bar: the chapters scroll under it, never show through the button
+                .background(.bar)
+                .accessibilityIdentifier("series-actions")
             }
         }
+        // the series page has its own bottom bar (Read): the tab bar steps aside, as on the title page of a video
+        .toolbar(.hidden, for: .tabBar)
         .overlay { if v.isNull { ProgressView() } }
     }
 }

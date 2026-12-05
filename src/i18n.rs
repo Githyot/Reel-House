@@ -1219,6 +1219,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Broadcast", "Transmissão", "Emisión"),
     ("Built on", "Feito com", "Hecho con"),
     ("Chapter", "Capítulo", "Capítulo"),
+    ("The extensions are getting ready. Try again in a moment.", "As extensões estão se preparando. Tente de novo daqui a pouco.", "Las extensiones se están preparando. Inténtalo de nuevo en un momento."),
+    ("Could not connect. Check the internet and try again.", "Não foi possível conectar. Verifique a internet e tente de novo.", "No se pudo conectar. Revisa internet e inténtalo de nuevo."),
     ("Retention", "Retenção", "Retención"),
     ("All reviews", "Todas as revisões", "Todos los repasos"),
     ("Reviews in the last 30 days", "Revisões nos últimos 30 dias", "Repasos en los últimos 30 días"),

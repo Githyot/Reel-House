@@ -57,7 +57,7 @@ struct SourcesManagerScreen: View {
         let installed = all.filter { $0["installed"].bool }
         let rest = all.filter { !$0["installed"].bool }
         if let st = sw["status"].text {
-            Section { Text(T(st)).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(friendly(st)).font(.footnote).foregroundStyle(.secondary) }
         }
         if sw["repos"].arr.isEmpty {
             Section {
@@ -92,7 +92,7 @@ struct SourcesManagerScreen: View {
             Text(T("Your own books stay on the phone and open in the Text library."))
         }
         if let st = cat["status"].text {
-            Section { Text(T(st)).font(.footnote).foregroundStyle(.secondary) }
+            Section { Text(friendly(st)).font(.footnote).foregroundStyle(.secondary) }
         }
         if !installed.isEmpty {
             Section(T("Installed")) {

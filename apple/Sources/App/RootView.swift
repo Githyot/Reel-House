@@ -41,6 +41,8 @@ struct RootView: View {
             }
         }
         .modifier(MinimizingTabBar())
+        // a mode chosen in More: straight to its first page
+        .onChange(of: core.homeTick) { _, _ in withAnimation { tab = .discover } }
         .fullScreenCover(isPresented: Binding(
             get: { core.player["active"].bool },
             set: { if !$0 { core.cmd(["cmd": "close_player"]) } }
@@ -111,7 +113,7 @@ struct ToastView: View {
         .animation(.spring(duration: 0.35), value: shown)
         .onChange(of: core.toast) { _, t in
             guard let t else { return }
-            shown = t
+            shown = friendly(t)
             core.toast = nil
             Task {
                 try? await Task.sleep(for: .seconds(3))
