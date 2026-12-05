@@ -100,6 +100,7 @@ struct PlayerScreen: View {
     @State private var xray = false
     @State private var sources = false
     @State private var studyQuick = false
+    @State private var clip = false
     /// swipe up / down: brightness on the left half, volume on the right (Android Qt player); the level being changed
     @State private var swipe: (kind: String, start: Double, level: Double)?
     @Environment(\.verticalSizeClass) private var vClass
@@ -153,6 +154,7 @@ struct PlayerScreen: View {
         .sheet(isPresented: $xray) { XRaySheet().presentationDetents([.medium, .large]) }
         .sheet(isPresented: $sources) { PlayerSourcesSheet().presentationDetents([.medium, .large]) }
         .sheet(isPresented: $studyQuick) { StudyQuickSheet().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $clip) { ClipSheet().presentationDetents([.medium]) }
         .preferredColorScheme(.dark)
     }
 
@@ -276,7 +278,7 @@ struct PlayerScreen: View {
                     xray = true
                     if core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
                 }
-                TrackMenu()
+                TrackMenu(clip: $clip)
             }
             .pageMargins()
             .padding(.top, compact ? 4 : 8)
@@ -373,6 +375,7 @@ struct PlayerScreen: View {
 
 /// Audio, subtitles and speed in one menu at the top right.
 struct TrackMenu: View {
+    @Binding var clip: Bool
     private var core: Core { Core.shared }
     var body: some View {
         let p = core.player
@@ -429,6 +432,7 @@ struct TrackMenu: View {
                 }
                 if let note = p["subSyncNote"].text { Text(T(note)) }
             } label: { Label(T("Sync"), systemImage: "timer") }
+            Button { clip = true } label: { Label(T("Save a clip as a study card"), systemImage: "scissors") }
             // translate the subtitle being shown into your language, and where the lines sit (Qt's SubsMenu)
             Menu {
                 let cur = p["subs"].arr.first { $0["selected"].bool }

@@ -452,3 +452,67 @@ struct StudyQuickSheet: View {
         .preferredColorScheme(.dark)
     }
 }
+
+/// Cut a piece of the episode and save it as a Study card (Qt's clip editor): mark the start and the end
+/// while it plays, check the line, save. The core cuts the clip and adds the card.
+struct ClipSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var start: Double?
+    @State private var end: Double?
+    @State private var text = ""
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        let p = core.player
+        let pos = p["pos"].num
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        Button { start = pos; if let e = end, e <= pos { end = nil } } label: {
+                            Label(T("Start") + (start.map { " " + clockText($0) } ?? ""), systemImage: "arrow.right.to.line")
+                        }
+                        .frame(minHeight: Grid.touch)
+                        Spacer()
+                        Button { end = pos } label: {
+                            Label(T("End") + (end.map { " " + clockText($0) } ?? ""), systemImage: "arrow.left.to.line")
+                        }
+                        .frame(minHeight: Grid.touch)
+                        .disabled(start == nil || pos <= (start ?? 0))
+                    }
+                    .buttonStyle(.borderless)
+                    if let s = start, let e = end {
+                        Text(T("Length") + String(format: ": %.1f s", e - s)).font(.footnote).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text(T("Let the video play and tap Start and End at the right moments."))
+                }
+                Section(T("Text of the card")) {
+                    TextField(T("The line"), text: $text, axis: .vertical).lineLimit(2...5)
+                    Button(T("Use the subtitle on screen")) { text = p["subText"].str }
+                        .disabled(p["subText"].str.isEmpty)
+                }
+            }
+            .navigationTitle(T("Clip to study"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(T("Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(T("Save")) {
+                        if let s = start, let e = end {
+                            core.cmd(["cmd": "clip_save", "start": s, "end": e, "text": text.trimmingCharacters(in: .whitespacesAndNewlines)])
+                            dismiss()
+                        }
+                    }
+                    .disabled(start == nil || end == nil)
+                }
+            }
+        }
+        .onAppear { if text.isEmpty { text = p["subText"].str } }
+    }
+
+    private func clockText(_ t: Double) -> String {
+        let s = Int(t)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}

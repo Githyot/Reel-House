@@ -450,9 +450,34 @@ struct KaraokeMenu: View {
                     }
                 }
                 Toggle(T("At the top of the screen"), isOn: Binding(get: { k["top"].bool }, set: { core.set("general.karaoke_top", $0) }))
+                // the karaoke studio (Qt): this song's own delay, then the look of every karaoke
+                if !k["songKey"].str.isEmpty {
+                    Section(T("This song") + String(format: ": %+.1f s", k["songDelay"].num)) {
+                        Button(T("Earlier") + " (−0.1 s)") { core.cmd(["cmd": "karaoke_set_song_delay", "key": k["songKey"].str, "value": k["songDelay"].num - 0.1]) }
+                        Button(T("Later") + " (+0.1 s)") { core.cmd(["cmd": "karaoke_set_song_delay", "key": k["songKey"].str, "value": k["songDelay"].num + 0.1]) }
+                        Button(T("Reset")) { core.cmd(["cmd": "karaoke_set_song_delay", "key": k["songKey"].str, "value": 0]) }
+                    }
+                }
+                Menu {
+                    Section(T("Every song") + String(format: ": %+.1f s", k["delay"].num)) {
+                        Button(T("Earlier") + " (−0.1 s)") { core.set("general.karaoke_delay", k["delay"].num - 0.1) }
+                        Button(T("Later") + " (+0.1 s)") { core.set("general.karaoke_delay", k["delay"].num + 0.1) }
+                    }
+                    Picker(T("Size"), selection: Binding(get: { k["size"].int == 0 ? 100 : k["size"].int }, set: { core.set("general.karaoke_size", $0) })) {
+                        ForEach([70, 85, 100, 120, 150], id: \.self) { v in Text("\(v)%").tag(v) }
+                    }
+                    Picker(T("Colour of the sung words"), selection: Binding(get: { k["color"].str }, set: { core.set("general.karaoke_color", $0) })) {
+                        Text(T("Like the song")).tag("")
+                        Text(T("Yellow")).tag("#ffd400"); Text(T("Cyan")).tag("#00d8ff")
+                        Text(T("Pink")).tag("#ff5fa2"); Text(T("Green")).tag("#58cc02"); Text(T("White")).tag("#ffffff")
+                    }
+                    Picker(T("Outline"), selection: Binding(get: { k["outline"].int }, set: { core.set("general.karaoke_outline", $0) })) {
+                        Text(T("Like the song")).tag(-1); Text(T("None")).tag(0); Text(T("Thin")).tag(2); Text(T("Thick")).tag(4)
+                    }
+                } label: { Label(T("Karaoke studio"), systemImage: "slider.horizontal.3") }
                 Button(T("Search karaoke again")) { core.cmd(["cmd": "karaoke_retry"]) }
             }
-            if let st = k["status"].text { Section { Text(T(st)) } }
+            if let st = k["status"].text { Section { Text(T(st)); if let d = k["detail"].text { Text(d) } } }
         } label: {
             Label(T("Karaoke"), systemImage: "music.mic")
         }
