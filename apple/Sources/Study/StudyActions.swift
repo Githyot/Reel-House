@@ -184,3 +184,81 @@ struct StudyTrashScreen: View {
         }
     }
 }
+
+/// A card of a deck in Jlab mode (Qt's JlabCard): the sentence as word tiles with furigana where the kanji is
+/// still new; tap a word to look it up; after the answer, the translation and the words looked up.
+struct JlabCardView: View {
+    let jlab: JSON
+    let shown: Bool
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if jlab["showText"].isNull || jlab["showText"].bool {
+                    WrapLayout(spacing: 4) {
+                        ForEach(Array(jlab["tokens"].arr.enumerated()), id: \.offset) { _, t in tile(t) }
+                    }
+                } else {
+                    Label(T("Listen, then show the answer"), systemImage: "ear").font(.title3).foregroundStyle(.secondary)
+                }
+                if !shown && jlab["gapOn"].bool, let h = jlab["hint"].text, !h.isEmpty {
+                    Text(T("Hint") + ": " + h).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let b = jlab["busy"].text, !b.isEmpty {
+                    HStack(spacing: 8) { ProgressView(); Text(T("Looking up…") + " " + b).font(.footnote) }
+                }
+                if shown, let tr = jlab["translation"].text, !tr.isEmpty {
+                    Text(tr).font(.title3).fixedSize(horizontal: false, vertical: true)
+                }
+                if shown {
+                    let looks = jlab["looks"].arr
+                    if !looks.isEmpty {
+                        Text(T("Dictionary")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        ForEach(Array(looks.enumerated()), id: \.offset) { _, l in
+                            HStack(alignment: .top, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 0) {
+                                    if let r = l["ruby"].text, !r.isEmpty { Text(r).font(.caption2).foregroundStyle(.secondary) }
+                                    Text(l["shown"].text ?? l["word"].str).font(.headline)
+                                }
+                                Text(l["meaning"].str).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                                Button { core.cmd(["cmd": "jlab_unlook", "nid": jlab["nid"].int, "word": l["word"].str]) } label: {
+                                    Image(systemName: "xmark").frame(width: Grid.touch, height: Grid.touch)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(T("Remove"))
+                            }
+                        }
+                    } else {
+                        Text(T("Tap a word to look it up.")).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(Grid.margin)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private func tile(_ t: JSON) -> some View {
+        let gap = t["gap"].bool && !shown
+        let punct = t["punct"].bool
+        let tip = !t["tip"].str.isEmpty
+        let busy = jlab["busy"].str == t["w"].str && !t["w"].str.isEmpty
+        Button { if !punct && !t["w"].str.isEmpty { core.cmd(["cmd": "jlab_lookup", "nid": jlab["nid"].int, "word": t["w"].str]) } } label: {
+            VStack(spacing: 0) {
+                Text(gap ? " " : t["r"].str).font(.caption2).foregroundStyle(.secondary).frame(minHeight: 14)
+                Text(gap ? "＿＿" : t["t"].str)
+                    .font(.system(size: 26))
+                    .foregroundStyle(gap ? Color.accentColor : (tip ? Color.accentColor : Color.primary))
+                    .underline(tip && !gap)
+            }
+            .padding(.horizontal, punct ? 0 : 4)
+            .frame(minHeight: Grid.touch)
+            .background(t["gap"].bool && shown ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: gap || busy ? 2 : 0))
+        }
+        .buttonStyle(.plain)
+        .disabled(punct)
+    }
+}

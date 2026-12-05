@@ -55,6 +55,11 @@ struct StudyDecksScreen: View {
                                 Button { statsDeck = d } label: { Label(T("Statistics"), systemImage: "chart.bar") }
                                 Button { browseDeck = d } label: { Label(T("Browse"), systemImage: "list.bullet.rectangle") }
                                 Button { newName = d["name"].str; renaming = d } label: { Label(T("Rename"), systemImage: "pencil") }
+                                // Jlab mode: Japanese sentences as word tiles, furigana only on kanji you do not know yet
+                                let jl = core.study["jlab"]["decks"].arr.map(\.int).contains(d["id"].int)
+                                Button { core.cmd(["cmd": "jlab_deck", "id": d["id"].int, "on": !jl]) } label: {
+                                    Label(jl ? T("Turn Jlab mode off") : T("Jlab mode (Japanese sentences)"), systemImage: "character.ja")
+                                }
                                 Button(role: .destructive) { core.cmd(["cmd": "study_delete_deck", "id": d["id"].int]) } label: {
                                     Label(T("Delete"), systemImage: "trash")
                                 }
@@ -182,8 +187,12 @@ struct StudyReviewScreen: View {
                     .pageMargins()
                     .frame(maxHeight: .infinity)
                 } else {
-                    CardView(html: s["showAnswer"].bool ? card["a"].str : card["q"].str)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if !card["jlab"].isNull {
+                        JlabCardView(jlab: card["jlab"], shown: s["showAnswer"].bool)
+                    } else {
+                        CardView(html: s["showAnswer"].bool ? card["a"].str : card["q"].str)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { if !card.isNull { answerBar } }
