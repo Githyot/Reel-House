@@ -371,6 +371,19 @@ struct SharedDeckInfoScreen: View {
                                 if let img = smp["images"].arr.first?.url {
                                     RemoteImage(url: img, contentMode: .fit, placeholder: .clear).frame(maxHeight: 120)
                                 }
+                                // the sample's sounds, played by the core (Qt does the same)
+                                let sounds = smp["sounds"].arr.map(\.str)
+                                if !sounds.isEmpty {
+                                    HStack(spacing: 4) {
+                                        ForEach(Array(sounds.enumerated()), id: \.offset) { _, u in
+                                            Button { core.cmd(["cmd": "shared_play", "url": u]) } label: {
+                                                Image(systemName: "speaker.wave.2.fill").frame(width: Grid.touch, height: Grid.touch)
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .accessibilityLabel(T("Play the sound"))
+                                        }
+                                    }
+                                }
                             }
                             .padding(.vertical, 4)
                         }
