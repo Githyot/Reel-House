@@ -26,11 +26,30 @@ final class Player {
     }
 }
 
-/// The view mpv draws into.
+/// The view mpv draws into. The GL view sits inside a plain holder: the holder follows SwiftUI's frame (also when the
+/// phone turns) and lays the flipped GL view out by bounds and centre, so its drawable always has the real size and
+/// the picture keeps its proportions instead of being stretched.
+final class VideoHolder: UIView {
+    let gl: GLKView
+    init(gl: GLKView) {
+        self.gl = gl
+        super.init(frame: .zero)
+        backgroundColor = .black
+        addSubview(gl)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gl.bounds = CGRect(origin: .zero, size: bounds.size)
+        gl.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        gl.setNeedsDisplay()
+    }
+}
+
 struct VideoView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> GLKView {
+    func makeUIView(context: Context) -> VideoHolder {
         let v = GLKView(frame: .zero, context: Player.shared.context ?? EAGLContext(api: .openGLES2)!)
         v.drawableColorFormat = .RGBA8888
         v.drawableDepthFormat = .formatNone
@@ -44,10 +63,10 @@ struct VideoView: UIViewRepresentable {
             v.transform = CGAffineTransform(scaleX: 1, y: -1)
         }
         Player.shared.view = v
-        return v
+        return VideoHolder(gl: v)
     }
 
-    func updateUIView(_ v: GLKView, context: Context) {}
+    func updateUIView(_ v: VideoHolder, context: Context) { v.setNeedsLayout() }
 
     final class Coordinator: NSObject, GLKViewDelegate {
         func glkView(_ view: GLKView, drawIn rect: CGRect) {
@@ -59,6 +78,17 @@ struct VideoView: UIViewRepresentable {
     }
 }
 
+/// Turning the screen for the video: landscape while the player is open (as the Qt app does on phones), back to
+/// portrait when it closes. The phone can still be turned by hand.
+@MainActor
+enum Orientation {
+    static func set(_ mask: UIInterfaceOrientationMask) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+    }
+}
+
 /// The player page: the video, and over it the controls in Liquid Glass. A tap shows or hides them; they hide by
 /// themselves after 3 s of playing. Frequent controls (play, seek, ±10 s) sit at the bottom.
 struct PlayerScreen: View {
@@ -66,6 +96,12 @@ struct PlayerScreen: View {
     @State private var scrub: Double?
     @State private var hideTask: Task<Void, Never>?
     @State private var swaps = false
+    @State private var episodes = false
+    @State private var xray = false
+    @State private var sources = false
+    @State private var studyQuick = false
+    @Environment(\.verticalSizeClass) private var vClass
+    private var compact: Bool { vClass == .compact }
     private var core: Core { Core.shared }
     private var p: JSON { core.player }
 
@@ -75,14 +111,25 @@ struct PlayerScreen: View {
             VideoView().ignoresSafeArea()
             if p["stage"].str != "playing" { loading }
             if p["stage"].str == "playing" { study }
+            if p["stage"].str == "playing" && p["studyQuiz"].isNull { PlayerExtras(raised: shown) }
             if shown && p["studyQuiz"].isNull { controls.transition(.opacity) }
         }
         .contentShape(Rectangle())
-        .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide() }
+        // a double tap on the left or right side goes back or ahead 10 s (like the Qt player on phones)
+        .gesture(SpatialTapGesture(count: 2).onEnded { v in
+            guard p["stage"].str == "playing" else { return }
+            let w = UIScreen.main.bounds.width
+            core.cmd(["cmd": "seek_relative", "secs": v.location.x < w / 2 ? -10 : 10])
+        }.exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide() }))
         .statusBarHidden(!shown)
         .persistentSystemOverlays(shown ? .automatic : .hidden)
-        .onAppear { armHide() }
+        .onAppear { armHide(); Orientation.set(.landscape) }
+        .onDisappear { Orientation.set(.portrait) }
         .sheet(isPresented: $swaps) { StudySwapsSheet().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $episodes) { EpisodesSheet().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $xray) { XRaySheet().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $sources) { PlayerSourcesSheet().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $studyQuick) { StudyQuickSheet().presentationDetents([.medium, .large]) }
         .preferredColorScheme(.dark)
     }
 
@@ -142,19 +189,30 @@ struct PlayerScreen: View {
                 if let logo = p["loadingLogo"].url {
                     RemoteImage(url: logo, contentMode: .fit, placeholder: .clear).frame(width: 220, height: 80)
                 }
-                if p["stage"].str == "failed" {
+                if p["stage"].str == "consent" {
+                    Image(systemName: "person.3.sequence.fill").font(.largeTitle).foregroundStyle(.white)
+                    Text(T("This video comes from a torrent (P2P). While it plays, the app downloads pieces from other people and also sends pieces to them, and your IP address is visible to them. Only play what you have the right to watch. With a debrid account in Preferences nothing is shared."))
+                        .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
+                    PrimaryButton(title: T("I understand, play"), systemImage: "play.fill") { core.cmd(["cmd": "p2p_accept"]) }
+                    Button(T("Close")) { core.cmd(["cmd": "close_player"]) }.modifier(PlainGlass())
+                } else if p["stage"].str == "failed" {
                     Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
                     Text(p["error"].str).font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
                     Button(T("Try another source")) { core.cmd(["cmd": "retry_stream"]) }.modifier(PlainGlass())
                 } else {
                     ProgressView().tint(.white).controlSize(.large)
-                    Text(p["message"].text ?? T("Loading…")).font(.subheadline).foregroundStyle(.white.opacity(0.9)).multilineTextAlignment(.center)
-                    if let sub = p["subMessage"].text { Text(sub).font(.caption).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center) }
+                    if let t = p["title"].text { Text(t).font(.headline).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2) }
+                    Text(T(p["statusLine"].text ?? p["message"].text ?? "Loading…")).font(.subheadline).foregroundStyle(.white.opacity(0.9))
+                        .multilineTextAlignment(.center)
+                    LoadingNumbers(stats: p["stats"].arr)
+                    if let sub = p["statusSub"].text ?? p["subMessage"].text {
+                        Text(sub).font(.caption).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+                    }
                 }
             }
             .pageMargins()
         }
-        .allowsHitTesting(p["stage"].str == "failed")
+        .allowsHitTesting(p["stage"].str == "failed" || p["stage"].str == "consent")
     }
 
     private var controls: some View {
@@ -178,13 +236,30 @@ struct PlayerScreen: View {
                     .glassCircle()
                     .accessibilityLabel(T("Words Arara swapped"))
                 }
+                if !core.prefs["general"]["study_in_player"].bool || core.prefs["general"]["study_lang"].str.isEmpty {
+                    Button { studyQuick = true } label: {
+                        Arara(mood: "wave", size: 30).frame(width: Grid.touch, height: Grid.touch)
+                    }
+                    .glassCircle()
+                    .accessibilityLabel(T("Study while watching"))
+                }
+                if p["streams"].arr.count > 1 {
+                    RoundButton(systemImage: "square.stack.3d.up", label: T("Sources")) { sources = true }
+                }
+                if p["isSeries"].bool && !p["episodes"].arr.isEmpty {
+                    RoundButton(systemImage: "list.bullet.rectangle", label: T("Episodes")) { episodes = true }
+                }
+                RoundButton(systemImage: "person.crop.rectangle.stack", label: "X-Ray") {
+                    xray = true
+                    if core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
+                }
                 TrackMenu()
             }
             .pageMargins()
-            .padding(.top, 8)
+            .padding(.top, compact ? 4 : 8)
             Spacer()
             // centre: back 10 s, play / pause, ahead 10 s
-            HStack(spacing: 40) {
+            HStack(spacing: compact ? 56 : 40) {
                 Button { core.cmd(["cmd": "seek_relative", "secs": -10]); armHide() } label: {
                     Image(systemName: "gobackward.10").font(.system(size: 26, weight: .semibold)).frame(width: 56, height: 56)
                 }.glassCircle()
@@ -198,7 +273,7 @@ struct PlayerScreen: View {
             .foregroundStyle(.white)
             Spacer()
             // bottom: the seek bar with the times, next episode
-            VStack(spacing: 8) {
+            VStack(spacing: compact ? 2 : 8) {
                 Slider(value: Binding(get: { pos }, set: { scrub = $0 }), in: 0...dur, onEditingChanged: { editing in
                     if !editing, let s = scrub { core.cmd(["cmd": "seek", "pos": s]); scrub = nil; armHide() }
                 })
@@ -208,11 +283,26 @@ struct PlayerScreen: View {
                 HStack {
                     Text(clock(pos)).font(.caption.monospacedDigit())
                     Spacer()
-                    if !p["next"].isNull {
-                        Button { core.cmd(["cmd": "next_episode"]) } label: {
-                            Label(T("Next episode"), systemImage: "forward.end.fill").font(.caption.weight(.semibold))
+                    HStack(spacing: 8) {
+                        if p["isSeries"].bool {
+                            Button { core.cmd(["cmd": "prev_episode"]) } label: {
+                                Image(systemName: "backward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 28, minHeight: 28)
+                            }
+                            .modifier(PlainGlass())
+                            .accessibilityLabel(T("Previous episode"))
+                        }
+                        Button { core.cmd(["cmd": "skip_forward"]) } label: {
+                            Label("+\(p["skipSeconds"].int) s", systemImage: "forward.fill").font(.caption.weight(.semibold))
                         }
                         .modifier(PlainGlass())
+                        .accessibilityLabel(T("Skip ahead"))
+                        if p["hasNext"].bool {
+                            Button { core.cmd(["cmd": "next_episode"]) } label: {
+                                Image(systemName: "forward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 28, minHeight: 28)
+                            }
+                            .modifier(PlainGlass())
+                            .accessibilityLabel(T("Next episode"))
+                        }
                     }
                     Spacer()
                     Text("-" + clock(max(0, dur - pos))).font(.caption.monospacedDigit())
@@ -220,10 +310,10 @@ struct PlayerScreen: View {
                 .foregroundStyle(.white)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .glassRect(24)
+            .padding(.vertical, compact ? 6 : 12)
+            .glassRect(compact ? 18 : 24)
             .pageMargins()
-            .padding(.bottom, 8)
+            .padding(.bottom, compact ? 0 : 8)
         }
     }
 }
@@ -264,6 +354,44 @@ struct TrackMenu: View {
                 }
             } label: {
                 Label("Anime4K", systemImage: "sparkles.tv")
+            }
+            Menu {
+                ForEach([("fit", "Fit"), ("crop", "Fill the screen (crop)"), ("stretch", "Stretch")], id: \.0) { k, n in
+                    Button { core.cmd(["cmd": "video_scale", "mode": k]) { _ in Core.shared.refresh(["player"]) } } label: {
+                        if (p["videoScale"].text ?? "fit") == k { Label(T(n), systemImage: "checkmark") } else { Text(T(n)) }
+                    }
+                }
+            } label: { Label(T("Video scale"), systemImage: "aspectratio") }
+            Menu {
+                Section(T("Subtitle delay") + String(format: ": %+.1f s", p["subDelay"].num)) {
+                    Button(T("Earlier") + " (−0.1 s)") { core.cmd(["cmd": "sub_delay", "value": p["subDelay"].num - 0.1]) }
+                    Button(T("Later") + " (+0.1 s)") { core.cmd(["cmd": "sub_delay", "value": p["subDelay"].num + 0.1]) }
+                    Button(T("Sync with the speech")) { core.cmd(["cmd": "sub_sync"]) }
+                    Button(T("Reset")) { core.cmd(["cmd": "sub_delay", "value": 0]) }
+                }
+                Section(T("Audio delay") + String(format: ": %+.1f s", p["audioDelay"].num)) {
+                    Button(T("Earlier") + " (−0.1 s)") { core.cmd(["cmd": "audio_delay", "value": p["audioDelay"].num - 0.1]) }
+                    Button(T("Later") + " (+0.1 s)") { core.cmd(["cmd": "audio_delay", "value": p["audioDelay"].num + 0.1]) }
+                    Button(T("Reset")) { core.cmd(["cmd": "audio_delay", "value": 0]) }
+                }
+                if let note = p["subSyncNote"].text { Text(T(note)) }
+            } label: { Label(T("Sync"), systemImage: "timer") }
+            if !p["subSources"].arr.isEmpty {
+                Menu {
+                    ForEach(p["subSources"].arr, id: \.self) { c in
+                        Button(c["label"].str) { core.cmd(["cmd": "load_sub_cand", "index": c["index"].int]) }
+                    }
+                } label: { Label(T("Subtitles from other sources"), systemImage: "captions.bubble.fill") }
+            }
+            if !p["audioSources"].arr.isEmpty {
+                Menu {
+                    ForEach(p["audioSources"].arr, id: \.self) { a in
+                        Button(flagEmoji(a["flag"].str) + " " + a["label"].str) { core.cmd(["cmd": "dub_try", "index": a["index"].int, "lang": a["lang"].str]) }
+                    }
+                } label: { Label(T("Dubbing from other torrents"), systemImage: "waveform") }
+            }
+            Button { core.cmd(["cmd": "toggle_mute"]) } label: {
+                Label(p["muted"].bool ? T("Unmute") : T("Mute"), systemImage: p["muted"].bool ? "speaker.wave.2" : "speaker.slash")
             }
             Section(T("Speed")) {
                 ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { v in

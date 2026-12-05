@@ -156,6 +156,25 @@ struct PlaybackPrefs: View {
                 StepRow(title: T("Buffer"), path: "general.buffer_seconds", value: g["buffer_seconds"].int == 0 ? 12 : g["buffer_seconds"].int,
                         range: 4...120, step: 2, unit: " s")
                 SwitchRow(title: T("Delete watched episodes"), path: "general.delete_watched", on: g["delete_watched"].bool)
+                IntPickRow(title: T("Space for torrents"), path: "general.cache_limit_gb",
+                           options: [(0, T("No limit")), (5, "5 GB"), (10, "10 GB"), (20, "20 GB"), (50, "50 GB")],
+                           current: g["cache_limit_gb"].int)
+                Button(T("Clear the torrent cache"), role: .destructive) { core.cmd(["cmd": "clear_torrent_cache"]) }
+                SwitchRow(title: T("Previews on the seek bar"), path: "general.thumbnails", on: g["thumbnails"].bool)
+            }
+            Section {
+                let x = core.prefs["extra"], u = core.prefs["upscaling"]
+                LabeledContent(T("Shaders"), value: "\(x["shadersPresent"].int) / \(x["shadersTotal"].int)")
+                if x["shadersPresent"].int < x["shadersTotal"].int {
+                    Button(T("Download the shaders")) { core.cmd(["cmd": "download_shaders"]) { _ in Core.shared.refresh(["prefs"]) } }
+                }
+                if let i = core.infos["shaders"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
+                PickRow(title: T("Quality"), path: "upscaling.quality",
+                        options: [("Fast", T("Fast (best on the phone)")), ("HQ", T("High quality"))],
+                        current: u["quality"].text ?? "HQ")
+                if let info = x["modeInfo"].text { Text(T(info)).font(.footnote).foregroundStyle(.secondary) }
+            } header: { Text("Anime4K") } footer: {
+                Text(T("Choose the mode in the player, in the subtitles menu. On the iPhone the Fast quality keeps the video smooth."))
             }
         }
         .navigationTitle(T("Playback"))
@@ -329,7 +348,69 @@ struct AccountsPrefs: View {
                     Button(T("Sign in")) { core.cmd(["cmd": "mal_login"]) }
                 }
             }
+            ServiceAccounts()
         }
         .navigationTitle(T("Accounts and keys"))
+    }
+}
+
+/// Real-Debrid, Anime Skip and the TMDB / OMDb keys (the Qt Accounts dialog).
+private struct ServiceAccounts: View {
+    @State private var skipPass = ""
+    private var core: Core { Core.shared }
+    var body: some View {
+        let rd = core.prefs["debrid"], skip = core.prefs["anime_skip"], md = core.prefs["metadata"]
+        Section {
+            Toggle(T("Use Real-Debrid for torrents"), isOn: Binding(get: { rd["enabled"].bool }, set: { core.set("debrid.enabled", $0) }))
+            KeyField(title: T("API token"), value: rd["api_key"].str) { core.set("debrid.api_key", $0) }
+            Button(T("Test the token")) { core.cmd(["cmd": "test_real_debrid"]) }
+            if let i = core.infos["realdebrid"] ?? core.infos["real_debrid"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
+            Link(T("Get your API token"), destination: URL(string: "https://real-debrid.com/apitoken")!)
+        } header: { Text("Real-Debrid") } footer: {
+            Text(T("With a debrid account the torrents are downloaded by the service, not shared from your phone."))
+        }
+        Section {
+            Toggle(T("Show the skip button"), isOn: Binding(get: { skip["enabled"].bool }, set: { core.set("anime_skip.enabled", $0) }))
+            Toggle(T("Skip automatically"), isOn: Binding(get: { skip["auto_skip"].bool }, set: { core.set("anime_skip.auto_skip", $0) }))
+            KeyField(title: T("Client ID"), value: skip["client_id"].str, secure: false) { core.set("anime_skip.client_id", $0) }
+            if skip["token"].str.isEmpty {
+                KeyField(title: T("Email or username"), value: skip["email"].str, secure: false) { core.set("anime_skip.email", $0) }
+                SecureField(T("Password"), text: $skipPass).textContentType(.password)
+                Button(T("Log in")) {
+                    core.cmd(["cmd": "anime_skip_login", "email": skip["email"].str, "password": skipPass]) { _ in Core.shared.refresh(["prefs"]) }
+                    skipPass = ""
+                }
+            } else {
+                Button(T("Log out"), role: .destructive) { core.cmd(["cmd": "anime_skip_logout"]) { _ in Core.shared.refresh(["prefs"]) } }
+            }
+            Link(T("Get a client ID"), destination: URL(string: "https://anime-skip.com/account")!)
+        } header: { Text("Anime Skip") }
+        Section {
+            KeyField(title: T("TMDB API key or read access token"), value: md["tmdb_key"].str) { core.set("metadata.tmdb_key", $0) }
+            KeyField(title: T("OMDb API key (backup for posters and titles)"), value: md["omdb_key"].str) { core.set("metadata.omdb_key", $0) }
+            Link(T("Get a free OMDb key"), destination: URL(string: "https://www.omdbapi.com/apikey.aspx")!)
+        } header: { Text("TMDB / OMDb / IMDb") } footer: {
+            Text(T("Posters, ratings and details of films and series (IMDb ratings come through OMDb)."))
+        }
+    }
+}
+
+/// A key or name typed once: saved when the field is left or Return is pressed.
+private struct KeyField: View {
+    let title: String
+    let value: String
+    var secure = true
+    let save: (String) -> Void
+    @State private var text = ""
+    @State private var loaded = false
+    var body: some View {
+        Group {
+            if secure { SecureField(title, text: $text) } else { TextField(title, text: $text) }
+        }
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .onSubmit { save(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        .onDisappear { if text != value { save(text.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+        .onAppear { if !loaded { text = value; loaded = true } }
     }
 }

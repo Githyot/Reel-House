@@ -106,7 +106,7 @@ struct ToastView: View {
                     .padding(.vertical, 12)
                     .glassCapsule()
                     .padding(.horizontal, Grid.margin)
-                    .padding(.bottom, 96)
+                    .padding(.bottom, 116)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }

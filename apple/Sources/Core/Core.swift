@@ -24,6 +24,10 @@ final class Core {
     var study: JSON = .null
     var learn: JSON = .null
     var shared: JSON = .null
+    /// X-Ray of the playing video (cast in the scene, music, trivia), read while its sheet is open
+    var xray: JSON = .null
+    /// the last line of each kind of check (Real-Debrid test, translator test...), shown under its button
+    var infos: [String: String] = [:]
     @ObservationIgnored var extPort = 0
     /// bumped when the mode changes from More: the app shows that mode's first tab
     var homeTick = 0
@@ -53,6 +57,7 @@ final class Core {
     /// Learn is on screen (or a lesson is open): its state changes with the "study" events
     nonisolated(unsafe) static var watchLearn = false
     nonisolated(unsafe) static var watchShared = false
+    nonisolated(unsafe) static var watchXray = false
 
     /// The data folder of the Qt app (Qt's AppDataLocation on iOS), so the library, progress and settings carry over.
     nonisolated static var dataDir: URL {
@@ -96,8 +101,18 @@ final class Core {
         startExtensionHost()
         // back from the background: iOS closed the app's listening sockets while it was suspended
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in Core.shared.reopenExtensionHost() }
+            Task { @MainActor in Core.shared.reopenExtensionHost(); Core.shared.hello() }
         }
+        // Arara's reminders start once the core knows the time zone and language (notify_study.rs), as in the Qt app
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Core.shared.hello() }
+        // study time (StudyTimeBeacon in Qt): a ping every 20 s while the app is on screen
+        let ping = Timer(timeInterval: 20, repeats: true) { _ in
+            Task { @MainActor in
+                guard UIApplication.shared.applicationState == .active else { return }
+                Core.shared.cmd(["cmd": "time_ping", "focused": true, "input": true, "tz": TimeZone.current.secondsFromGMT() / 60])
+            }
+        }
+        RunLoop.main.add(ping, forMode: .common)
         if let extra = ProcessInfo.processInfo.environment["REELHOUSE_TEST_CMDS"],
            let arr = try? JSONSerialization.jsonObject(with: Data(extra.utf8)) as? [[String: Any]] {
             for (i, c) in arr.enumerated() {
@@ -126,6 +141,10 @@ final class Core {
     }
 
     /// The extension host's local server again, on a new port if iOS closed the old one; the core is told.
+    func hello() {
+        cmd(["cmd": "banner_hello", "tz": TimeZone.current.secondsFromGMT() / 60, "lang": uiLang])
+    }
+
     func reopenExtensionHost() {
         #if REELHOUSE_IOS_JVM
         let dir = Core.dataDir.appendingPathComponent("extensions", isDirectory: true)
@@ -215,6 +234,7 @@ final class Core {
                 case "mode": want.formUnion(["manga", "prefs"])
                 case "study": want.insert("study"); if Core.watchLearn { want.insert("learn") }; if Core.watchShared { want.insert("shared") }
                 case "profiles": want.insert("profiles")
+                case "xray": if Core.watchXray { want.insert("xray") }
                 case "downloads": want.insert("detail")
                 case "info": want.insert("prefs"); others.append(e)
                 case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings"])
@@ -256,6 +276,7 @@ final class Core {
             case "learn": learn = v; Core.watchLearn = Core.watchLearn || !v["session"].isNull
             case "profiles": profiles = v
             case "shared": shared = v
+            case "xray": xray = v
             default: break
             }
         }
@@ -270,7 +291,9 @@ final class Core {
         case "privacy": ImageLoader.shared.setProxyPort(e["proxy_port"].int)
         case "playback": refresh(["player"])
         // what the addon box did ("Installed X.", "Adding 9 links…", an error), shown like the computer app's line
-        case "info": if e["kind"].str == "addon", let t = e["text"].text { toast = tr(t) }
+        case "info":
+            if let t = e["text"].text { infos[e["kind"].str] = tr(t) }
+            if e["kind"].str == "addon", let t = e["text"].text { toast = tr(t) }
         default: break
         }
     }
