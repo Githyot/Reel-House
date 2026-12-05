@@ -12,6 +12,9 @@ struct StudyDecksScreen: View {
     @State private var importing = false
     @State private var statsDeck: JSON?
     @State private var browseDeck: JSON?
+    @State private var renaming: JSON?
+    @State private var newName = ""
+    @State private var adding = false
 
     var body: some View {
         NavigationStack {
@@ -48,6 +51,10 @@ struct StudyDecksScreen: View {
                             .contextMenu {
                                 Button { statsDeck = d } label: { Label(T("Statistics"), systemImage: "chart.bar") }
                                 Button { browseDeck = d } label: { Label(T("Browse"), systemImage: "list.bullet.rectangle") }
+                                Button { newName = d["name"].str; renaming = d } label: { Label(T("Rename"), systemImage: "pencil") }
+                                Button(role: .destructive) { core.cmd(["cmd": "study_delete_deck", "id": d["id"].int]) } label: {
+                                    Label(T("Delete"), systemImage: "trash")
+                                }
                             }
                     }
                     if decks.isEmpty {
@@ -63,8 +70,13 @@ struct StudyDecksScreen: View {
                     NavigationLink { AnkiWebScreen() } label: { Image(systemName: "arrow.triangle.2.circlepath.icloud") }
                         .accessibilityLabel("AnkiWeb")
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { StudyTrashScreen() } label: { Image(systemName: "trash") }
+                        .accessibilityLabel(T("Trash"))
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { adding = true } label: { Label(T("Add a card"), systemImage: "rectangle.stack.badge.plus") }
                         Button { askName = true } label: { Label(T("New deck"), systemImage: "plus") }
                         Button { importing = true } label: { Label(T("Import an Anki deck"), systemImage: "square.and.arrow.down") }
                     } label: { Image(systemName: "plus") }
@@ -81,6 +93,16 @@ struct StudyDecksScreen: View {
                 Button(T("Cancel"), role: .cancel) { newDeck = "" }
             }
             .refreshable { core.refresh(["study"]) }
+            .sheet(isPresented: $adding) { AddNoteSheet(deck: nil) }
+            .alert(T("Rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField(T("Name"), text: $newName)
+                Button(T("Save")) {
+                    let n = newName.trimmingCharacters(in: .whitespaces)
+                    if let d = renaming, !n.isEmpty { core.cmd(["cmd": "study_rename_deck", "id": d["id"].int, "name": n]) }
+                    renaming = nil
+                }
+                Button(T("Cancel"), role: .cancel) { renaming = nil }
+            }
             // an Anki deck (.apkg / .colpkg) from Files: copied next to the data, then read by the core
             .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "apkg") ?? .data,
                                                                          UTType(filenameExtension: "colpkg") ?? .data],
@@ -133,6 +155,7 @@ struct StudyReviewScreen: View {
     private var s: JSON { core.study["session"] }
     private var card: JSON { s["card"] }
     @State private var lastSounds = ""
+    @State private var editing = false
 
     var body: some View {
         NavigationStack {
@@ -168,10 +191,19 @@ struct StudyReviewScreen: View {
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { core.cmd(["cmd": "study_undo"]) } label: { Image(systemName: "arrow.uturn.backward") }
-                        .disabled(!s["canUndo"].bool)
-                        .accessibilityLabel(T("Undo"))
+                    HStack(spacing: 4) {
+                        Button { core.cmd(["cmd": "study_undo"]) } label: { Image(systemName: "arrow.uturn.backward") }
+                            .disabled(!s["canUndo"].bool)
+                            .accessibilityLabel(T("Undo"))
+                        if !card.isNull { ReviewMoreMenu(card: card, editing: $editing) }
+                    }
                 }
+            }
+            .sheet(isPresented: $editing) {
+                let model = core.study["models"].arr.first { $0["id"].int == card["mid"].int }
+                let fields = card["fields"].arr.map(\.str)
+                NoteEditor(title: T("Edit"), names: model?["fields"].arr.map(\.str) ?? fields.indices.map { T("Field") + " \($0 + 1)" },
+                           initial: fields) { v in core.cmd(["cmd": "study_edit_note", "nid": card["nid"].int, "fields": v]) }
             }
             .onChange(of: soundKey) { _, _ in playSounds() }
             .onAppear { playSounds() }
