@@ -76,10 +76,10 @@ struct DiscoverScreen: View {
                     CatalogMenu(platforms: platforms, platform: $platform, path: $path)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 4) {
-                        TasksButton()
-                        NoticesButton(path: $path)
-                    }
+                    NoticesButton(path: $path)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    TasksButton()
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
