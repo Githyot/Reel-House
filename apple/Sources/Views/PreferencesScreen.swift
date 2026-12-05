@@ -384,6 +384,13 @@ struct NetworkPrefs: View {
 }
 
 struct AddonsPrefs: View {
+    /// A repository of extensions or a list of novel plugins the user added, taken away again.
+    private func removeRepo(_ r: String) {
+        let c = Core.shared
+        if c.g["images_repo"].str == r { c.set("general.images_repo", "") }
+        else if c.g["text_repo"].str == r { c.set("general.text_repo", "") }
+        else { c.cmd(["cmd": "suwayomi_remove_repo", "url": r]) { _ in Core.shared.refresh(["prefs", "manga"]) } }
+    }
     @State private var url = ""
     private var core: Core { Core.shared }
     var body: some View {
@@ -414,7 +421,15 @@ struct AddonsPrefs: View {
             if !repos.isEmpty {
                 Section(T("Sources")) {
                     ForEach(repos, id: \.self) { r in
-                        Text(r).font(.footnote).lineLimit(2).truncationMode(.middle)
+                        HStack {
+                            Text(r).font(.footnote).lineLimit(2).truncationMode(.middle)
+                            Spacer()
+                            Button(role: .destructive) { removeRepo(r) } label: {
+                                Image(systemName: "trash").frame(width: Grid.touch, height: Grid.touch)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(T("Remove"))
+                        }
                     }
                 }
             }

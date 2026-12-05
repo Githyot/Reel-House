@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 /// A manga / comic series as the core describes it (id, title, cover, description, status, year, tags, authors).
 struct Series: Identifiable, Hashable {
@@ -178,6 +179,9 @@ struct MangaLibraryScreen: View {
     @State private var category = ""
     @State private var askCategory = false
     @State private var newCategory = ""
+    @State private var coverFor = ""
+    @State private var picking = false
+    @State private var picked: PhotosPickerItem?
     private var core: Core { Core.shared }
 
     var body: some View {
@@ -239,6 +243,21 @@ struct MangaLibraryScreen: View {
             .navigationDestination(for: MangaRoute.self) { r in
                 if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
             }
+            .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
+            .onChange(of: picked) { _, it in
+                guard let it else { return }
+                let id = coverFor
+                Task {
+                    defer { picked = nil }
+                    guard let data = try? await it.loadTransferable(type: Data.self), let img = UIImage(data: data),
+                          let jpg = img.jpegData(compressionQuality: 0.9) else { core.toast = T("Could not read that image."); return }
+                    let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("cover-\(Int(Date().timeIntervalSince1970)).jpg")
+                    guard (try? jpg.write(to: URL(fileURLWithPath: path))) != nil else { return }
+                    core.cmd(["cmd": shelf.cmd("set_cover"), "id": id, "file": path]) { r in
+                        if !r["ok"].isNull && !r["ok"].bool { Core.shared.toast = r["error"].str }
+                    }
+                }
+            }
         }
         .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
     }
@@ -281,6 +300,11 @@ struct MangaLibraryScreen: View {
                     }
                 }
             } label: { Label(T("Categories"), systemImage: "folder") }
+        }
+        // your own picture as the cover (Qt: "Change cover"), and back to the original
+        Button { coverFor = s.id; picking = true } label: { Label(T("Change the cover"), systemImage: "photo") }
+        Button { core.cmd(["cmd": shelf.cmd("set_cover"), "id": s.id, "file": ""]) } label: {
+            Label(T("Original cover"), systemImage: "arrow.uturn.backward")
         }
         Button(role: .destructive) { core.cmd(["cmd": shelf.cmd("toggle_library"), "series": s.json.any]) } label: {
             Label(T("Remove from the library"), systemImage: "trash")
