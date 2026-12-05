@@ -295,14 +295,8 @@ struct SharedDecksScreen: View {
         .onChange(of: query) { _, q in if q.isEmpty { search(cat: "", page: 0) } }
         .navigationTitle(T("Shared decks"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            Core.watchShared = true
-            core.cmd(["cmd": "shared_open"]) { _ in Core.shared.refresh(["shared"]) }
-        }
-        .onDisappear {
-            Core.watchShared = false
-            core.cmd(["cmd": "shared_close"])
-        }
+        .onAppear { SharedBrowser.enter() }
+        .onDisappear { SharedBrowser.leave() }
     }
 
     private func search(cat: String, page: Int, sort: String? = nil) {
@@ -401,7 +395,11 @@ struct SharedDeckInfoScreen: View {
         }
         .navigationTitle(T("Shared deck"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { core.cmd(["cmd": "shared_info", "id": id]) { _ in Core.shared.refresh(["shared"]) } }
+        .onAppear {
+            SharedBrowser.enter()
+            core.cmd(["cmd": "shared_info", "id": id]) { _ in Core.shared.refresh(["shared"]) }
+        }
+        .onDisappear { SharedBrowser.leave() }
     }
 
     /// The description's HTML as plain text (paragraphs and line breaks kept).
@@ -413,5 +411,25 @@ struct SharedDeckInfoScreen: View {
             s = s.replacingOccurrences(of: a, with: b)
         }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// The shared-deck browser stays open in the core while any of its pages shows. Opening a deck's page hides the list
+/// (its onDisappear runs after the new page's onAppear): closing the browser there forgot the deck being loaded and
+/// left its page on "Loading…" forever. So the pages count in and out, and the browser closes only when none is left.
+@MainActor
+enum SharedBrowser {
+    private static var pages = 0
+    static func enter() {
+        pages += 1
+        Core.watchShared = true
+        if pages == 1 { Core.shared.cmd(["cmd": "shared_open"]) { _ in Core.shared.refresh(["shared"]) } }
+    }
+    static func leave() {
+        pages = max(0, pages - 1)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            if pages == 0 { Core.watchShared = false; Core.shared.cmd(["cmd": "shared_close"]) }
+        }
     }
 }
