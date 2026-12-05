@@ -8,6 +8,8 @@ import UserNotifications
 /// TVmaze dates), grouped by day. A tap opens the series.
 struct CalendarScreen: View {
     @Binding var path: [Route]
+    @State private var picked: String?
+    @State private var monthOffset = 0
     private var core: Core { Core.shared }
 
     var body: some View {
@@ -23,7 +25,10 @@ struct CalendarScreen: View {
             } else if entries.isEmpty {
                 AraraEmpty(mood: "sleep", title: T("Nothing coming out soon"))
             }
-            ForEach(days.keys.sorted(), id: \.self) { d in
+            if !entries.isEmpty {
+                Section { MonthGrid(days: Set(days.keys.map { String($0.prefix(10)) }), picked: $picked, offset: $monthOffset) }
+            }
+            ForEach(days.keys.sorted().filter { picked == nil || String($0.prefix(10)) == picked }, id: \.self) { d in
                 Section(dayTitle(d)) {
                     ForEach(Array((days[d] ?? []).enumerated()), id: \.offset) { _, e in
                         Button { open(e["showId"].str) } label: {
@@ -336,5 +341,62 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let id = response.notification.request.content.userInfo["notice"] as? String else { return }
         await MainActor.run { Core.shared.cmd(["cmd": "open_notice", "id": id]) }
+    }
+}
+
+/// The whole month in a grid (Qt's calendar): days with episodes get a dot; a tap shows only that day.
+private struct MonthGrid: View {
+    let days: Set<String>
+    @Binding var picked: String?
+    @Binding var offset: Int
+
+    var body: some View {
+        let cal = Calendar.current
+        let first = cal.date(byAdding: .month, value: offset, to: cal.date(from: cal.dateComponents([.year, .month], from: Date()))!)!
+        let count = cal.range(of: .day, in: .month, for: first)?.count ?? 30
+        let lead = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
+        let fmt: DateFormatter = { let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f }()
+        let today = fmt.string(from: Date())
+        VStack(spacing: 8) {
+            HStack {
+                Button { offset -= 1; picked = nil } label: { Image(systemName: "chevron.left").frame(width: Grid.touch, height: Grid.touch) }
+                    .accessibilityLabel(T("Earlier"))
+                Spacer()
+                Text(first.formatted(.dateTime.month(.wide).year())).font(.headline)
+                Spacer()
+                Button { offset += 1; picked = nil } label: { Image(systemName: "chevron.right").frame(width: Grid.touch, height: Grid.touch) }
+                    .accessibilityLabel(T("Later"))
+            }
+            .buttonStyle(.borderless)
+            let symbols = cal.veryShortStandaloneWeekdaySymbols
+            let order = (0..<7).map { symbols[($0 + cal.firstWeekday - 1) % 7] }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
+                ForEach(Array(order.enumerated()), id: \.offset) { _, d in
+                    Text(d).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                ForEach(0..<(lead + count), id: \.self) { i in
+                    if i < lead {
+                        Color.clear.frame(height: Grid.touch)
+                    } else {
+                        let date = cal.date(byAdding: .day, value: i - lead, to: first)!
+                        let key = fmt.string(from: date)
+                        let has = days.contains(key)
+                        Button { picked = picked == key ? nil : key } label: {
+                            VStack(spacing: 2) {
+                                Text("\(i - lead + 1)").font(.subheadline.weight(key == today ? .bold : .regular))
+                                Circle().fill(has ? Color.accentColor : .clear).frame(width: 5, height: 5)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: Grid.touch)
+                            .background(picked == key ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(has ? Color.primary : Color.secondary)
+                    }
+                }
+            }
+            if picked != nil {
+                Button(T("Show every day")) { picked = nil }.buttonStyle(.borderless).frame(minHeight: Grid.touch)
+            }
+        }
     }
 }
