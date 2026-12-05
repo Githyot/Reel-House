@@ -180,6 +180,8 @@ struct MangaLibraryScreen: View {
     @State private var askCategory = false
     @State private var newCategory = ""
     @State private var coverFor = ""
+    @State private var askBook = false
+    @State private var bookTitle = ""
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
     private var core: Core { Core.shared }
@@ -221,6 +223,9 @@ struct MangaLibraryScreen: View {
                             Button { core.cmd(["cmd": "manga_refresh_library"]) } label: { Label(T("Check for new chapters"), systemImage: "arrow.clockwise") }
                         }
                         Button { askCategory = true } label: { Label(T("New category"), systemImage: "folder.badge.plus") }
+                        if shelf == .novel {
+                            Button { askBook = true } label: { Label(T("Write a book of your own"), systemImage: "square.and.pencil") }
+                        }
                         if !category.isEmpty {
                             Button(role: .destructive) {
                                 core.cmd(["cmd": shelf.cmd("remove_category"), "name": category])
@@ -230,6 +235,15 @@ struct MangaLibraryScreen: View {
                     } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel(T("More"))
                 }
+            }
+            .alert(T("New book"), isPresented: $askBook) {
+                TextField(T("Title"), text: $bookTitle)
+                Button(T("Create")) {
+                    let t = bookTitle.trimmingCharacters(in: .whitespaces)
+                    if !t.isEmpty { core.cmd(["cmd": "novel_new_book", "title": t]) }
+                    bookTitle = ""
+                }
+                Button(T("Cancel"), role: .cancel) { bookTitle = "" }
             }
             .alert(T("New category"), isPresented: $askCategory) {
                 TextField(T("Name"), text: $newCategory)
@@ -361,6 +375,8 @@ struct SeriesScreen: View {
     @Binding var path: [MangaRoute]
     @State private var moreText = false
     @State private var newestFirst = false
+    @State private var askChapter = false
+    @State private var chapterTitle = ""
     private var core: Core { Core.shared }
     private var v: JSON { shelf.root["view"]["series"]["id"].str == id ? shelf.root["view"] : .null }
 
@@ -444,9 +460,21 @@ struct SeriesScreen: View {
                 Menu {
                     Button { core.cmd(["cmd": shelf.cmd("mark_all"), "read": true]) } label: { Label(T("Mark all as read"), systemImage: "checkmark.circle") }
                     Button { core.cmd(["cmd": shelf.cmd("mark_all"), "read": false]) } label: { Label(T("Mark all as unread"), systemImage: "circle") }
+                    if shelf == .novel && v["own"].bool {
+                        Button { askChapter = true } label: { Label(T("Add a chapter"), systemImage: "plus.square.on.square") }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .accessibilityLabel(T("More"))
             }
+        }
+        .alert(T("New chapter"), isPresented: $askChapter) {
+            TextField(T("Title"), text: $chapterTitle)
+            Button(T("Add")) {
+                let t = chapterTitle.trimmingCharacters(in: .whitespaces)
+                if !t.isEmpty { core.cmd(["cmd": "novel_add_chapter", "title": t]) }
+                chapterTitle = ""
+            }
+            Button(T("Cancel"), role: .cancel) { chapterTitle = "" }
         }
         .safeAreaInset(edge: .bottom) {
             let cur = chapters.first { $0["current"].bool } ?? chapters.last { !$0["read"].bool } ?? chapters.last

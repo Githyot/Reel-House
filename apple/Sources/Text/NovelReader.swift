@@ -23,6 +23,8 @@ struct NovelReaderScreen: View {
     @State private var showOriginal: Set<Int> = []
     @State private var nextTrId = 200000
     @State private var quizClosed: Set<Int> = []
+    @State private var editing = false
+    @State private var draft = ""
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["novels"]["reader"] }
     private var paras: [JSON] { r["paras"].arr }
@@ -90,6 +92,22 @@ struct NovelReaderScreen: View {
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(["black", "night", "gray"].contains(paper) ? .dark : (["sepia", "green"].contains(paper) ? .light : nil))
         .onAppear { askTranslation() }
+        // editing the chapter's text (Qt: Edit chapter); saved over the original, which can come back
+        .sheet(isPresented: $editing) {
+            NavigationStack {
+                TextEditor(text: $draft)
+                    .font(.body)
+                    .padding(.horizontal, Grid.margin)
+                    .navigationTitle(T("Edit this chapter"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button(T("Cancel")) { editing = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(T("Save")) { core.cmd(["cmd": "novel_save_edit", "text": draft]); editing = false }
+                        }
+                    }
+            }
+        }
         .onChange(of: r["title"].str + "|\(paras.count)") { _, _ in askTranslation() }
         .onChange(of: trTarget) { _, _ in askTranslation() }
     }
@@ -275,6 +293,12 @@ struct NovelReaderScreen: View {
                         Text(T("Wide")).tag(20.0)
                     }
                     Toggle(T("Bold"), isOn: $bold)
+                    Section {
+                        Button { draft = r["markup"].str; editing = true } label: { Label(T("Edit this chapter"), systemImage: "pencil") }
+                        if r["edited"].bool {
+                            Button { core.cmd(["cmd": "novel_reset_edit"]) } label: { Label(T("Back to the original text"), systemImage: "arrow.uturn.backward") }
+                        }
+                    }
                     Picker(T("Translate the chapter into"), selection: Binding(get: { core.g["novel_translate"].str }, set: { core.set("general.novel_translate", $0) })) {
                         Text(T("Off")).tag("")
                         ForEach(PageText.targets, id: \.0) { code, name in Text(T(name)).tag(code) }
