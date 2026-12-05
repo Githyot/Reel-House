@@ -143,7 +143,15 @@ struct MangaReaderScreen: View {
 
     /// A tap on a page: the bubble under the finger opens with its text and translation.
     private func tapped(_ i: Int, _ pt: CGPoint) {
-        guard source.indices.contains(i), let b = PageText.blocks(source[i]).first(where: { $0.contains(pt) }) else { return }
+        let bubble = source.indices.contains(i) ? PageText.blocks(source[i]).first(where: { $0.contains(pt) }) : nil
+        // tap zones (Qt's reader_taps): a page side turns the page when no bubble is there
+        if bubble == nil, mode != "webtoon", core.g["reader_taps"].isNull || core.g["reader_taps"].bool, pt.x < 0.3 || pt.x > 0.7 {
+            let forward = (pt.x > 0.7) != (mode == "rtl")
+            let to = max(0, min(pages.count - 1, page + (forward ? 1 : -1)))
+            withAnimation(.easeOut(duration: 0.25)) { page = to }
+            return
+        }
+        guard let b = bubble else { return }
         let id = nextId; nextId += 1
         let target = PageText.targetLang()
         core.cmd(["cmd": "translate_texts", "kind": "manga", "use": "bubbles", "id": id, "texts": [b.text],

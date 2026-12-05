@@ -223,6 +223,7 @@ struct ReadingPrefs: View {
                           path: "general.manga_saver", on: g["manga_saver"].bool)
                 SwitchRow(title: T("Read the text as the pages appear"), path: "general.reader_ocr", on: g["reader_ocr"].bool)
                 SwitchRow(title: T("Show adult content"), path: "general.show_nsfw", on: g["show_nsfw"].bool)
+                SwitchRow(title: T("Tap the page sides to turn pages"), path: "general.reader_taps", on: g["reader_taps"].isNull || g["reader_taps"].bool)
             }
             Section {
                 let have = g["manga_langs"].arr.map(\.str)
