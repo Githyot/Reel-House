@@ -11,6 +11,8 @@ struct PreferencesScreen: View {
                 NavigationLink { PlaybackPrefs() } label: { Label(T("Playback"), systemImage: "play.rectangle") }
                 NavigationLink { ReadingPrefs() } label: { Label(T("Reading"), systemImage: "book") }
                 NavigationLink { StudyPrefs() } label: { Label(T("Study"), systemImage: "graduationcap") }
+                NavigationLink { SubtitlePrefs() } label: { Label(T("Subtitles and translation"), systemImage: "captions.bubble") }
+                NavigationLink { NoticePrefs() } label: { Label(T("Reminders"), systemImage: "bell.badge") }
             }
             Section {
                 NavigationLink { AddonsPrefs() } label: { Label(T("Addons"), systemImage: "puzzlepiece.extension") }
@@ -124,6 +126,27 @@ struct AppearancePrefs: View {
                         options: [("system", T("Automatic (main language)")), ("en", "English"), ("pt", "Português (Brasil)"), ("es", "Español")],
                         current: g["ui_language"].text ?? g["language"].text ?? "system")
             }
+            Section {
+                let accents = core.prefs["extra"]["accents"].arr
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        Button { core.set("general.accent", "") } label: {
+                            Circle().fill(Color("AccentColor")).frame(width: 36, height: 36)
+                                .overlay(Circle().strokeBorder(Color.primary, lineWidth: g["accent"].str.isEmpty ? 3 : 0))
+                                .frame(width: Grid.touch, height: Grid.touch)
+                        }
+                        .accessibilityLabel(T("Default"))
+                        ForEach(accents, id: \.self) { a in
+                            Button { core.set("general.accent", a["hex"].str) } label: {
+                                Circle().fill(Color(hex: a["hex"].str) ?? .accentColor).frame(width: 36, height: 36)
+                                    .overlay(Circle().strokeBorder(Color.primary, lineWidth: g["accent"].str.lowercased() == a["hex"].str.lowercased() ? 3 : 0))
+                                    .frame(width: Grid.touch, height: Grid.touch)
+                            }
+                            .accessibilityLabel(T(a["name"].str))
+                        }
+                    }
+                }
+            } header: { Text(T("Accent colour")) }
             Section {
                 SwitchRow(title: T("Blur unwatched episodes"), subtitle: T("Hides the pictures of episodes you have not watched, so they do not spoil the story"),
                           path: "general.blur_unwatched", on: g["blur_unwatched"].bool)
@@ -412,5 +435,102 @@ private struct KeyField: View {
         .onSubmit { save(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
         .onDisappear { if text != value { save(text.trimmingCharacters(in: .whitespacesAndNewlines)) } }
         .onAppear { if !loaded { text = value; loaded = true } }
+    }
+}
+
+
+/// Subtitles (the Qt Preferences page): languages, cleaning, sync, the look on the video and the translator.
+struct SubtitlePrefs: View {
+    private var core: Core { Core.shared }
+    private static let langs = [("pt", "Português (Brasil)"), ("en", "English"), ("es", "Español"), ("ja", "日本語"), ("fr", "Français"),
+                                ("de", "Deutsch"), ("it", "Italiano"), ("ko", "한국어"), ("zh", "中文")]
+    var body: some View {
+        let sb = core.prefs["subtitles"], st = sb["style"]
+        Form {
+            Section {
+                SwitchRow(title: T("Subtitles"), path: "subtitles.enabled", on: sb["enabled"].bool)
+                PickRow(title: T("My language"), path: "subtitles.target_lang", options: Self.langs, current: sb["target_lang"].text ?? "pt")
+                SwitchRow(title: T("Remove the notes for the deaf"), subtitle: T("[music], (laughs), JOHN:"), path: "subtitles.strip_sdh", on: sb["strip_sdh"].bool)
+                SwitchRow(title: T("Line up with the speech by itself"), path: "subtitles.auto_sync", on: sb["auto_sync"].bool)
+            }
+            Section(T("Look")) {
+                StepRow(title: T("Size"), path: "subtitles.style.size", value: st["size"].int == 0 ? 55 : st["size"].int, range: 20...120, step: 5, unit: "")
+                ColorRow(title: T("Text colour"), path: "subtitles.style.text_color", value: st["text_color"].str)
+                ColorRow(title: T("Outline colour"), path: "subtitles.style.border_color", value: st["border_color"].str)
+                SwitchRow(title: T("Bold"), path: "subtitles.style.bold", on: st["bold"].bool)
+                SwitchRow(title: T("Background box"), path: "subtitles.style.bg_enabled", on: st["bg_enabled"].bool)
+                if st["bg_enabled"].bool {
+                    ColorRow(title: T("Box colour"), path: "subtitles.style.bg_color", value: st["bg_color"].str)
+                    StepRow(title: T("Box opacity"), path: "subtitles.style.bg_opacity", value: st["bg_opacity"].int, range: 0...100, step: 10, unit: "%")
+                }
+                StepRow(title: T("Position"), path: "subtitles.style.position", value: st["position"].int == 0 ? 95 : st["position"].int, range: 0...100, step: 5, unit: "%")
+                SwitchRow(title: T("Use this style on styled subtitles too"), path: "subtitles.style.force_style", on: st["force_style"].bool)
+            }
+            Section {
+                PickRow(title: T("Translator"), path: "subtitles.provider",
+                        options: [("none", T("None")), ("libretranslate", "LibreTranslate"), ("gemini", "Gemini"), ("claude", "Claude"), ("openai", "OpenAI")],
+                        current: sb["provider"].text ?? "none")
+                switch sb["provider"].str {
+                case "libretranslate":
+                    KeyRow(title: T("Server address"), path: "subtitles.libre_url", value: sb["libre_url"].str)
+                    KeyRow(title: T("API key"), path: "subtitles.libre_key", value: sb["libre_key"].str)
+                case "gemini": KeyRow(title: T("API key"), path: "subtitles.gemini_key", value: sb["gemini_key"].str)
+                case "claude": KeyRow(title: T("API key"), path: "subtitles.claude_key", value: sb["claude_key"].str)
+                case "openai":
+                    KeyRow(title: T("API key"), path: "subtitles.openai_key", value: sb["openai_key"].str)
+                    KeyRow(title: T("Server address"), path: "subtitles.openai_base", value: sb["openai_base"].str)
+                default: EmptyView()
+                }
+                if sb["provider"].str != "none" && !sb["provider"].str.isEmpty {
+                    Button(T("Test the translator")) { core.cmd(["cmd": "test_translator"]) }
+                    if let i = core.infos["translator"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
+                }
+            } header: { Text(T("Translation")) } footer: {
+                Text(T("Translates subtitles, manga balloons and novels into your language."))
+            }
+        }
+        .navigationTitle(T("Subtitles and translation"))
+    }
+}
+
+/// Arara's reminders: on or off, the quiet hours and an example.
+struct NoticePrefs: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let g = core.g
+        Form {
+            Section {
+                SwitchRow(title: T("Arara's reminders"), subtitle: T("Streak at risk, daily goal, cards waiting"), path: "general.banners", on: g["banners"].bool)
+            }
+            if g["banners"].bool {
+                Section {
+                    IntPickRow(title: T("Quiet from"), path: "general.banner_quiet_from", options: (0..<24).map { ($0, String(format: "%02d:00", $0)) },
+                               current: g["banner_quiet_from"].int)
+                    IntPickRow(title: T("Quiet until"), path: "general.banner_quiet_to", options: (0..<24).map { ($0, String(format: "%02d:00", $0)) },
+                               current: g["banner_quiet_to"].int)
+                } header: { Text(T("Quiet hours")) }
+                Section {
+                    ForEach([("streak", T("Streak at risk")), ("goal", T("Daily goal")), ("review", T("Cards waiting")), ("quest", T("Quests")), ("idle", T("Come back"))], id: \.0) { k, n in
+                        Button(n) { core.cmd(["cmd": "banner_test", "kind": k]) }
+                    }
+                } header: { Text(T("See an example")) }
+            }
+        }
+        .navigationTitle(T("Reminders"))
+    }
+}
+
+/// A colour setting ("#RRGGBB") with the system colour picker.
+private struct ColorRow: View {
+    let title: String
+    let path: String
+    let value: String
+    var body: some View {
+        ColorPicker(title, selection: Binding(get: { Color(hex: value) ?? .white }, set: { c in
+            let u = UIColor(c)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            u.getRed(&r, green: &g, blue: &b, alpha: &a)
+            Core.shared.set(path, String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255)))
+        }), supportsOpacity: false)
     }
 }

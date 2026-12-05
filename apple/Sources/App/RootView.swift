@@ -41,6 +41,9 @@ struct RootView: View {
             }
         }
         .modifier(MinimizingTabBar())
+        // Preferences > Appearance: light / dark and the accent colour, as in the Qt app
+        .preferredColorScheme(core.g["color_scheme"].str == "light" ? .light : core.g["color_scheme"].str == "dark" ? .dark : nil)
+        .tint(Color(hex: core.g["accent"].str))
         // a mode chosen in More: straight to its first page
         .onChange(of: core.homeTick) { _, _ in withAnimation { tab = .discover } }
         .fullScreenCover(isPresented: Binding(
@@ -147,5 +150,17 @@ extension View {
         } else {
             self.background(.ultraThinMaterial, in: Circle())
         }
+    }
+}
+
+
+extension Color {
+    /// "#RRGGBB" (or "RRGGBB"); nil (the app's own accent) when empty or not a colour
+    init?(hex: String) {
+        var h = hex.trimmingCharacters(in: .whitespaces)
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6 || h.count == 8, let v = UInt64(h, radix: 16) else { return nil }
+        let rgb = h.count == 8 ? v & 0xFFFFFF : v
+        self.init(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
     }
 }
