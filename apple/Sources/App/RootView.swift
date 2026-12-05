@@ -72,6 +72,7 @@ struct RootView: View {
             LessonScreen()
         }
         .overlay(alignment: .bottom) { ToastView() }
+        .overlay(alignment: .top) { AraraBanner() }
         .overlay { if TestEnv.grid { GridOverlay() } }
     }
 }

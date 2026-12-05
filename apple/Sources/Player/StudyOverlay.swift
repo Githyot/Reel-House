@@ -17,7 +17,7 @@ private let bad = Color(red: 1, green: 0.294, blue: 0.294)
 struct Arara: View {
     var mood: String
     var size: CGFloat
-    private static let moods: Set<String> = ["idle", "happy", "sad", "think", "shh", "peek", "pull", "push", "cheer", "surprised"]
+    private static let moods: Set<String> = ["idle", "happy", "sad", "think", "shh", "peek", "pull", "push", "cheer", "surprised", "tired", "wave", "sleep", "fly"]
     var body: some View {
         Image("arara-" + (Arara.moods.contains(mood) ? mood : "idle"))
             .resizable().scaledToFit()

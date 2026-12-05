@@ -106,8 +106,8 @@ struct MangaExploreScreen: View {
                         .frame(maxWidth: .infinity)
                 } else if items.isEmpty {
                     VStack(spacing: 12) {
-                        ContentUnavailableView(T("Nothing here yet"), systemImage: "books.vertical",
-                                               description: Text(list["error"].text ?? T("Add an extension source in Preferences.")))
+                        AraraEmpty(mood: list["error"].isNull ? "sleep" : "sad", title: T("Nothing here yet"),
+                                   message: list["error"].text ?? T("Add an extension source in Preferences."))
                         NavigationLink { SourcesManagerScreen(shelf: shelf) } label: {
                             Label(shelf == .manga ? T("Extensions") : T("Plugins"), systemImage: "puzzlepiece.extension")
                                 .frame(minHeight: Grid.touch).padding(.horizontal, 16)
@@ -178,8 +178,7 @@ struct MangaLibraryScreen: View {
             let badges = Dictionary(lib.map { ($0["id"].str, $0["unread"].int) }, uniquingKeysWith: { a, _ in a })
             Group {
                 if items.isEmpty {
-                    ContentUnavailableView(T("Your library is empty"), systemImage: "books.vertical",
-                                           description: Text(T("Add series with + on their page.")))
+                    AraraEmpty(mood: "think", title: T("Your library is empty"), message: T("Add series with + on their page."))
                 } else {
                     CoverGrid(items: items, shelf: shelf, path: $path, badges: badges) { EmptyView() }
                 }

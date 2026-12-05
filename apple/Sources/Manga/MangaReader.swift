@@ -19,6 +19,7 @@ struct MangaReaderScreen: View {
     @State private var nextId = Int.random(in: 100_000...900_000)
     @State private var sheet: BubbleSheet?
     @State private var showOriginal = false
+    @State private var cheer = false
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["reader"] }
     private var source: [URL] { r["pages"].arr.compactMap { $0.url } }
@@ -71,6 +72,17 @@ struct MangaReaderScreen: View {
             }
         }
         .overlay(alignment: .top) { pills }
+        .overlay(alignment: .bottomTrailing) {
+            if cheer && !controls {
+                AraraSays(mood: "cheer", moment: "chapter_done", size: 64)
+                    .padding(12)
+                    .glassRect(24)
+                    .frame(maxWidth: 320)
+                    .pageMargins()
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .overlay(alignment: .bottom) { if controls { bottomControls.transition(.move(edge: .bottom).combined(with: .opacity)) } }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
@@ -147,7 +159,17 @@ struct MangaReaderScreen: View {
         guard p != lastSent else { return }
         lastSent = p
         core.cmd(["cmd": "manga_page", "page": p])
-        if p == pages.count - 1 { core.cmd(["cmd": "manga_finished"]) }
+        if p == pages.count - 1 {
+            core.cmd(["cmd": "manga_finished"])
+            // Arara cheers at the end of a chapter (with its study cues on, as in the computer app)
+            if core.g["study_mascot_cues"].bool {
+                withAnimation(.spring(duration: 0.4)) { cheer = true }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(5))
+                    withAnimation { cheer = false }
+                }
+            }
+        }
     }
 
     private var pills: some View {

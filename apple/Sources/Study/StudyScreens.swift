@@ -17,6 +17,10 @@ struct StudyDecksScreen: View {
         NavigationStack {
             let decks = core.study["decks"].arr
             List {
+                Section {
+                    AraraSays(mood: decks.contains(where: { $0["new"].int + $0["learn"].int + $0["review"].int > 0 }) ? "wave" : "happy",
+                              moment: "study_hello")
+                }
                 let g = core.study["game"]
                 if !g.isNull {
                     Section {
@@ -47,8 +51,7 @@ struct StudyDecksScreen: View {
                             }
                     }
                     if decks.isEmpty {
-                        Text(T("No decks yet"))
-                            .foregroundStyle(.secondary)
+                        AraraEmpty(mood: "think", title: T("No decks yet"))
                     }
                 }
             }
@@ -136,9 +139,7 @@ struct StudyReviewScreen: View {
             VStack(spacing: 0) {
                 if card.isNull {
                     VStack(spacing: 12) {
-                        Image(systemName: "checkmark.seal.fill").font(.system(size: 56)).foregroundStyle(.green)
-                        Text(T("Congratulations!")).font(.title3.weight(.semibold))
-                            .multilineTextAlignment(.center)
+                        AraraEmpty(mood: "cheer", title: T("Congratulations!"), moment: "buddy_done")
                         if s["buried"].int > 0 {
                             Button(T("Unbury")) { core.cmd(["cmd": "study_unbury"]) }
                         }

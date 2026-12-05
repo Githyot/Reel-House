@@ -35,8 +35,7 @@ struct LibraryScreen: View {
             let items = core.library["items"].arr.map(Item.init)
             Group {
                 if items.isEmpty {
-                    ContentUnavailableView(T("Your library is empty"), systemImage: "books.vertical",
-                                           description: Text(T("Add titles with + on their page.")))
+                    AraraEmpty(mood: "think", title: T("Your library is empty"), message: T("Add titles with + on their page."))
                 } else {
                     PosterGrid(items: items, path: $path)
                 }
@@ -65,6 +64,12 @@ struct SearchScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Grid.rowSpacing) {
                     if core.search["loading"].bool { LoadingPlaceholder(text: T("Searching…")) }
+                    else if core.search["rows"].arr.allSatisfy({ $0["items"].arr.isEmpty }) {
+                        let q = core.search["query"].str
+                        AraraEmpty(mood: q.isEmpty ? "idle" : "sad",
+                                   title: q.isEmpty ? T("Search") : T("Results for") + " “" + q + "”",
+                                   message: q.isEmpty ? T("Films, series, anime") : T("Nothing found"))
+                    }
                     ForEach(Array(core.search["rows"].arr.enumerated()), id: \.offset) { _, r in
                         let items = r["items"].arr.map(Item.init)
                         if !items.isEmpty { PosterRow(title: r["title"].str, items: items, path: $path) }
@@ -153,6 +158,9 @@ struct MoreScreen: View {
 struct AboutScreen: View {
     var body: some View {
         List {
+            Section {
+                AraraSays(mood: "wave", moment: "tap", size: 88)
+            }
             LabeledContent("ReelHouse", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             Text(T("The iPhone app in Swift, on the same core as the desktop app."))
                 .font(.footnote).foregroundStyle(.secondary)

@@ -18,10 +18,10 @@ struct CalendarScreen: View {
             if cal["loading"].bool && entries.isEmpty {
                 HStack(spacing: 8) { ProgressView(); Text(T("Loading…")).foregroundStyle(.secondary) }
             } else if !cal["hasSeries"].bool {
-                ContentUnavailableView(T("No series in the library"), systemImage: "calendar",
-                                       description: Text(T("Add series to the library to see when their episodes come out.")))
+                AraraEmpty(mood: "think", title: T("No series in the library"),
+                           message: T("Add series to the library to see when their episodes come out."))
             } else if entries.isEmpty {
-                ContentUnavailableView(T("Nothing coming out soon"), systemImage: "calendar")
+                AraraEmpty(mood: "sleep", title: T("Nothing coming out soon"))
             }
             ForEach(days.keys.sorted(), id: \.self) { d in
                 Section(dayTitle(d)) {

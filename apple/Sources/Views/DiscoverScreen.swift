@@ -99,7 +99,7 @@ struct EmptyHome: View {
     private var core: Core { Core.shared }
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "sparkles.tv").font(.system(size: 44)).foregroundStyle(.secondary)
+            Arara(mood: core.home["errors"].arr.isEmpty ? "sleep" : "sad", size: 104)
             Text(T("No catalogs yet")).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             ForEach(core.home["errors"].arr.prefix(3).map { $0.str }, id: \.self) { e in
                 Text(e).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -316,7 +316,7 @@ struct NoticesSheet: View {
             List {
                 let items = core.notices["items"].arr
                 if items.isEmpty {
-                    Text(T("Nothing new.")).foregroundStyle(.secondary)
+                    AraraEmpty(mood: "sleep", title: T("Nothing new.")).listRowBackground(Color.clear)
                 }
                 ForEach(Array(items.enumerated()), id: \.offset) { _, n in
                     Button {
@@ -324,7 +324,12 @@ struct NoticesSheet: View {
                         open = false
                     } label: {
                         HStack(spacing: 12) {
-                            RemoteImage(url: n["poster"].url).frame(width: 44, height: 66).clipShape(RoundedRectangle(cornerRadius: 6))
+                            if n["bannerKind"].str.isEmpty {
+                                RemoteImage(url: n["poster"].url).frame(width: 44, height: 66).clipShape(RoundedRectangle(cornerRadius: 6))
+                            } else {
+                                // a Study banner kept in the bell: Arara in its mood
+                                Arara(mood: n["mood"].text ?? "idle", size: 44).frame(width: 44, height: 66)
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(n["title"].str).font(.subheadline.weight(.semibold)).lineLimit(2)
                                 Text([n["label"].str, n["episodeTitle"].str].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)

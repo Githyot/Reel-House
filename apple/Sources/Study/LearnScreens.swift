@@ -10,6 +10,16 @@ struct LearnScreen: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    if ln["loading"].bool {
+                        AraraSays(mood: "think", text: T("Loading the course…"))
+                    } else if ln["course"].str.isEmpty {
+                        AraraSays(mood: "wave", text: T("What do you want to learn?"))
+                    } else {
+                        AraraSays(mood: ln["chest_ready"].bool ? "cheer" : (ln["hearts"].int == 0 && !ln["unlimited"].bool ? "tired" : "wave"),
+                                  moment: "learn_cheer")
+                    }
+                }
                 stats
                 if ln["courses"].arr.count > 1 || ln["course"].str.isEmpty {
                     Section(T("Course")) {
@@ -357,8 +367,11 @@ struct LessonScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             if answered {
                 let v = s["verdict"]
-                Label(v["correct"].bool ? T("Correct!") : T("Not quite"), systemImage: v["correct"].bool ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.headline).foregroundStyle(v["correct"].bool ? .green : .red)
+                HStack(spacing: 10) {
+                    Arara(mood: v["correct"].bool ? "happy" : "sad", size: 48)
+                    Label(v["correct"].bool ? T("Correct!") : T("Not quite"), systemImage: v["correct"].bool ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .font(.headline).foregroundStyle(v["correct"].bool ? .green : .red)
+                }
                 if !v["correct"].bool, let a = v["shown"].text ?? ch["answer"].text {
                     Text(T("Answer") + ": " + a).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
@@ -383,9 +396,7 @@ struct LessonScreen: View {
     private var result: some View {
         let r = s["result"]
         return VStack(spacing: 16) {
-            Image(systemName: s["mistakes"].int == 0 ? "star.circle.fill" : "checkmark.seal.fill")
-                .font(.system(size: 64)).foregroundStyle(s["mistakes"].int == 0 ? .yellow : .green)
-            Text(T("Lesson complete!")).font(.title2.weight(.bold))
+            AraraEmpty(mood: "cheer", title: T("Lesson complete!"), moment: s["mistakes"].int == 0 ? "lesson_perfect" : "lesson_finish")
             HStack(spacing: 24) {
                 Label("\(r["xp"].int) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
                 Label("\(r["accuracy"].int)%", systemImage: "target").foregroundStyle(.green)
@@ -401,8 +412,7 @@ struct LessonScreen: View {
 
     private var noHearts: some View {
         VStack(spacing: 16) {
-            Image(systemName: "heart.slash.fill").font(.system(size: 56)).foregroundStyle(.red)
-            Text(T("Out of hearts")).font(.title2.weight(.bold))
+            AraraEmpty(mood: "tired", title: T("Out of hearts"))
             let ln = core.learn
             Button { core.cmd(["cmd": "learn_buy", "item": "refill"]) } label: {
                 Label(T("Refill") + " · \(ln["price_refill"].int)", systemImage: "diamond.fill").frame(maxWidth: .infinity, minHeight: 50)

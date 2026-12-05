@@ -16,6 +16,9 @@ struct StudyStatsScreen: View {
             if st.isNull {
                 HStack(spacing: 8) { ProgressView(); Text(T("Loading…")).foregroundStyle(.secondary) }
             } else {
+                Section {
+                    AraraSays(mood: st["today"].int > 0 ? "happy" : "think", moment: st["today"].int > 0 ? "review" : "idle")
+                }
                 Section(T("Today")) {
                     LabeledContent(T("Reviews"), value: "\(st["today"].int)")
                     LabeledContent(T("Again"), value: "\(st["todayAgain"].int)")
@@ -100,7 +103,7 @@ struct CardBrowserScreen: View {
                 }
             }
             if !b.isNull && b["rows"].arr.isEmpty {
-                Text(T("No cards found")).foregroundStyle(.secondary)
+                AraraEmpty(mood: "think", title: T("No cards found")).listRowBackground(Color.clear)
             }
         }
         .searchable(text: $query, prompt: T("Search the cards"))
