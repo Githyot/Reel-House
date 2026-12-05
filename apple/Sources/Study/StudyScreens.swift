@@ -200,14 +200,21 @@ struct StudyReviewScreen: View {
                 }
             }
             .sheet(isPresented: $editing) {
-                let model = core.study["models"].arr.first { $0["id"].int == card["mid"].int }
-                let fields = card["fields"].arr.map(\.str)
-                NoteEditor(title: T("Edit"), names: model?["fields"].arr.map(\.str) ?? fields.indices.map { T("Field") + " \($0 + 1)" },
-                           initial: fields) { v in core.cmd(["cmd": "study_edit_note", "nid": card["nid"].int, "fields": v]) }
+                FieldsEditor(title: T("Edit"), names: fieldNames, initial: card["fields"].arr.map(\.str)) { v in
+                    core.cmd(["cmd": "study_edit_note", "nid": card["nid"].int, "fields": v])
+                }
             }
             .onChange(of: soundKey) { _, _ in playSounds() }
             .onAppear { playSounds() }
         }
+    }
+
+    private var fieldNames: [String] {
+        let mid = card["mid"].int
+        let model: JSON? = core.study["models"].arr.first { $0["id"].int == mid }
+        if let names = model?["fields"].arr, !names.isEmpty { return names.map(\.str) }
+        let n = card["fields"].arr.count
+        return (0..<n).map { i in T("Field") + " " + String(i + 1) }
     }
 
     private var soundKey: String { "\(card["id"].int)-\(s["showAnswer"].bool)" }

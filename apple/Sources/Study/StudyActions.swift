@@ -48,7 +48,7 @@ struct ReviewMoreMenu: View {
 }
 
 /// The fields of a note, to edit (review) or to fill (a new card).
-struct NoteEditor: View {
+struct FieldsEditor: View {
     let title: String
     let names: [String]
     let initial: [String]

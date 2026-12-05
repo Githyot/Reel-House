@@ -342,6 +342,9 @@ struct NoticesSheet: View {
             .navigationTitle(T("Notifications"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { core.cmd(["cmd": "check_new_episodes"]) } label: { Label(T("Check now"), systemImage: "arrow.clockwise") }
+                }
                 ToolbarItem(placement: .topBarTrailing) { Button(T("Done")) { open = false } }
                 ToolbarItem(placement: .bottomBar) { Button(T("Clear all"), role: .destructive) { core.cmd(["cmd": "clear_all_notices"]) } }
             }

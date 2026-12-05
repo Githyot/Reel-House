@@ -50,6 +50,8 @@ struct LibraryScreen: View {
             .navigationDestination(for: Route.self) { r in RouteView(route: r, path: $path) }
         }
         .onChange(of: path.count) { old, new in if new < old { core.closeDetailIfLeft(path) } }
+        // the covers and ratings the library does not have yet are looked up in the background (Qt does the same)
+        .onAppear { core.cmd(["cmd": "fill_library"]) }
     }
 }
 
@@ -170,6 +172,24 @@ struct AboutScreen: View {
             LabeledContent("ReelHouse", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             Text(T("The iPhone app in Swift, on the same core as the desktop app."))
                 .font(.footnote).foregroundStyle(.secondary)
+            Text(T("Arara, our hyacinth macaw, keeps you company (and runs on energy drinks)."))
+                .font(.footnote).foregroundStyle(.secondary)
+            Section(T("Made with")) {
+                ForEach(["mpv / libmpv", "MPVKit", "FFmpeg", "libass", "Anime4K (MIT)", "rqbit", "QuickJS", "SQLite"], id: \.self) { Text($0).font(.footnote) }
+            }
+            Section {
+                Text(T("GNU General Public License, version 3")).font(.footnote)
+                Link(T("Source code"), destination: URL(string: "https://github.com/Githyot/Reel-House")!).font(.footnote)
+            }
+            Section {
+                // the debug report of the core, to send when something goes wrong (the owner sends logs from Windows too)
+                let f = Core.shared.prefs["extra"]["debugFile"].str
+                if !f.isEmpty, FileManager.default.fileExists(atPath: f) {
+                    ShareLink(item: URL(fileURLWithPath: f)) { Label(T("Send the diagnostic report"), systemImage: "ladybug") }
+                } else {
+                    Text(T("No diagnostic report yet.")).font(.footnote).foregroundStyle(.secondary)
+                }
+            } header: { Text(T("Diagnostics")) }
         }
         .navigationTitle(T("About"))
     }

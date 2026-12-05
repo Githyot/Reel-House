@@ -6,6 +6,10 @@ import SwiftUI
 struct NovelReaderScreen: View {
     @AppStorage("novelSize") private var size = 19.0
     @AppStorage("novelPaper") private var paper = "app"
+    @AppStorage("novelFont") private var fontName = "serif"
+    @AppStorage("novelLine") private var line = 1.45
+    @AppStorage("novelMargin") private var margin = 4.0
+    @AppStorage("novelBold") private var bold = false
     @State private var controls = false
     @State private var permille = 0
     @State private var lastSent = -1
@@ -21,6 +25,9 @@ struct NovelReaderScreen: View {
         switch paper {
         case "sepia": return Color(red: 0.984, green: 0.941, blue: 0.851)
         case "black": return .black
+        case "night": return Color(red: 0.11, green: 0.12, blue: 0.15)
+        case "green": return Color(red: 0.85, green: 0.93, blue: 0.85)
+        case "gray": return Color(red: 0.28, green: 0.29, blue: 0.31)
         default: return Color(.systemBackground)
         }
     }
@@ -28,6 +35,9 @@ struct NovelReaderScreen: View {
         switch paper {
         case "sepia": return Color(red: 0.26, green: 0.2, blue: 0.13)
         case "black": return Color(white: 0.82)
+        case "night": return Color(red: 0.93, green: 0.78, blue: 0.55)
+        case "green": return Color(red: 0.12, green: 0.24, blue: 0.12)
+        case "gray": return Color(white: 0.9)
         default: return .primary
         }
     }
@@ -54,7 +64,16 @@ struct NovelReaderScreen: View {
         .overlay(alignment: .bottom) { if controls { bottomControls.transition(.move(edge: .bottom).combined(with: .opacity)) } }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
-        .preferredColorScheme(paper == "black" ? .dark : (paper == "sepia" ? .light : nil))
+        .preferredColorScheme(["black", "night", "gray"].contains(paper) ? .dark : (["sepia", "green"].contains(paper) ? .light : nil))
+    }
+
+    private var design: Font.Design {
+        switch fontName {
+        case "sans": return .default
+        case "rounded": return .rounded
+        case "mono": return .monospaced
+        default: return .serif
+        }
     }
 
     private var text: some View {
@@ -68,19 +87,20 @@ struct NovelReaderScreen: View {
                             .frame(maxWidth: .infinity)
                     } else if p["heading"].bool {
                         Text(p["text"].str)
-                            .font(.system(size: size * 1.3, weight: .bold, design: .serif))
+                            .font(.system(size: size * 1.3, weight: .bold, design: design))
                             .padding(.top, size * 0.5)
                     } else {
                         Text(p["text"].str)
-                            .font(.system(size: size, design: .serif))
-                            .lineSpacing(size * 0.45)
+                            .font(.system(size: size, weight: bold ? .semibold : .regular, design: design))
+                            .lineSpacing(size * max(0, line - 1))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .foregroundStyle(ink)
                 endButtons
             }
             .textSelection(.enabled)
-            .padding(.horizontal, Grid.margin + 4)
+            .padding(.horizontal, Grid.margin + margin)
             .padding(.top, Grid.safeTop + Grid.touch + 16)
             .padding(.bottom, Grid.safeBottom + 96)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,8 +210,29 @@ struct NovelReaderScreen: View {
                     Picker(T("Page"), selection: $paper) {
                         Label(T("Like the app"), systemImage: "circle.lefthalf.filled").tag("app")
                         Label(T("Sepia"), systemImage: "book").tag("sepia")
+                        Label(T("Green"), systemImage: "leaf").tag("green")
+                        Label(T("Gray"), systemImage: "cloud").tag("gray")
+                        Label(T("Night"), systemImage: "moon.stars").tag("night")
                         Label(T("Black"), systemImage: "moon.fill").tag("black")
                     }
+                    Picker(T("Font"), selection: $fontName) {
+                        Text(T("Serif")).tag("serif")
+                        Text(T("Sans serif")).tag("sans")
+                        Text(T("Rounded")).tag("rounded")
+                        Text(T("Monospaced")).tag("mono")
+                    }
+                    Picker(T("Line spacing"), selection: $line) {
+                        Text(T("Tight")).tag(1.2)
+                        Text(T("Normal")).tag(1.45)
+                        Text(T("Wide")).tag(1.8)
+                        Text(T("Very wide")).tag(2.2)
+                    }
+                    Picker(T("Margins"), selection: $margin) {
+                        Text(T("Narrow")).tag(0.0)
+                        Text(T("Normal")).tag(4.0)
+                        Text(T("Wide")).tag(20.0)
+                    }
+                    Toggle(T("Bold"), isOn: $bold)
                 } label: {
                     Label(T("Page"), systemImage: "paintpalette").font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 16).frame(minHeight: Grid.touch)

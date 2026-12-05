@@ -65,6 +65,7 @@ struct CoverGrid<Footer: View>: View {
     let shelf: Shelf
     @Binding var path: [MangaRoute]
     var badges: [String: Int] = [:]
+    var menu: ((Series) -> AnyView)? = nil
     @ViewBuilder var footer: () -> Footer
 
     @State private var width: CGFloat = Grid.screen.width
@@ -79,6 +80,7 @@ struct CoverGrid<Footer: View>: View {
                     ForEach(items) { s in
                         Button { Core.shared.openSeries(s, shelf: shelf, path: $path) } label: { CoverCard(s: s, width: w, badge: badges[s.id] ?? 0) }
                             .buttonStyle(PressableStyle())
+                            .contextMenu { if let menu { menu(s) } }
                     }
                 }
                 .pageMargins()
@@ -172,34 +174,159 @@ struct SourceMenu: View {
 struct MangaLibraryScreen: View {
     var shelf: Shelf = .manga
     @State private var path: [MangaRoute] = []
+    @State private var query = ""
+    @State private var category = ""
+    @State private var askCategory = false
+    @State private var newCategory = ""
     private var core: Core { Core.shared }
 
     var body: some View {
         NavigationStack(path: $path) {
             let lib = shelf.root["library"].arr
-            let items = lib.map(Series.init)
+            let pins = Set(core.g["manga_pins"].arr.map(\.str))
+            let cats = shelf.root["categories"].arr.map(\.str)
+            let shown = lib.filter { j in
+                (category.isEmpty || j["categories"].arr.map(\.str).contains(category))
+                    && (query.isEmpty || j["title"].str.localizedCaseInsensitiveContains(query))
+            }
+            // pinned series first (Qt: "pin to the top")
+            let items = (shown.filter { pins.contains($0["id"].str) } + shown.filter { !pins.contains($0["id"].str) }).map(Series.init)
             let badges = Dictionary(lib.map { ($0["id"].str, $0["unread"].int) }, uniquingKeysWith: { a, _ in a })
             Group {
-                if items.isEmpty {
+                if lib.isEmpty {
                     AraraEmpty(mood: "think", title: T("Your library is empty"), message: T("Add series with + on their page."))
                 } else {
-                    CoverGrid(items: items, shelf: shelf, path: $path, badges: badges) { EmptyView() }
+                    VStack(spacing: 0) {
+                        if !cats.isEmpty { categoryBar(cats) }
+                        CoverGrid(items: items, shelf: shelf, path: $path, badges: badges, menu: { s in AnyView(menu(s, cats: cats, pins: pins)) }) {
+                            if items.isEmpty { Text(T("Nothing here.")).foregroundStyle(.secondary).padding() }
+                        }
+                    }
                 }
             }
             .navigationTitle(T("Library"))
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: T("Search the library"))
             .toolbar {
-                if shelf == .manga {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { core.cmd(["cmd": "manga_refresh_library"]) } label: { Image(systemName: "arrow.clockwise") }
-                            .accessibilityLabel(T("Check for new chapters"))
-                    }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { MangaHistoryScreen(shelf: shelf, path: $path) } label: { Image(systemName: "clock.arrow.circlepath") }
+                        .accessibilityLabel(T("History"))
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if shelf == .manga {
+                            Button { core.cmd(["cmd": "manga_refresh_library"]) } label: { Label(T("Check for new chapters"), systemImage: "arrow.clockwise") }
+                        }
+                        Button { askCategory = true } label: { Label(T("New category"), systemImage: "folder.badge.plus") }
+                        if !category.isEmpty {
+                            Button(role: .destructive) {
+                                core.cmd(["cmd": shelf.cmd("remove_category"), "name": category])
+                                category = ""
+                            } label: { Label(T("Delete this category"), systemImage: "folder.badge.minus") }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel(T("More"))
+                }
+            }
+            .alert(T("New category"), isPresented: $askCategory) {
+                TextField(T("Name"), text: $newCategory)
+                Button(T("Create")) {
+                    let n = newCategory.trimmingCharacters(in: .whitespaces)
+                    if !n.isEmpty { core.cmd(["cmd": shelf.cmd("add_category"), "name": n]) }
+                    newCategory = ""
+                }
+                Button(T("Cancel"), role: .cancel) { newCategory = "" }
             }
             .navigationDestination(for: MangaRoute.self) { r in
                 if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
             }
         }
         .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
+    }
+
+    private func categoryBar(_ cats: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Grid.gutter) {
+                chip("", T("All"))
+                ForEach(cats, id: \.self) { c in chip(c, c) }
+            }
+            .pageMargins()
+            .padding(.vertical, 6)
+        }
+    }
+
+    private func chip(_ key: String, _ label: String) -> some View {
+        Button { category = key } label: {
+            Text(label).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: Grid.touch)
+                .background(category == key ? Color.accentColor.opacity(0.3) : Color(.secondarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func menu(_ s: Series, cats: [String], pins: Set<String>) -> some View {
+        let pinned = pins.contains(s.id)
+        Button {
+            var list = core.g["manga_pins"].arr.map(\.str)
+            if pinned { list.removeAll { $0 == s.id } } else { list.insert(s.id, at: 0) }
+            core.set("general.manga_pins", list)
+        } label: { Label(pinned ? T("Unpin") : T("Pin to the top"), systemImage: pinned ? "pin.slash" : "pin") }
+        if !cats.isEmpty {
+            let mine = s.json["categories"].arr.map(\.str)
+            Menu {
+                ForEach(cats, id: \.self) { c in
+                    Button {
+                        let next = mine.contains(c) ? mine.filter { $0 != c } : mine + [c]
+                        core.cmd(["cmd": shelf.cmd("set_categories"), "id": s.id, "cats": next])
+                    } label: {
+                        if mine.contains(c) { Label(c, systemImage: "checkmark") } else { Text(c) }
+                    }
+                }
+            } label: { Label(T("Categories"), systemImage: "folder") }
+        }
+        Button(role: .destructive) { core.cmd(["cmd": shelf.cmd("toggle_library"), "series": s.json.any]) } label: {
+            Label(T("Remove from the library"), systemImage: "trash")
+        }
+    }
+}
+
+/// What was read, by day, newest first, with a search (Qt history page).
+struct MangaHistoryScreen: View {
+    var shelf: Shelf = .manga
+    @Binding var path: [MangaRoute]
+    @State private var query = ""
+    private var core: Core { Core.shared }
+    var body: some View {
+        let all = shelf.root["history"].arr.filter { query.isEmpty || $0["title"].str.localizedCaseInsensitiveContains(query) }
+        let days = Dictionary(grouping: all) { Date(timeIntervalSince1970: $0["at"].num).formatted(date: .complete, time: .omitted) }
+        let order = all.map { Date(timeIntervalSince1970: $0["at"].num).formatted(date: .complete, time: .omitted) }
+        let uniq = order.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        List {
+            if all.isEmpty { AraraEmpty(mood: "sleep", title: T("Nothing read yet")) }
+            ForEach(uniq, id: \.self) { d in
+                Section(d) {
+                    ForEach(days[d] ?? [], id: \.self) { h in
+                        Button {
+                            core.openSeries(Series(json: .object(["id": .string(h["seriesId"].str), "title": .string(h["title"].str), "cover": .string(h["cover"].str)])), shelf: shelf, path: $path)
+                        } label: {
+                            HStack(spacing: 12) {
+                                RemoteImage(url: h["cover"].url, placeholder: Color.gray.opacity(0.25))
+                                    .frame(width: 44, height: 64).clipShape(RoundedRectangle(cornerRadius: 6))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(h["title"].str).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                    Text(h["label"].str).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                Text(Date(timeIntervalSince1970: h["at"].num).formatted(date: .omitted, time: .shortened))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: Grid.touch)
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
+            }
+        }
+        .navigationTitle(T("History"))
+        .searchable(text: $query)
     }
 }
 
@@ -262,6 +389,14 @@ struct SeriesScreen: View {
                         }
                         .tint(.accentColor)
                     }
+                    .contextMenu {
+                        Button { core.cmd(["cmd": shelf.cmd("mark"), "series": id, "id": ch["id"].str, "read": !ch["read"].bool]) } label: {
+                            Label(ch["read"].bool ? T("Mark as unread") : T("Mark as read"), systemImage: "eye")
+                        }
+                        Button { core.cmd(["cmd": shelf.cmd("mark_before"), "id": ch["id"].str]) } label: {
+                            Label(T("Mark everything before this as read"), systemImage: "text.badge.checkmark")
+                        }
+                    }
                 }
             } header: {
                 HStack {
@@ -280,6 +415,13 @@ struct SeriesScreen: View {
                     Image(systemName: s["inLibrary"].bool ? "checkmark.circle.fill" : "plus.circle")
                 }
                 .accessibilityLabel(T("My list"))
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { core.cmd(["cmd": shelf.cmd("mark_all"), "read": true]) } label: { Label(T("Mark all as read"), systemImage: "checkmark.circle") }
+                    Button { core.cmd(["cmd": shelf.cmd("mark_all"), "read": false]) } label: { Label(T("Mark all as unread"), systemImage: "circle") }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel(T("More"))
             }
         }
         .safeAreaInset(edge: .bottom) {

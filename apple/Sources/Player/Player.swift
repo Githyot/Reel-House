@@ -100,6 +100,8 @@ struct PlayerScreen: View {
     @State private var xray = false
     @State private var sources = false
     @State private var studyQuick = false
+    /// swipe up / down: brightness on the left half, volume on the right (Android Qt player); the level being changed
+    @State private var swipe: (kind: String, start: Double, level: Double)?
     @Environment(\.verticalSizeClass) private var vClass
     private var compact: Bool { vClass == .compact }
     private var core: Core { Core.shared }
@@ -113,8 +115,29 @@ struct PlayerScreen: View {
             if p["stage"].str == "playing" { study }
             if p["stage"].str == "playing" && p["studyQuiz"].isNull { PlayerExtras(raised: shown) }
             if shown && p["studyQuiz"].isNull { controls.transition(.opacity) }
+            if let sw = swipe {
+                Label("\(Int(sw.level * 100)) %", systemImage: sw.kind == "light" ? "sun.max.fill" : "speaker.wave.2.fill")
+                    .font(.headline.monospacedDigit()).foregroundStyle(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .glassCapsule()
+                    .allowsHitTesting(false)
+            }
         }
         .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { v in
+            guard p["stage"].str == "playing", p["studyQuiz"].isNull, abs(v.translation.height) > abs(v.translation.width) else { return }
+            let screen = UIScreen.main.bounds
+            if swipe == nil {
+                let left = v.startLocation.x < screen.width / 2
+                swipe = left ? ("light", Double(UIScreen.main.brightness), Double(UIScreen.main.brightness))
+                             : ("volume", min(1, p["volume"].num / 100), min(1, p["volume"].num / 100))
+            }
+            guard var sw = swipe else { return }
+            sw.level = min(1, max(0, sw.start - Double(v.translation.height / (screen.height * 0.6))))
+            swipe = sw
+            if sw.kind == "light" { UIScreen.main.brightness = CGFloat(sw.level) }
+            else { core.cmd(["cmd": "volume", "value": Int(sw.level * 100)]) }
+        }.onEnded { _ in withAnimation(.easeOut(duration: 0.3)) { swipe = nil } })
         // a double tap on the left or right side goes back or ahead 10 s (like the Qt player on phones)
         .gesture(SpatialTapGesture(count: 2).onEnded { v in
             guard p["stage"].str == "playing" else { return }

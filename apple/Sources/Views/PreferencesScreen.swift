@@ -213,6 +213,21 @@ struct ReadingPrefs: View {
                 SwitchRow(title: T("Data saver"), subtitle: T("Smaller pictures of the pages, when the source has them"),
                           path: "general.manga_saver", on: g["manga_saver"].bool)
                 SwitchRow(title: T("Read the text as the pages appear"), path: "general.reader_ocr", on: g["reader_ocr"].bool)
+                SwitchRow(title: T("Show adult content"), path: "general.show_nsfw", on: g["show_nsfw"].bool)
+            }
+            Section {
+                let have = g["manga_langs"].arr.map(\.str)
+                ForEach([("en", "English"), ("pt-br", "Português (Brasil)"), ("es", "Español"), ("es-la", "Español (LatAm)"), ("ja", "日本語"),
+                         ("fr", "Français"), ("it", "Italiano"), ("de", "Deutsch"), ("ko", "한국어"), ("zh", "中文")], id: \.0) { k, n in
+                    Toggle(n, isOn: Binding(get: { have.contains(k) }, set: { on in
+                        var next = have.filter { $0 != k }
+                        if on { next.append(k) }
+                        if next.isEmpty { next = ["en"] }
+                        core.set("general.manga_langs", next)
+                    }))
+                }
+            } header: { Text(T("Chapter languages")) } footer: {
+                Text(T("Only chapters in these languages are listed."))
             }
             Section {
                 PickRow(title: T("Reading service"), path: "general.ocr_provider",
