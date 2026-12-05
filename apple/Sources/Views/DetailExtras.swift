@@ -147,7 +147,7 @@ struct DetailExtras: View {
 
     private func filter(_ k: String, _ label: String, _ c: Color) -> some View {
         Button { tag = k } label: {
-            Text(label).font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 32)
+            Text(label).font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: Grid.touch)
                 .background((tag == k ? c.opacity(0.35) : Color(.secondarySystemFill)), in: Capsule())
         }
         .buttonStyle(.plain)

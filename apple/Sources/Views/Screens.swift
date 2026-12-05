@@ -84,7 +84,7 @@ struct SearchScreen: View {
             .searchable(text: $query, prompt: T("Films, series, anime"))
             // the magnifier tab opens straight into typing (the keyboard comes up)
             .searchFocused($searching)
-            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if path.isEmpty { searching = true } } }
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if path.isEmpty && !TestEnv.grid { searching = true } } }
             .onSubmit(of: .search) { if !query.trimmingCharacters(in: .whitespaces).isEmpty { core.cmd(["cmd": "search", "q": query]) } }
             .navigationDestination(for: Route.self) { r in RouteView(route: r, path: $path) }
         }

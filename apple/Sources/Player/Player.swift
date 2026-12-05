@@ -309,7 +309,7 @@ struct PlayerScreen: View {
                     HStack(spacing: 8) {
                         if p["isSeries"].bool {
                             Button { core.cmd(["cmd": "prev_episode"]) } label: {
-                                Image(systemName: "backward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 28, minHeight: 28)
+                                Image(systemName: "backward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 32, minHeight: 32)
                             }
                             .modifier(PlainGlass())
                             .accessibilityLabel(T("Previous episode"))
@@ -321,7 +321,7 @@ struct PlayerScreen: View {
                         .accessibilityLabel(T("Skip ahead"))
                         if p["hasNext"].bool {
                             Button { core.cmd(["cmd": "next_episode"]) } label: {
-                                Image(systemName: "forward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 28, minHeight: 28)
+                                Image(systemName: "forward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 32, minHeight: 32)
                             }
                             .modifier(PlainGlass())
                             .accessibilityLabel(T("Next episode"))

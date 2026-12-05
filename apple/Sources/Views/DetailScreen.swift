@@ -125,7 +125,7 @@ struct DetailScreen: View {
                                 core.cmd(["cmd": "open_genre", "id": c["id"].int, "name": name, "kind": kind])
                                 path.append(.genre(name: name, kind: kind))
                             } label: {
-                                Text(x).font(.caption.weight(.semibold)).padding(.horizontal, 12).frame(minHeight: 32)
+                                Text(x).font(.caption.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: Grid.touch)
                                     .background(Color(.secondarySystemFill), in: Capsule())
                             }
                             .buttonStyle(.plain)
