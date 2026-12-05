@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Preferences on the iPhone: Apple's own grouped lists, one page per part of the app, over the core's settings
 /// (`set_setting {path, value}` writes one value and saves; the page reads them back from the "prefs" state).
@@ -175,6 +176,14 @@ struct PlaybackPrefs: View {
                 StepRow(title: T("Skip button"), path: "general.skip_seconds", value: g["skip_seconds"].int == 0 ? 90 : g["skip_seconds"].int,
                         range: 5...300, step: 5, unit: " s")
             }
+            // the automatic stream rule (Qt: Preferences > Playback): a pattern the best stream's name must match
+            Section {
+                KeyField(title: "1080p.*web", value: g["autoplay_rule"].str, secure: false) { core.set("general.autoplay_rule", $0) }
+            } header: {
+                Text(T("Automatic stream rule"))
+            } footer: {
+                Text(T("When the app starts the best stream by itself, it first looks for one whose name matches this pattern. Empty = any."))
+            }
             Section(T("Torrents")) {
                 StepRow(title: T("Buffer"), path: "general.buffer_seconds", value: g["buffer_seconds"].int == 0 ? 12 : g["buffer_seconds"].int,
                         range: 4...120, step: 2, unit: " s")
@@ -290,14 +299,87 @@ struct StudyPrefs: View {
 
 struct NetworkPrefs: View {
     private var core: Core { Core.shared }
+    @State private var pv: JSON = .null
+    @State private var proxy = ""
+    @State private var importing = false
+
     var body: some View {
         Form {
             Section {
                 Toggle(T("Offline mode"), isOn: Binding(get: { core.g["offline_mode"].bool },
                                                          set: { on in core.cmd(["cmd": "offline_mode", "on": on]) { _ in Core.shared.refresh(["prefs"]) } }))
             }
+            // IP protection (Qt's Preferences > Privacy): WARP for free, your own WireGuard file, a proxy, or Tor.
+            Section {
+                Picker(T("Protection"), selection: Binding(get: { pv["mode"].str.isEmpty ? "off" : pv["mode"].str }, set: { m in
+                    if m == "wireguard" && !pv["wg_has"].bool { core.cmd(["cmd": "privacy_warp"]) }
+                    else { core.cmd(["cmd": "privacy_set", "mode": m]) }
+                })) {
+                    Text(T("Off")).tag("off")
+                    Text("WireGuard / WARP").tag("wireguard")
+                    Text(T("Proxy")).tag("proxy")
+                    Text("Tor").tag("tor")
+                }
+                if !pv["message"].str.isEmpty {
+                    Text(pv["message"].str).font(.footnote).foregroundStyle(.secondary)
+                }
+                if pv["progress"].int > 0 && pv["progress"].int < 100 {
+                    ProgressView(value: Double(pv["progress"].int), total: 100)
+                }
+            } header: {
+                Text(T("IP protection"))
+            } footer: {
+                Text(T("Hides your address from torrent peers and sites. WARP is free and is made with one tap."))
+            }
+            if pv["mode"].str == "wireguard" || pv["mode"].str.isEmpty || pv["mode"].str == "off" {
+                Section("WireGuard") {
+                    if pv["wg_has"].bool {
+                        LabeledContent(pv["wg_name"].str.isEmpty ? T("Tunnel") : pv["wg_name"].str, value: pv["wg_summary"].str)
+                    }
+                    Button { core.cmd(["cmd": "privacy_warp"]) } label: { Label(T("Use Cloudflare WARP (free)"), systemImage: "bolt.shield") }
+                        .frame(minHeight: Grid.touch)
+                    Button { importing = true } label: { Label(T("Open a WireGuard file…"), systemImage: "doc") }
+                        .frame(minHeight: Grid.touch)
+                }
+            }
+            if pv["mode"].str == "proxy" {
+                Section(T("Proxy")) {
+                    TextField("socks5://user:pass@host:port", text: $proxy)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .frame(minHeight: Grid.touch)
+                    Button(T("Save")) { core.cmd(["cmd": "privacy_set", "mode": "proxy", "proxy_url": proxy]) }
+                        .frame(minHeight: Grid.touch)
+                }
+            }
+            if pv["mode"].str == "tor" {
+                Section {
+                    Toggle(T("Torrents through Tor too (slow)"), isOn: Binding(get: { pv["torrent_over_tor"].bool },
+                                                                              set: { core.cmd(["cmd": "privacy_set", "torrent_over_tor": $0]) }))
+                }
+            }
+            Section {
+                Button { core.cmd(["cmd": "privacy_check"]) } label: { Label(T("Check my IP"), systemImage: "magnifyingglass") }
+                    .frame(minHeight: Grid.touch)
+                if !pv["exit_ip"].str.isEmpty { LabeledContent(T("Address seen by the internet"), value: pv["exit_ip"].str) }
+                if !pv["check_error"].str.isEmpty { Text(pv["check_error"].str).font(.footnote).foregroundStyle(.red) }
+            }
         }
         .navigationTitle(T("Connection & privacy"))
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .text]) { r in
+            guard case .success(let url) = r else { return }
+            let ok = url.startAccessingSecurityScopedResource()
+            defer { if ok { url.stopAccessingSecurityScopedResource() } }
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { core.toast = T("Could not read that file."); return }
+            core.cmd(["cmd": "privacy_set", "mode": "wireguard", "wg_conf": text, "wg_name": url.deletingPathExtension().lastPathComponent])
+        }
+        .task {
+            var first = true
+            while !Task.isCancelled {
+                pv = await core.state("privacy")
+                if first { proxy = pv["proxy_url"].str; first = false }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 }
 

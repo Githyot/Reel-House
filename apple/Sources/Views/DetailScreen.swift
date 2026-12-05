@@ -103,8 +103,10 @@ struct DetailScreen: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let left = d["times"]["left"].text {
-                Text(T(left)).font(.caption).foregroundStyle(.secondary)
+            let t = d["times"]
+            let times = [t["left"].str, t["season"].str, t["series"].str].filter { !$0.isEmpty }.map { T($0) }
+            if !times.isEmpty {
+                Text(times.joined(separator: "  ·  ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
         }
     }
@@ -170,6 +172,23 @@ struct DetailScreen: View {
                         Button { core.cmd(["cmd": "toggle_watched", "id": e["id"].str]) } label: {
                             Label(e["watched"].bool ? T("Mark as not watched") : T("Mark as watched"), systemImage: e["watched"].bool ? "eye.slash" : "eye")
                         }
+                        Section {
+                            Button { core.cmd(["cmd": "mark", "scope": "before", "id": e["id"].str, "watched": true]) } label: {
+                                Label(T("Mark all before this as watched"), systemImage: "arrow.up.to.line")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "after", "id": e["id"].str, "watched": false]) } label: {
+                                Label(T("Mark all after this as not watched"), systemImage: "arrow.down.to.line")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "season", "id": e["id"].str, "watched": true]) } label: {
+                                Label(T("Mark the season as watched"), systemImage: "checkmark.circle")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "all", "id": e["id"].str, "watched": true]) } label: {
+                                Label(T("Mark the whole series as watched"), systemImage: "checkmark.seal")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "season", "id": e["id"].str, "watched": false]) } label: {
+                                Label(T("Mark the season as not watched"), systemImage: "circle")
+                            }
+                        }
                     }
                 }
             }
@@ -196,6 +215,7 @@ struct DetailScreen: View {
             RoundButton(systemImage: meta["inLibrary"].bool ? "checkmark" : "plus", label: T("My list")) {
                 core.cmd(["cmd": "toggle_library", "item": meta.any])
             }
+            DetailMoreMenu(isSeries: isSeries)
         }
         .pageMargins()
         .padding(.top, 8)
@@ -330,7 +350,7 @@ struct StreamsSheet: View {
                 }
                 if !st["loading"].bool && rows.isEmpty {
                     AraraEmpty(mood: "sad", title: T("No sources found."),
-                               message: st["errors"].arr.map { friendly($0.str) }.joined(separator: "\n"))
+                               message: (st["errors"].arr.map { friendly($0.str) } + [T("Add stream addons in Preferences, Addons, or turn on Real-Debrid in Accounts.")]).joined(separator: "\n"))
                 }
             }
             .navigationTitle(st["label"].text ?? T("Sources"))

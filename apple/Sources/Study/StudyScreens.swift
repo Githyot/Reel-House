@@ -29,10 +29,13 @@ struct StudyDecksScreen: View {
                     Section {
                         HStack(spacing: 16) {
                             Label("\(g["streak"].int)", systemImage: "flame.fill").foregroundStyle(.orange)
-                            Label("\(g["xpToday"].int) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
+                            Label("\(g["xpToday"].int)/\(max(1, g["goal"].int)) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
                             Spacer()
                         }
                         .font(.headline)
+                        ProgressView(value: min(1, Double(g["xpToday"].int) / Double(max(1, g["goal"].int))))
+                            .tint(.yellow)
+                        NavigationLink { StudyTimeScreen() } label: { Label(T("Study time"), systemImage: "clock") }
                     }
                 }
                 Section {
@@ -163,6 +166,15 @@ struct StudyReviewScreen: View {
                 if card.isNull {
                     VStack(spacing: 12) {
                         AraraEmpty(mood: "cheer", title: T("Congratulations!"), moment: "buddy_done")
+                        let g = core.study["game"]
+                        if g["answered"].int > 0 {
+                            HStack(spacing: 16) {
+                                Label("+\(g["xp"].int) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
+                                Label("\(g["bestCombo"].int)", systemImage: "flame.fill").foregroundStyle(.orange)
+                                Label("\(g["accuracy"].int)%", systemImage: "target").foregroundStyle(.green)
+                            }
+                            .font(.headline.monospacedDigit())
+                        }
                         if s["buried"].int > 0 {
                             Button(T("Unbury")) { core.cmd(["cmd": "study_unbury"]) }
                         }
@@ -187,6 +199,11 @@ struct StudyReviewScreen: View {
                         Text("\(s["new"].int)").foregroundStyle(.blue)
                         Text("\(s["learn"].int)").foregroundStyle(.red)
                         Text("\(s["review"].int)").foregroundStyle(.green)
+                        // the combo of right answers in a row (XP grows with it, as in Qt)
+                        let combo = core.study["game"]["combo"].int
+                        if combo >= 2 {
+                            Label("\(combo)", systemImage: "flame.fill").labelStyle(.titleAndIcon).foregroundStyle(.orange)
+                        }
                     }
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                 }

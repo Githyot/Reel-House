@@ -66,7 +66,13 @@ struct SearchScreen: View {
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Grid.rowSpacing) {
-                    if core.search["loading"].bool { LoadingPlaceholder(text: T("Searching…")) }
+                    // results that already came stay on screen while slower addons still answer
+                    let anyResult = core.search["rows"].arr.contains { !$0["items"].arr.isEmpty }
+                    if core.search["loading"].bool && !anyResult { LoadingPlaceholder(text: T("Searching…")) }
+                    else if core.search["loading"].bool {
+                        HStack(spacing: 8) { ProgressView(); Text(T("More addons are still answering…")).font(.footnote).foregroundStyle(.secondary) }
+                            .pageMargins()
+                    }
                     else if core.search["rows"].arr.allSatisfy({ $0["items"].arr.isEmpty }) {
                         let q = core.search["query"].str
                         AraraEmpty(mood: q.isEmpty ? "idle" : "sad",

@@ -7,6 +7,11 @@ import UIKit
 /// Pinch zooms. The long strip (webtoon) is the phone's default; pages right-to-left / left-to-right page sideways.
 struct MangaReaderScreen: View {
     @AppStorage("mangaMode") private var mode = "webtoon"
+    @AppStorage("mangaBg") private var bgName = "black"
+    @AppStorage("mangaGap") private var gap = 0.0
+    @State private var autoSpeed = 0.0
+    private var bgColor: Color { bgName == "white" ? .white : bgName == "gray" ? Color(white: 0.2) : .black }
+    private var bgUI: UIColor { bgName == "white" ? .white : bgName == "gray" ? UIColor(white: 0.2, alpha: 1) : .black }
     /// Sharper pages with AI (Real-ESRGAN on Core ML, PageUpscaler): each page is done once and kept by the core.
     @AppStorage("mangaUpscale") private var upscale = false
     @State private var page = 0
@@ -47,7 +52,7 @@ struct MangaReaderScreen: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            bgColor.ignoresSafeArea()
             if pages.isEmpty {
                 VStack(spacing: 12) {
                     if let e = r["error"].text {
@@ -61,7 +66,8 @@ struct MangaReaderScreen: View {
                 .pageMargins()
             } else if mode == "webtoon" {
                 WebtoonView(pages: pages, band: band, start: r["resume"].int, jump: $jump, bubbles: bubbles,
-                            onPage: { p in pageChanged(p) }, onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) })
+                            onPage: { p in pageChanged(p) }, onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) },
+                            gap: gap, bg: bgUI, autoScroll: autoSpeed)
                     .ignoresSafeArea()
             } else {
                 PagedReader(pages: pages, band: band, rtl: mode == "rtl", page: $page, bubbles: bubbles,
@@ -74,7 +80,17 @@ struct MangaReaderScreen: View {
         .overlay(alignment: .top) { pills }
         .overlay(alignment: .bottomTrailing) {
             if cheer && !controls {
-                AraraSays(mood: "cheer", moment: "chapter_done", size: 64)
+                VStack(alignment: .trailing, spacing: 8) {
+                    AraraSays(mood: "cheer", moment: "chapter_done", size: 64)
+                    // "Chapter finished!": straight to the next one (Qt's end card)
+                    if r["hasNext"].bool {
+                        Button { core.cmd(["cmd": "manga_next", "delta": 1]) } label: {
+                            Label(T("Next chapter"), systemImage: "forward.end.fill").font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 16).frame(minHeight: Grid.touch)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
                     .padding(12)
                     .glassRect(24)
                     .frame(maxWidth: 320)
@@ -211,6 +227,17 @@ struct MangaReaderScreen: View {
                         Label(T("Right to left"), systemImage: "arrow.left").tag("rtl")
                         Label(T("Left to right"), systemImage: "arrow.right").tag("ltr")
                     }
+                    Picker(T("Background"), selection: $bgName) {
+                        Text(T("Black")).tag("black"); Text(T("Gray")).tag("gray"); Text(T("White")).tag("white")
+                    }
+                    if mode == "webtoon" {
+                        Picker(T("Space between pages"), selection: $gap) {
+                            Text(T("None")).tag(0.0); Text(T("Small")).tag(8.0); Text(T("Large")).tag(24.0)
+                        }
+                        Picker(T("Scroll by itself"), selection: $autoSpeed) {
+                            Text(T("Off")).tag(0.0); Text(T("Slow")).tag(40.0); Text(T("Medium")).tag(90.0); Text(T("Fast")).tag(160.0)
+                        }
+                    }
                 } label: {
                     Label(T("Reading"), systemImage: "book.pages").font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 16).frame(minHeight: Grid.touch)
@@ -269,8 +296,14 @@ struct WebtoonView: UIViewRepresentable {
     let onPage: (Int) -> Void
     let onDoubleTap: () -> Void
     var onTap: (Int, CGPoint) -> Void = { _, _ in }
+    /// space between pages, the colour behind them, and the automatic scroll speed (points per second, 0 = off)
+    var gap: CGFloat = 0
+    var bg: UIColor = .black
+    var autoScroll: Double = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    static func dismantleUIView(_ sv: UIScrollView, coordinator: Coordinator) { coordinator.setAuto(0) }
 
     func makeUIView(context: Context) -> UIScrollView {
         let sv = SizedScrollView()
@@ -293,7 +326,11 @@ struct WebtoonView: UIViewRepresentable {
     }
 
     func updateUIView(_ sv: UIScrollView, context: Context) {
+        let gapChanged = context.coordinator.parent.gap != gap
         context.coordinator.parent = self
+        sv.backgroundColor = bg
+        context.coordinator.setAuto(autoScroll)
+        if gapChanged { context.coordinator.layout() }
         context.coordinator.update(pages: pages, band: band)
         context.coordinator.setBubbles(bubbles)
         if let j = jump {
@@ -315,8 +352,34 @@ struct WebtoonView: UIViewRepresentable {
         var loading = Set<Int>()
         var current = -1
         var started = false
+        private var link: CADisplayLink?
+        private var speed: Double = 0
+        private var last: CFTimeInterval = 0
 
         init(_ p: WebtoonView) { parent = p }
+
+        /// Automatic scroll for the long strip: moves down by itself; a finger on the strip pauses it.
+        func setAuto(_ s: Double) {
+            guard s != speed else { return }
+            speed = s
+            link?.invalidate(); link = nil
+            if s > 0 {
+                last = 0
+                let l = CADisplayLink(target: self, selector: #selector(step(_:)))
+                l.add(to: .main, forMode: .common)
+                link = l
+            }
+        }
+
+        @objc func step(_ l: CADisplayLink) {
+            guard let sv, !sv.isTracking, !sv.isDecelerating else { last = l.timestamp; return }
+            let dt = last == 0 ? 0 : l.timestamp - last
+            last = l.timestamp
+            let maxY = max(0, sv.contentSize.height - sv.bounds.height)
+            if sv.contentOffset.y < maxY {
+                sv.contentOffset.y = min(maxY, sv.contentOffset.y + CGFloat(speed * dt))
+            }
+        }
 
         func attach(_ sv: UIScrollView) {
             self.sv = sv
@@ -379,7 +442,7 @@ struct WebtoonView: UIViewRepresentable {
             for (i, v) in views.enumerated() {
                 let h = (w * ratios[i]).rounded()
                 v.frame = CGRect(x: 0, y: y, width: w, height: h)
-                y += h
+                y += h + (i < views.count - 1 ? parent.gap : 0)
             }
             let z = sv.zoomScale
             content.bounds = CGRect(x: 0, y: 0, width: w, height: y)

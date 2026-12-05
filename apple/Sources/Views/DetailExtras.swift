@@ -58,6 +58,7 @@ struct DetailExtras: View {
             if mal["loading"].bool && mal["info"].isNull {
                 HStack(spacing: 8) { ProgressView(); Text(T("Looking it up on MyAnimeList…")).font(.footnote).foregroundStyle(.secondary) }
             }
+            if !mal["info"].isNull { MalCard(mal: mal) }
             cast(mal["characters"].arr)
             similar(mal["recs"].arr, tmdb: mal["source"].str == "tmdb")
             reviews(mal["reviews"].arr, url: mal["info"]["url"].url, tmdb: mal["source"].str == "tmdb")
@@ -183,5 +184,101 @@ struct DetailExtras: View {
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
         .contentShape(Rectangle())
         .onTapGesture { withAnimation { if open { opened.remove(i) } else { opened.insert(i) } } }
+    }
+}
+
+
+/// The MyAnimeList part of the Qt Info page: your status, score and episodes on your list (when signed in), and the
+/// facts of the title (rank, popularity, members, studios, aired) in a sheet.
+private struct MalCard: View {
+    let mal: JSON
+    @State private var info = false
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        let i = mal["info"], my = mal["my"]
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("MyAnimeList").font(.title3.weight(.bold))
+                Spacer()
+                Button(T("Info")) { info = true }.font(.subheadline.weight(.semibold)).frame(minHeight: Grid.touch)
+            }
+            if mal["logged"].bool {
+                let status = my["status"].str
+                let score = my["score"].int, watched = my["watched"].int
+                let total = i["episodes"].int
+                Menu {
+                    ForEach(mal["statuses"].arr, id: \.self) { st in
+                        Button { core.cmd(["cmd": "set_my_status", "status": st["id"].str, "score": score, "watched": watched]) } label: {
+                            if st["id"].str == status { Label(T(st["label"].str), systemImage: "checkmark") } else { Text(T(st["label"].str)) }
+                        }
+                    }
+                    if !my.isNull {
+                        Button(role: .destructive) { core.cmd(["cmd": "remove_my_status"]) } label: { Label(T("Remove from my list"), systemImage: "trash") }
+                    }
+                } label: {
+                    row(T("Status"), mal["statuses"].arr.first { $0["id"].str == status }.map { T($0["label"].str) } ?? T("Add to my list"))
+                }
+                Menu {
+                    ForEach((0...10).reversed(), id: \.self) { n in
+                        Button(n == 0 ? T("No score") : "\(n)") { core.cmd(["cmd": "set_my_status", "status": status.isEmpty ? "watching" : status, "score": n, "watched": watched]) }
+                    }
+                } label: { row(T("My score"), score > 0 ? "★ \(score)" : "—") }
+                Stepper(value: Binding(get: { watched }, set: { v in
+                    core.cmd(["cmd": "set_my_status", "status": status.isEmpty ? "watching" : status, "score": score, "watched": max(0, total > 0 ? min(v, total) : v)])
+                }), in: 0...max(total, 9999)) {
+                    Text(T("Episodes watched") + ": \(watched)" + (total > 0 ? "/\(total)" : ""))
+                }
+                .frame(minHeight: Grid.touch)
+            } else {
+                Text(T("Sign in to MyAnimeList in Preferences to keep your list here.")).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .sheet(isPresented: $info) { MalInfoSheet(i: i).presentationDetents([.medium, .large]) }
+    }
+
+    private func row(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).foregroundStyle(.primary)
+            Spacer()
+            Text(v).foregroundStyle(.secondary)
+            Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(minHeight: Grid.touch)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct MalInfoSheet: View {
+    let i: JSON
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    fact(T("Score"), i["score"].num > 0 ? String(format: "%.2f (%@)", i["score"].num, "\(i["scoredBy"].int)") : "")
+                    fact(T("Rank"), i["rank"].int > 0 ? "#\(i["rank"].int)" : "")
+                    fact(T("Popularity"), i["popularity"].int > 0 ? "#\(i["popularity"].int)" : "")
+                    fact(T("Members"), i["members"].int > 0 ? "\(i["members"].int)" : "")
+                    fact(T("Type"), i["kind"].str)
+                    fact(T("Episodes"), i["episodes"].int > 0 ? "\(i["episodes"].int)" : "")
+                    fact(T("Status"), i["status"].str)
+                    fact(T("Aired"), i["aired"].str)
+                    fact(T("Studios"), i["studios"].arr.map { $0["name"].str }.joined(separator: ", "))
+                    fact(T("Source"), i["source"].str)
+                    fact(T("Rating"), i["rating"].str)
+                }
+                if let syn = i["synopsis"].text { Section(T("Synopsis")) { Text(syn).font(.footnote) } }
+                if let bg = i["background"].text { Section(T("Background")) { Text(bg).font(.footnote) } }
+                if let u = i["url"].url { Section { Link(T("Open on MyAnimeList"), destination: u) } }
+            }
+            .navigationTitle(i["title"].str)
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    @ViewBuilder private func fact(_ k: String, _ v: String) -> some View {
+        if !v.isEmpty { LabeledContent(k, value: v) }
     }
 }

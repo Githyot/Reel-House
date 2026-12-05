@@ -301,6 +301,36 @@ struct PlayerScreen: View {
                     if !editing, let s = scrub { core.cmd(["cmd": "seek", "pos": s]); scrub = nil; armHide() }
                 })
                 .tint(.white)
+                // the preview picture over the thumb while dragging (Preferences > Playback > seek-bar previews)
+                .overlay(alignment: .bottomLeading) {
+                    if let s = scrub, p["thumbnails"].bool {
+                        GeometryReader { g in
+                            let w: CGFloat = 160, h: CGFloat = 90
+                            let x = min(max(0, g.size.width * s / max(1, dur) - w / 2), max(0, g.size.width - w))
+                            VStack(spacing: 4) {
+                                // until the first picture comes (or if this device makes none), only the time
+                                if !core.thumb.isNull {
+                                    Group {
+                                        if let u = core.thumb["path"].url, abs(core.thumb["t"].num - s) < 30 {
+                                            RemoteImage(url: u, contentMode: .fit, placeholder: .black)
+                                        } else {
+                                            Color.black.overlay { ProgressView().tint(.white) }
+                                        }
+                                    }
+                                    .frame(width: w, height: h)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.6), lineWidth: 1))
+                                }
+                                Text(clock(s)).font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.white)
+                            }
+                            .offset(x: x, y: core.thumb.isNull ? -28 : -h - 28)
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+                .onChange(of: scrub.map { Int($0 / 5) }) { _, b in
+                    if let b, p["thumbnails"].bool { core.cmd(["cmd": "request_thumb", "t": Double(b * 5)]) }
+                }
                 // the study questions and the parts without subtitles, on the track (the thumb's radius in from each end)
                 .background { StudyMarks(marks: p["studyMarks"].arr, dur: dur).padding(.horizontal, 14) }
                 HStack {
@@ -399,6 +429,29 @@ struct TrackMenu: View {
                 }
                 if let note = p["subSyncNote"].text { Text(T(note)) }
             } label: { Label(T("Sync"), systemImage: "timer") }
+            // translate the subtitle being shown into your language, and where the lines sit (Qt's SubsMenu)
+            Menu {
+                let cur = p["subs"].arr.first { $0["selected"].bool }
+                if let pct = p["translating"].isNull ? nil : p["translating"].int {
+                    Section(T("Translating…") + " \(pct)%") {
+                        Button(T("Cancel the translation"), role: .destructive) { core.cmd(["cmd": "cancel_translation"]) }
+                    }
+                } else if let cur {
+                    let target = core.prefs["subtitles"]["target_lang"].text ?? Core.shared.uiLang
+                    Button { core.cmd(["cmd": "translate_subtitle", "track": cur["id"].int, "target": target]) } label: {
+                        Label(T("Translate this subtitle") + " → " + target, systemImage: "character.bubble")
+                    }
+                } else {
+                    Text(T("Turn a subtitle on to translate it"))
+                }
+                Section(T("Position")) {
+                    ForEach([(100, "Bottom"), (90, "A little higher"), (75, "Higher"), (50, "Middle"), (8, "Top")], id: \.0) { v, n in
+                        Button { core.cmd(["cmd": "set_sub_layout", "pos": v, "align": p["subAlign"].text ?? "center", "margin": 0]) { _ in Core.shared.refresh(["player"]) } } label: {
+                            if p["subPos"].int == v { Label(T(n), systemImage: "checkmark") } else { Text(T(n)) }
+                        }
+                    }
+                }
+            } label: { Label(T("Translate and position"), systemImage: "textformat.size") }
             if !p["subSources"].arr.isEmpty {
                 Menu {
                     ForEach(p["subSources"].arr, id: \.self) { c in

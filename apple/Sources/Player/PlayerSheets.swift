@@ -432,7 +432,13 @@ struct StudyQuickSheet: View {
                         Toggle(T("Questions about the lines"), isOn: Binding(get: { g["study_quiz_cards"].bool }, set: { core.set("general.study_quiz_cards", $0) }))
                         Toggle(T("Listening practice (no subtitles)"), isOn: Binding(get: { g["study_quiz_listen"].bool }, set: { core.set("general.study_quiz_listen", $0) }))
                         Toggle(T("Mix studied words into the subtitles"), isOn: Binding(get: { g["study_wordmix"].bool }, set: { core.set("general.study_wordmix", $0) }))
+                        if g["study_wordmix"].bool {
+                            Toggle(T("Confirm the mixed words"), isOn: Binding(get: { g["study_wordmix_confirm"].bool }, set: { core.set("general.study_wordmix_confirm", $0) }))
+                        }
                         Toggle(T("New words from the subtitles"), isOn: Binding(get: { g["study_mining"].bool }, set: { core.set("general.study_mining", $0) }))
+                        if g["study_mining"].bool {
+                            Stepper(T("New words per episode") + ": \(g["study_mining_max"].int)", value: Binding(get: { g["study_mining_max"].int }, set: { core.set("general.study_mining_max", $0) }), in: 1...50)
+                        }
                         Toggle(T("Arara's cues"), isOn: Binding(get: { g["study_mascot_cues"].bool }, set: { core.set("general.study_mascot_cues", $0) }))
                     }
                 }
