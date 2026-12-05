@@ -1,166 +1,5 @@
 import SwiftUI
 
-/// Learn (Study mode): the course path of lessons, Duolingo-like, from the core's `learn` state (src/controller_learn.rs):
-/// units of lessons (done, current, locked), streak, hearts, gems, the daily goal, practice, and for Japanese the kana
-/// lessons. A lesson opens over everything (LessonScreen) while `learn.session` is set.
-struct LearnScreen: View {
-    private var core: Core { Core.shared }
-    private var ln: JSON { core.learn }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                stats
-                if ln["courses"].arr.count > 1 || ln["course"].str.isEmpty {
-                    Section(T("Course")) {
-                        // a menu with a full-height row (the plain menu picker's button is shorter than a touch target)
-                        Menu {
-                            Picker(T("Course"), selection: Binding(get: { ln["course"].str },
-                                                                  set: { core.cmd(["cmd": "learn_set_course", "lang": $0]) })) {
-                                if ln["course"].str.isEmpty { Text(T("Choose")).tag("") }
-                                ForEach(ln["courses"].arr, id: \.self) { c in Text(c["name"].str).tag(c["lang"].str) }
-                            }
-                        } label: {
-                            HStack {
-                                Text(T("Course")).foregroundStyle(.primary)
-                                Spacer(minLength: 8)
-                                Text(ln["courses"].arr.first(where: { $0["lang"].str == ln["course"].str })?["name"].text ?? T("Choose"))
-                                    .foregroundStyle(.secondary).lineLimit(1)
-                                Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: Grid.touch)
-                            .contentShape(Rectangle())
-                        }
-                    }
-                }
-                if ln["loading"].bool {
-                    Section { HStack { ProgressView(); Text(T("Loading the course…")).foregroundStyle(.secondary) } }
-                }
-                if let err = ln["error"].text {
-                    Section { Text(T(err)).foregroundStyle(.secondary) }
-                }
-                if ln["can_practice"].bool {
-                    Section {
-                        Button { core.cmd(["cmd": "learn_practice", "mode": "weak"]) } label: {
-                            Label(T("Practise weak words"), systemImage: "dumbbell").frame(minHeight: Grid.touch)
-                        }
-                        if ln["mistakes"].int > 0 {
-                            Button { core.cmd(["cmd": "learn_practice", "mode": "mistakes"]) } label: {
-                                Label(T("Practise my mistakes") + " (\(ln["mistakes"].int))", systemImage: "arrow.uturn.backward.circle")
-                                    .frame(minHeight: Grid.touch)
-                            }
-                        }
-                    }
-                }
-                kana
-                ForEach(ln["units"].arr, id: \.self) { u in UnitSection(u: u) }
-            }
-            .navigationTitle(T("Learn"))
-            .refreshable { core.cmd(["cmd": "learn_open", "tz": TimeZone.current.secondsFromGMT() / 60]) }
-        }
-        .onAppear {
-            Core.watchLearn = true
-            core.cmd(["cmd": "learn_open", "tz": TimeZone.current.secondsFromGMT() / 60]) { _ in Core.shared.refresh(["learn"]) }
-        }
-        .onDisappear { Core.watchLearn = !core.learn["session"].isNull }
-    }
-
-    private var stats: some View {
-        Section {
-            HStack(spacing: 0) {
-                stat("flame.fill", "\(ln["streak"].int)", ln["streak_today"].bool ? .orange : .secondary, T("Streak"))
-                stat("heart.fill", ln["unlimited"].bool ? "∞" : "\(ln["hearts"].int)", .red, T("Hearts"))
-                stat("diamond.fill", "\(ln["gems"].int)", .cyan, T("Gems"))
-                stat("bolt.fill", "\(ln["today_xp"].int)/\(ln["goal"].int)", .yellow, T("Daily goal"))
-            }
-            if ln["chest_ready"].bool && !ln["chest_opened"].bool {
-                Button { core.cmd(["cmd": "learn_chest"]) } label: {
-                    Label(T("Open today's chest"), systemImage: "gift.fill").frame(minHeight: Grid.touch)
-                }
-            }
-        }
-    }
-
-    private func stat(_ icon: String, _ value: String, _ color: Color, _ label: String) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).foregroundStyle(color).font(.title3)
-            Text(value).font(.subheadline.weight(.bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, minHeight: Grid.touch)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(label + " " + value)
-    }
-
-    @ViewBuilder private var kana: some View {
-        let k = ln["kana"]
-        if !k.isNull {
-            Section(T("Kana")) {
-                kanaRow(T("Hiragana"), k["lessons_h"].arr, learned: k["learned_h"].int, total: k["total"].int)
-                kanaRow(T("Katakana"), k["lessons_k"].arr, learned: k["learned_k"].int, total: k["total"].int)
-            }
-        }
-    }
-
-    private func kanaRow(_ title: String, _ lessons: [JSON], learned: Int, total: Int) -> some View {
-        let next = lessons.first { $0["state"].str == "current" } ?? lessons.first { $0["state"].str == "todo" }
-        return Button {
-            if let next { core.cmd(["cmd": "learn_start", "lesson": next["id"].str]) }
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.body.weight(.semibold))
-                    Text("\(learned)/\(total)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if let next { Text(next["chars"].arr.map(\.str).joined(separator: " ")).font(.title3).lineLimit(1) }
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-            }
-            .frame(minHeight: Grid.touch)
-        }
-        .foregroundStyle(.primary)
-        .disabled(next == nil)
-    }
-}
-
-/// A unit of the path: its title, how far it is, and its lessons as round steps.
-private struct UnitSection: View {
-    let u: JSON
-    private var core: Core { Core.shared }
-    var body: some View {
-        Section {
-            let lessons = u["lessons"].arr
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Grid.gutter), count: 5), spacing: 12) {
-                ForEach(lessons, id: \.self) { l in
-                    let st = l["state"].str
-                    Button { core.cmd(["cmd": "learn_start", "lesson": l["id"].str]) } label: {
-                        ZStack {
-                            Circle().fill(st == "done" ? Color.green : st == "current" ? Color.accentColor : Color(.tertiarySystemFill))
-                            if st == "done" { Image(systemName: "checkmark").font(.headline).foregroundStyle(.white) }
-                            else if st == "locked" { Image(systemName: "lock.fill").font(.subheadline).foregroundStyle(.secondary) }
-                            else { Text("\(l["n"].int)").font(.headline).foregroundStyle(.white) }
-                        }
-                        .frame(width: 52, height: 52)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(st == "locked")
-                    .accessibilityLabel(T("Lesson") + " \(l["n"].int)")
-                }
-            }
-            .padding(.vertical, 8)
-            if u["done"].int == u["total"].int && !u["legendary"].bool {
-                Button { core.cmd(["cmd": "learn_start", "lesson": "legendary-\(u["id"].int)"]) } label: {
-                    Label(T("Legendary"), systemImage: "crown.fill").frame(minHeight: Grid.touch)
-                }
-            }
-        } header: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(u["title"].str).font(.headline).textCase(nil).foregroundStyle(.primary)
-                Text("\(u["done"].int)/\(u["total"].int)").font(.caption)
-            }
-        }
-    }
-}
-
 /// One lesson, over everything: the challenge, Check at the bottom (thumb zone), then the verdict and Continue.
 struct LessonScreen: View {
     private var core: Core { Core.shared }
@@ -357,8 +196,11 @@ struct LessonScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             if answered {
                 let v = s["verdict"]
-                Label(v["correct"].bool ? T("Correct!") : T("Not quite"), systemImage: v["correct"].bool ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.headline).foregroundStyle(v["correct"].bool ? .green : .red)
+                HStack(spacing: 10) {
+                    Arara(mood: v["correct"].bool ? "happy" : "sad", size: 48)
+                    Label(v["correct"].bool ? T("Correct!") : T("Not quite"), systemImage: v["correct"].bool ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .font(.headline).foregroundStyle(v["correct"].bool ? .green : .red)
+                }
                 if !v["correct"].bool, let a = v["shown"].text ?? ch["answer"].text {
                     Text(T("Answer") + ": " + a).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 }
@@ -383,9 +225,7 @@ struct LessonScreen: View {
     private var result: some View {
         let r = s["result"]
         return VStack(spacing: 16) {
-            Image(systemName: s["mistakes"].int == 0 ? "star.circle.fill" : "checkmark.seal.fill")
-                .font(.system(size: 64)).foregroundStyle(s["mistakes"].int == 0 ? .yellow : .green)
-            Text(T("Lesson complete!")).font(.title2.weight(.bold))
+            AraraEmpty(mood: "cheer", title: T("Lesson complete!"), moment: s["mistakes"].int == 0 ? "lesson_perfect" : "lesson_finish")
             HStack(spacing: 24) {
                 Label("\(r["xp"].int) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
                 Label("\(r["accuracy"].int)%", systemImage: "target").foregroundStyle(.green)
@@ -401,8 +241,7 @@ struct LessonScreen: View {
 
     private var noHearts: some View {
         VStack(spacing: 16) {
-            Image(systemName: "heart.slash.fill").font(.system(size: 56)).foregroundStyle(.red)
-            Text(T("Out of hearts")).font(.title2.weight(.bold))
+            AraraEmpty(mood: "tired", title: T("Out of hearts"))
             let ln = core.learn
             Button { core.cmd(["cmd": "learn_buy", "item": "refill"]) } label: {
                 Label(T("Refill") + " · \(ln["price_refill"].int)", systemImage: "diamond.fill").frame(maxWidth: .infinity, minHeight: 50)

@@ -62,7 +62,7 @@ enum JSON: Hashable {
     var arr: [JSON] { if case .array(let a) = self { return a }; return [] }
     var obj: [String: JSON] { if case .object(let d) = self { return d }; return [:] }
     var isNull: Bool { if case .null = self { return true }; return false }
-    var url: URL? { text.flatMap { URL(string: $0) } }
+    var url: URL? { text.flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : URL(string: $0) } }
 
     /// Back to Foundation values (for commands that hand an item back to the core).
     var any: Any {

@@ -36,8 +36,28 @@ struct DiscoverScreen: View {
                     if !favs.isEmpty {
                         PosterRow(title: T("Favorites"), items: favs, path: $path)
                     }
+                    // "because you liked": rows the core builds from the titles the
+                    // person watched most (same list as Qt's Discover).
+                    ForEach(Array(core.home["taste"].arr.filter { !$0["items"].arr.isEmpty }.enumerated()), id: \.offset) { _, r in
+                        PosterRow(title: r["title"].str, items: r["items"].arr.map(Item.init), path: $path)
+                    }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                         PosterRow(title: r["title"].str, items: r["items"].arr.map(Item.init), path: $path)
+                    }
+                    // some addons failed while others answered: say which (Qt lists them too)
+                    let errs = core.home["errors"].arr.map(\.str)
+                    if !rows.isEmpty && !errs.isEmpty {
+                        DisclosureGroup {
+                            ForEach(errs, id: \.self) { e in
+                                Text(friendly(e)).font(.footnote).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        } label: {
+                            Label(T("Some addons did not answer") + " (\(errs.count))", systemImage: "exclamationmark.triangle")
+                                .font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                                .frame(minHeight: Grid.touch)
+                        }
+                        .pageMargins()
                     }
                     if rows.isEmpty {
                         if core.home["loading"].bool || !core.started {
@@ -57,6 +77,9 @@ struct DiscoverScreen: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     NoticesButton(path: $path)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    TasksButton()
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -99,12 +122,17 @@ struct EmptyHome: View {
     private var core: Core { Core.shared }
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "sparkles.tv").font(.system(size: 44)).foregroundStyle(.secondary)
+            Arara(mood: core.home["errors"].arr.isEmpty ? "sleep" : "sad", size: 104)
             Text(T("No catalogs yet")).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             ForEach(core.home["errors"].arr.prefix(3).map { $0.str }, id: \.self) { e in
-                Text(e).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Text(friendly(e)).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
-            Button(T("Try again")) { core.cmd(["cmd": "load_home"]) }.modifier(PlainGlass())
+            HStack(spacing: Grid.gutter) {
+                Button(T("Try again")) { core.cmd(["cmd": "load_home"]) }
+                    .frame(minHeight: Grid.touch).modifier(PlainGlass())
+                NavigationLink { AddonsPrefs() } label: { Text(T("Addons and accounts")).frame(minHeight: Grid.touch) }
+                    .modifier(PlainGlass())
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 320)
         .pageMargins()
@@ -171,13 +199,22 @@ struct HeroPage: View {
                         .minimumScaleFactor(0.6)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                let meta = [item.json["releaseInfo"].str, item.json["rating"].text.map { "★ " + $0 } ?? ""].filter { !$0.isEmpty }
+                let genres = item.json["genres"].arr.prefix(3).map(\.str).joined(separator: " · ")
+                let meta = [item.json["releaseInfo"].str, item.json["rating"].text.map { "★ " + $0 } ?? "", genres].filter { !$0.isEmpty }
                 if !meta.isEmpty {
                     Text(meta.joined(separator: "  ·  "))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                }
+                // the synopsis, short (Qt's hero shows it too)
+                if let about = item.json["description"].text, !about.isEmpty {
+                    Text(about)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: Grid.gutter) {
                     PrimaryButton(title: T("Watch"), systemImage: "play.fill") {
@@ -237,6 +274,9 @@ struct ContinueRow: View {
                         .buttonStyle(PressableStyle())
                         .contextMenu {
                             Button { core.openDetail(it, path: $path) } label: { Label(T("Open"), systemImage: "info.circle") }
+                            Button { core.cmd(["cmd": "toggle_favorite", "item": e.any]) } label: {
+                                Label(e["favorite"].bool ? T("Remove from favorites") : T("Add to favorites"), systemImage: e["favorite"].bool ? "heart.slash" : "heart")
+                            }
                             Button(role: .destructive) { core.cmd(["cmd": "remove_progress", "id": it.id]) } label: { Label(T("Remove"), systemImage: "trash") }
                         }
                     }
@@ -316,7 +356,7 @@ struct NoticesSheet: View {
             List {
                 let items = core.notices["items"].arr
                 if items.isEmpty {
-                    Text(T("Nothing new.")).foregroundStyle(.secondary)
+                    AraraEmpty(mood: "sleep", title: T("Nothing new.")).listRowBackground(Color.clear)
                 }
                 ForEach(Array(items.enumerated()), id: \.offset) { _, n in
                     Button {
@@ -324,7 +364,12 @@ struct NoticesSheet: View {
                         open = false
                     } label: {
                         HStack(spacing: 12) {
-                            RemoteImage(url: n["poster"].url).frame(width: 44, height: 66).clipShape(RoundedRectangle(cornerRadius: 6))
+                            if n["bannerKind"].str.isEmpty {
+                                RemoteImage(url: n["poster"].url).frame(width: 44, height: 66).clipShape(RoundedRectangle(cornerRadius: 6))
+                            } else {
+                                // a Study banner kept in the bell: Arara in its mood
+                                Arara(mood: n["mood"].text ?? "idle", size: 44).frame(width: 44, height: 66)
+                            }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(n["title"].str).font(.subheadline.weight(.semibold)).lineLimit(2)
                                 Text([n["label"].str, n["episodeTitle"].str].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -337,10 +382,74 @@ struct NoticesSheet: View {
             .navigationTitle(T("Notifications"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { core.cmd(["cmd": "check_new_episodes"]) } label: { Label(T("Check now"), systemImage: "arrow.clockwise") }
+                }
                 ToolbarItem(placement: .topBarTrailing) { Button(T("Done")) { open = false } }
                 ToolbarItem(placement: .bottomBar) { Button(T("Clear all"), role: .destructive) { core.cmd(["cmd": "clear_all_notices"]) } }
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// Work running in the background (downloads, translations) with progress and Cancel (Qt's TaskPanel).
+/// Shown only while there is something running.
+struct TasksButton: View {
+    @State private var tasks: [JSON] = []
+    @State private var open = false
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        Group {
+            if !tasks.isEmpty {
+                Button { open = true } label: {
+                    ZStack {
+                        let f = tasks.compactMap { $0["fraction"].isNull ? nil : $0["fraction"].num }
+                        Circle().stroke(Color.secondary.opacity(0.3), lineWidth: 3).frame(width: 22, height: 22)
+                        Circle().trim(from: 0, to: f.isEmpty ? 0.25 : f.reduce(0, +) / Double(f.count))
+                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90)).frame(width: 22, height: 22)
+                        Image(systemName: "arrow.down").font(.system(size: 10, weight: .bold))
+                    }
+                    .frame(width: Grid.touch, height: Grid.touch)
+                }
+                .accessibilityLabel(T("Background tasks"))
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                tasks = await core.state("tasks")["items"].arr
+                try? await Task.sleep(for: .seconds(tasks.isEmpty ? 5 : 1))
+            }
+        }
+        .sheet(isPresented: $open) {
+            NavigationStack {
+                List {
+                    if tasks.isEmpty { Text(T("Nothing running.")).foregroundStyle(.secondary) }
+                    ForEach(tasks, id: \.self) { t in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(t["title"].str).font(.subheadline.weight(.semibold)).lineLimit(2)
+                            Text([t["what"].str, t["detail"].str].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            if !t["fraction"].isNull { ProgressView(value: min(1, max(0, t["fraction"].num))) }
+                            else { ProgressView().progressViewStyle(.linear) }
+                            let files = t["files"].arr
+                            if !files.isEmpty {
+                                Text("\(files.filter { $0["done"].bool }.count)/\(files.count) " + T("files"))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Button(T("Cancel"), role: .destructive) { core.cmd(["cmd": "cancel_task", "key": t["key"].str]) }
+                                .frame(minHeight: Grid.touch)
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+                .navigationTitle(T("Background tasks"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(T("Done")) { open = false } } }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 }

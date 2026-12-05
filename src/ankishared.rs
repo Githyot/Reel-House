@@ -315,10 +315,22 @@ pub fn parse_info(id: u32, b: &[u8]) -> Result<DeckInfo, String> {
 // ---------- the services ----------
 
 fn get(http: &dyn Http, url: &str) -> Result<Vec<u8>, String> {
-    let r = http.send(&Request::get(url).header("Accept", "application/octet-stream").timeout(40)).map_err(|e| {
-        crate::debug::log("ankishared", &format!("{}: {}", url, e));
-        "AnkiWeb could not be reached. Check the connection and try again.".to_string()
-    })?;
+    // a connection that drops (a phone changing networks, a server that closed a kept-alive connection) is tried
+    // again twice before giving up
+    let mut tries = 0;
+    let r = loop {
+        match http.send(&Request::get(url).header("Accept", "application/octet-stream").timeout(40)) {
+            Ok(r) => break r,
+            Err(e) => {
+                crate::debug::log("ankishared", &format!("{}: {}", url, e));
+                tries += 1;
+                if tries >= 3 {
+                    return Err("AnkiWeb could not be reached. Check the connection and try again.".to_string());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(800 * tries));
+            }
+        }
+    };
     match r.status {
         200 => Ok(r.body),
         404 => Err("This deck is no longer shared on AnkiWeb.".into()),

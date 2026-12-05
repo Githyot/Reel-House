@@ -3377,6 +3377,15 @@ impl Core {
                         s.mpv_log_lines += 1;
                         self.events.push(Event::Log(format!("[mpv] {}", line)));
                     }
+                    // an Anime4K shader that the GPU cannot run (phones with OpenGL ES) is said once, instead of
+                    // the mode looking on while nothing changes
+                    let low = line.to_ascii_lowercase();
+                    if st.upscaling.enabled && low.contains("shader") && (low.contains("fail") || low.contains("error") || low.contains("unsupported") || low.contains("not supported")) {
+                        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                        if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                            self.events.push(Event::Toast(format!("Anime4K could not run on this device: {}", line.trim())));
+                        }
+                    }
                 }
                 Evt::FileLoaded => {
                     s.file_loaded = true;

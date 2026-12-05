@@ -329,8 +329,13 @@ impl Core {
             self.events.push(Event::MangaSources);
             return;
         }
+        // a pasted pack wants the extensions of the user's languages installed: the host (iPhone: the Java VM
+        // inside the app, which boots a moment after the app) reads the repositories as soon as it is up
+        let pack_images = self.pack_pending.as_ref().map(|p| p.images && std::time::Instant::now() < p.until).unwrap_or(false);
         if self.suwayomi_boot_wanted || self.mode() == "images" {
             self.suwayomi_connect();
+        } else if pack_images {
+            self.suwayomi_add_repos();
         }
     }
 
@@ -521,7 +526,20 @@ impl Core {
                 self.suwayomi_exts = l;
                 self.pack_install_exts();
             }
-            Err(e) => self.suwayomi_status = e,
+            Err(e) => {
+                // the extensions of a pasted pack are still to install: the host may not have been up yet (it boots
+                // after the app on the iPhone, and iOS closes it in the background); tried again a few times
+                static RETRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let live = self.pack_pending.as_ref().map(|p| p.images && std::time::Instant::now() < p.until).unwrap_or(false);
+                if live && RETRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 {
+                    let (srv, repos) = (self.suwayomi_server(), self.suwayomi_repos());
+                    self.spawn(move |tx, http| {
+                        std::thread::sleep(std::time::Duration::from_secs(15));
+                        read_extensions(tx, &*http, &srv, &repos)
+                    });
+                }
+                self.suwayomi_status = e
+            }
         }
         self.events.push(Event::MangaSources);
     }

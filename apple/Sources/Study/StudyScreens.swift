@@ -12,20 +12,30 @@ struct StudyDecksScreen: View {
     @State private var importing = false
     @State private var statsDeck: JSON?
     @State private var browseDeck: JSON?
+    @State private var renaming: JSON?
+    @State private var newName = ""
+    @State private var adding = false
 
     var body: some View {
         NavigationStack {
             let decks = core.study["decks"].arr
             List {
+                Section {
+                    AraraSays(mood: decks.contains(where: { $0["new"].int + $0["learn"].int + $0["review"].int > 0 }) ? "wave" : "happy",
+                              moment: "study_hello")
+                }
                 let g = core.study["game"]
                 if !g.isNull {
                     Section {
                         HStack(spacing: 16) {
                             Label("\(g["streak"].int)", systemImage: "flame.fill").foregroundStyle(.orange)
-                            Label("\(g["xpToday"].int) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
+                            Label("\(g["xpToday"].int)/\(max(1, g["goal"].int)) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
                             Spacer()
                         }
                         .font(.headline)
+                        ProgressView(value: min(1, Double(g["xpToday"].int) / Double(max(1, g["goal"].int))))
+                            .tint(.yellow)
+                        NavigationLink { StudyTimeScreen() } label: { Label(T("Study time"), systemImage: "clock") }
                     }
                 }
                 Section {
@@ -44,11 +54,19 @@ struct StudyDecksScreen: View {
                             .contextMenu {
                                 Button { statsDeck = d } label: { Label(T("Statistics"), systemImage: "chart.bar") }
                                 Button { browseDeck = d } label: { Label(T("Browse"), systemImage: "list.bullet.rectangle") }
+                                Button { newName = d["name"].str; renaming = d } label: { Label(T("Rename"), systemImage: "pencil") }
+                                // Jlab mode: Japanese sentences as word tiles, furigana only on kanji you do not know yet
+                                let jl = core.study["jlab"]["decks"].arr.map(\.int).contains(d["id"].int)
+                                Button { core.cmd(["cmd": "jlab_deck", "id": d["id"].int, "on": !jl]) } label: {
+                                    Label(jl ? T("Turn Jlab mode off") : T("Jlab mode (Japanese sentences)"), systemImage: "character.ja")
+                                }
+                                Button(role: .destructive) { core.cmd(["cmd": "study_delete_deck", "id": d["id"].int]) } label: {
+                                    Label(T("Delete"), systemImage: "trash")
+                                }
                             }
                     }
                     if decks.isEmpty {
-                        Text(T("No decks yet"))
-                            .foregroundStyle(.secondary)
+                        AraraEmpty(mood: "think", title: T("No decks yet"))
                     }
                 }
             }
@@ -60,8 +78,13 @@ struct StudyDecksScreen: View {
                     NavigationLink { AnkiWebScreen() } label: { Image(systemName: "arrow.triangle.2.circlepath.icloud") }
                         .accessibilityLabel("AnkiWeb")
                 }
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { StudyTrashScreen() } label: { Image(systemName: "trash") }
+                        .accessibilityLabel(T("Trash"))
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        Button { adding = true } label: { Label(T("Add a card"), systemImage: "rectangle.stack.badge.plus") }
                         Button { askName = true } label: { Label(T("New deck"), systemImage: "plus") }
                         Button { importing = true } label: { Label(T("Import an Anki deck"), systemImage: "square.and.arrow.down") }
                     } label: { Image(systemName: "plus") }
@@ -78,6 +101,16 @@ struct StudyDecksScreen: View {
                 Button(T("Cancel"), role: .cancel) { newDeck = "" }
             }
             .refreshable { core.refresh(["study"]) }
+            .sheet(isPresented: $adding) { AddNoteSheet(deck: nil) }
+            .alert(T("Rename"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField(T("Name"), text: $newName)
+                Button(T("Save")) {
+                    let n = newName.trimmingCharacters(in: .whitespaces)
+                    if let d = renaming, !n.isEmpty { core.cmd(["cmd": "study_rename_deck", "id": d["id"].int, "name": n]) }
+                    renaming = nil
+                }
+                Button(T("Cancel"), role: .cancel) { renaming = nil }
+            }
             // an Anki deck (.apkg / .colpkg) from Files: copied next to the data, then read by the core
             .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "apkg") ?? .data,
                                                                          UTType(filenameExtension: "colpkg") ?? .data],
@@ -130,15 +163,23 @@ struct StudyReviewScreen: View {
     private var s: JSON { core.study["session"] }
     private var card: JSON { s["card"] }
     @State private var lastSounds = ""
+    @State private var editing = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 if card.isNull {
                     VStack(spacing: 12) {
-                        Image(systemName: "checkmark.seal.fill").font(.system(size: 56)).foregroundStyle(.green)
-                        Text(T("Congratulations!")).font(.title3.weight(.semibold))
-                            .multilineTextAlignment(.center)
+                        AraraEmpty(mood: "cheer", title: T("Congratulations!"), moment: "buddy_done")
+                        let g = core.study["game"]
+                        if g["answered"].int > 0 {
+                            HStack(spacing: 16) {
+                                Label("+\(g["xp"].int) XP", systemImage: "bolt.fill").foregroundStyle(.yellow)
+                                Label("\(g["bestCombo"].int)", systemImage: "flame.fill").foregroundStyle(.orange)
+                                Label("\(g["accuracy"].int)%", systemImage: "target").foregroundStyle(.green)
+                            }
+                            .font(.headline.monospacedDigit())
+                        }
                         if s["buried"].int > 0 {
                             Button(T("Unbury")) { core.cmd(["cmd": "study_unbury"]) }
                         }
@@ -146,8 +187,12 @@ struct StudyReviewScreen: View {
                     .pageMargins()
                     .frame(maxHeight: .infinity)
                 } else {
-                    CardView(html: s["showAnswer"].bool ? card["a"].str : card["q"].str)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if !card["jlab"].isNull {
+                        JlabCardView(jlab: card["jlab"], shown: s["showAnswer"].bool)
+                    } else {
+                        CardView(html: s["showAnswer"].bool ? card["a"].str : card["q"].str)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { if !card.isNull { answerBar } }
@@ -163,18 +208,39 @@ struct StudyReviewScreen: View {
                         Text("\(s["new"].int)").foregroundStyle(.blue)
                         Text("\(s["learn"].int)").foregroundStyle(.red)
                         Text("\(s["review"].int)").foregroundStyle(.green)
+                        // the combo of right answers in a row (XP grows with it, as in Qt)
+                        let combo = core.study["game"]["combo"].int
+                        if combo >= 2 {
+                            Label("\(combo)", systemImage: "flame.fill").labelStyle(.titleAndIcon).foregroundStyle(.orange)
+                        }
                     }
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { core.cmd(["cmd": "study_undo"]) } label: { Image(systemName: "arrow.uturn.backward") }
-                        .disabled(!s["canUndo"].bool)
-                        .accessibilityLabel(T("Undo"))
+                    HStack(spacing: 4) {
+                        Button { core.cmd(["cmd": "study_undo"]) } label: { Image(systemName: "arrow.uturn.backward") }
+                            .disabled(!s["canUndo"].bool)
+                            .accessibilityLabel(T("Undo"))
+                        if !card.isNull { ReviewMoreMenu(card: card, editing: $editing) }
+                    }
+                }
+            }
+            .sheet(isPresented: $editing) {
+                FieldsEditor(title: T("Edit"), names: fieldNames, initial: card["fields"].arr.map(\.str)) { v in
+                    core.cmd(["cmd": "study_edit_note", "nid": card["nid"].int, "fields": v])
                 }
             }
             .onChange(of: soundKey) { _, _ in playSounds() }
             .onAppear { playSounds() }
         }
+    }
+
+    private var fieldNames: [String] {
+        let mid = card["mid"].int
+        let model: JSON? = core.study["models"].arr.first { $0["id"].int == mid }
+        if let names = model?["fields"].arr, !names.isEmpty { return names.map(\.str) }
+        let n = card["fields"].arr.count
+        return (0..<n).map { i in T("Field") + " " + String(i + 1) }
     }
 
     private var soundKey: String { "\(card["id"].int)-\(s["showAnswer"].bool)" }

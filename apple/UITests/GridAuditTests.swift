@@ -117,7 +117,7 @@ final class GridAuditTests: XCTestCase {
 
     /// Measures the buttons and texts of the screen as it is now.
     private func audit(_ where_: String) {
-        var buttons: [(String, CGRect, Bool)] = []
+        var buttons: [(String, CGRect, Int)] = []
         let items = app.buttons.allElementsBoundByIndex.map { ("button", $0) } + app.staticTexts.allElementsBoundByIndex.map { ("text", $0) }
         for (kind, e) in items {
             guard e.exists else { continue }
@@ -141,13 +141,13 @@ final class GridAuditTests: XCTestCase {
                 if f.intersects(home) { faults.append("ON THE HOME INDICATOR \(name)") }
                 // Apple's own bars give their buttons the 44 pt hit area themselves, whatever the glass drawn
                 if e.isHittable && (f.width < 40 || f.height < 40) && !isIn(app.tabBars, e) && !isIn(app.navigationBars, e) { faults.append("SMALL TOUCH TARGET \(name)") }
-                if e.isHittable { buttons.append((name, f, isIn(app.tabBars, e))) }
+                if e.isHittable { buttons.append((name, f, isIn(app.tabBars, e) ? 1 : (isIn(app.navigationBars, e) ? 2 : 0))) }
             }
         }
         for i in 0..<buttons.count {
             for j in (i + 1)..<buttons.count {
                 let a = buttons[i].1, b = buttons[j].1
-                // the page scrolls under the floating tab bar, which takes the taps there: not an overlap
+                // the page scrolls under the floating tab bar and the top bar, which take the taps there: not an overlap
                 if buttons[i].2 != buttons[j].2 { continue }
                 let x = a.intersection(b)
                 if x.isNull || a.contains(b) || b.contains(a) { continue }

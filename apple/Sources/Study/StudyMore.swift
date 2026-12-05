@@ -16,6 +16,9 @@ struct StudyStatsScreen: View {
             if st.isNull {
                 HStack(spacing: 8) { ProgressView(); Text(T("Loading…")).foregroundStyle(.secondary) }
             } else {
+                Section {
+                    AraraSays(mood: st["today"].int > 0 ? "happy" : "think", moment: st["today"].int > 0 ? "review" : "idle")
+                }
                 Section(T("Today")) {
                     LabeledContent(T("Reviews"), value: "\(st["today"].int)")
                     LabeledContent(T("Again"), value: "\(st["todayAgain"].int)")
@@ -100,7 +103,7 @@ struct CardBrowserScreen: View {
                 }
             }
             if !b.isNull && b["rows"].arr.isEmpty {
-                Text(T("No cards found")).foregroundStyle(.secondary)
+                AraraEmpty(mood: "think", title: T("No cards found")).listRowBackground(Color.clear)
             }
         }
         .searchable(text: $query, prompt: T("Search the cards"))
@@ -292,14 +295,8 @@ struct SharedDecksScreen: View {
         .onChange(of: query) { _, q in if q.isEmpty { search(cat: "", page: 0) } }
         .navigationTitle(T("Shared decks"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            Core.watchShared = true
-            core.cmd(["cmd": "shared_open"]) { _ in Core.shared.refresh(["shared"]) }
-        }
-        .onDisappear {
-            Core.watchShared = false
-            core.cmd(["cmd": "shared_close"])
-        }
+        .onAppear { SharedBrowser.enter() }
+        .onDisappear { SharedBrowser.leave() }
     }
 
     private func search(cat: String, page: Int, sort: String? = nil) {
@@ -374,6 +371,19 @@ struct SharedDeckInfoScreen: View {
                                 if let img = smp["images"].arr.first?.url {
                                     RemoteImage(url: img, contentMode: .fit, placeholder: .clear).frame(maxHeight: 120)
                                 }
+                                // the sample's sounds, played by the core (Qt does the same)
+                                let sounds = smp["sounds"].arr.map(\.str)
+                                if !sounds.isEmpty {
+                                    HStack(spacing: 4) {
+                                        ForEach(Array(sounds.enumerated()), id: \.offset) { _, u in
+                                            Button { core.cmd(["cmd": "shared_play", "url": u]) } label: {
+                                                Image(systemName: "speaker.wave.2.fill").frame(width: Grid.touch, height: Grid.touch)
+                                            }
+                                            .buttonStyle(.borderless)
+                                            .accessibilityLabel(T("Play the sound"))
+                                        }
+                                    }
+                                }
                             }
                             .padding(.vertical, 4)
                         }
@@ -398,7 +408,11 @@ struct SharedDeckInfoScreen: View {
         }
         .navigationTitle(T("Shared deck"))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { core.cmd(["cmd": "shared_info", "id": id]) { _ in Core.shared.refresh(["shared"]) } }
+        .onAppear {
+            SharedBrowser.enter()
+            core.cmd(["cmd": "shared_info", "id": id]) { _ in Core.shared.refresh(["shared"]) }
+        }
+        .onDisappear { SharedBrowser.leave() }
     }
 
     /// The description's HTML as plain text (paragraphs and line breaks kept).
@@ -410,5 +424,25 @@ struct SharedDeckInfoScreen: View {
             s = s.replacingOccurrences(of: a, with: b)
         }
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// The shared-deck browser stays open in the core while any of its pages shows. Opening a deck's page hides the list
+/// (its onDisappear runs after the new page's onAppear): closing the browser there forgot the deck being loaded and
+/// left its page on "Loading…" forever. So the pages count in and out, and the browser closes only when none is left.
+@MainActor
+enum SharedBrowser {
+    private static var pages = 0
+    static func enter() {
+        pages += 1
+        Core.watchShared = true
+        if pages == 1 { Core.shared.cmd(["cmd": "shared_open"]) { _ in Core.shared.refresh(["shared"]) } }
+    }
+    static func leave() {
+        pages = max(0, pages - 1)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            if pages == 0 { Core.watchShared = false; Core.shared.cmd(["cmd": "shared_close"]) }
+        }
     }
 }

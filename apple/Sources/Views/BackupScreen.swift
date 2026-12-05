@@ -13,7 +13,9 @@ final class CloudBackup {
     static let shared = CloudBackup()
     private let bookmarkKey = "cloudBackupFolder"
     private let lastKey = "cloudBackupLast"
-    private let keep = 10
+    /// how many copies stay in the folder, and the hours between automatic copies (Qt: Preferences > Backup)
+    private var keep: Int { let k = UserDefaults.standard.integer(forKey: "cloudBackupKeep"); return k > 0 ? k : 10 }
+    private var everyHours: Int { let h = UserDefaults.standard.integer(forKey: "cloudBackupEvery"); return h > 0 ? h : 24 }
 
     var folderName: String? { resolve()?.lastPathComponent }
     var last: Date? { UserDefaults.standard.object(forKey: lastKey) as? Date }
@@ -66,7 +68,7 @@ final class CloudBackup {
     /// Once a day, when the app opens: a fresh backup in iCloud Drive (only once a folder was chosen).
     func dailyIfDue() {
         guard resolve() != nil else { return }
-        if let last, Date().timeIntervalSince(last) < 20 * 3600 { return }
+        if let last, Date().timeIntervalSince(last) < Double(max(20, everyHours - 4)) * 3600 { return }
         backupNow()
     }
 
@@ -129,6 +131,8 @@ struct BackupScreen: View {
     @State private var status = ""
     @State private var busy = false
     @State private var refresh = 0
+    @AppStorage("cloudBackupEvery") private var every = 24
+    @AppStorage("cloudBackupKeep") private var keepN = 10
     private let cloud = CloudBackup.shared
 
     enum PickKind: Identifiable { case folder, restore; var id: Int { self == .folder ? 0 : 1 } }
@@ -142,7 +146,17 @@ struct BackupScreen: View {
                     Button(T("Stop copying to iCloud"), role: .destructive) { cloud.forget(); refresh += 1 }
                 }
             } footer: {
-                Text(T("Every day the app is opened, a backup of everything (settings, accounts and their keys, library, progress, addons, study cards) is saved in this folder. The last 10 are kept."))
+                Text(T("When the app is opened, a backup of everything (settings, accounts and their keys, library, progress, addons, study cards) is saved in this folder."))
+            }
+            Section(T("Options")) {
+                Picker(T("How often"), selection: $every) {
+                    Text(T("Every day")).tag(24); Text(T("Every 3 days")).tag(72); Text(T("Every week")).tag(168)
+                }
+                Picker(T("Copies kept"), selection: $keepN) {
+                    ForEach([3, 5, 10, 20, 30], id: \.self) { Text("\($0)").tag($0) }
+                }
+                Toggle(T("Include the study media (pictures, sounds, clips)"), isOn: Binding(get: { Core.shared.prefs["backup"]["media"].bool },
+                                                                                             set: { Core.shared.set("backup.media", $0) }))
             }
             Section {
                 Button {

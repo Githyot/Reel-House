@@ -82,6 +82,8 @@ void rh_live_audio_present(int on);
 #ifdef REELHOUSE_IOS_JVM
 // iPhone: the manga extension host on the embedded Java VM (src/exthost_ios.rs). Returns its port, 0 on failure.
 unsigned short rh_ios_ext_host_start(const char *bundle, const char *dir);
+/* back from the background: the extension host's local server again (iOS closes listening sockets while suspended) */
+unsigned short rh_ios_ext_host_relisten(const char *dir);
 #endif
 int rh_live_audio_wanted(void);
 // The microphone chosen in Conversation > Voice (a Qt audio input id; "" = the default). Free with rh_free_str.

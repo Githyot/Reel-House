@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Preferences on the iPhone: Apple's own grouped lists, one page per part of the app, over the core's settings
 /// (`set_setting {path, value}` writes one value and saves; the page reads them back from the "prefs" state).
@@ -11,6 +12,8 @@ struct PreferencesScreen: View {
                 NavigationLink { PlaybackPrefs() } label: { Label(T("Playback"), systemImage: "play.rectangle") }
                 NavigationLink { ReadingPrefs() } label: { Label(T("Reading"), systemImage: "book") }
                 NavigationLink { StudyPrefs() } label: { Label(T("Study"), systemImage: "graduationcap") }
+                NavigationLink { SubtitlePrefs() } label: { Label(T("Subtitles and translation"), systemImage: "captions.bubble") }
+                NavigationLink { NoticePrefs() } label: { Label(T("Reminders"), systemImage: "bell.badge") }
             }
             Section {
                 NavigationLink { AddonsPrefs() } label: { Label(T("Addons"), systemImage: "puzzlepiece.extension") }
@@ -125,6 +128,27 @@ struct AppearancePrefs: View {
                         current: g["ui_language"].text ?? g["language"].text ?? "system")
             }
             Section {
+                let accents = core.prefs["extra"]["accents"].arr
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        Button { core.set("general.accent", "") } label: {
+                            Circle().fill(Color("AccentColor")).frame(width: 36, height: 36)
+                                .overlay(Circle().strokeBorder(Color.primary, lineWidth: g["accent"].str.isEmpty ? 3 : 0))
+                                .frame(width: Grid.touch, height: Grid.touch)
+                        }
+                        .accessibilityLabel(T("Default"))
+                        ForEach(accents, id: \.self) { a in
+                            Button { core.set("general.accent", a["hex"].str) } label: {
+                                Circle().fill(Color(hex: a["hex"].str) ?? .accentColor).frame(width: 36, height: 36)
+                                    .overlay(Circle().strokeBorder(Color.primary, lineWidth: g["accent"].str.lowercased() == a["hex"].str.lowercased() ? 3 : 0))
+                                    .frame(width: Grid.touch, height: Grid.touch)
+                            }
+                            .accessibilityLabel(T(a["name"].str))
+                        }
+                    }
+                }
+            } header: { Text(T("Accent colour")) }
+            Section {
                 SwitchRow(title: T("Blur unwatched episodes"), subtitle: T("Hides the pictures of episodes you have not watched, so they do not spoil the story"),
                           path: "general.blur_unwatched", on: g["blur_unwatched"].bool)
             }
@@ -152,10 +176,37 @@ struct PlaybackPrefs: View {
                 StepRow(title: T("Skip button"), path: "general.skip_seconds", value: g["skip_seconds"].int == 0 ? 90 : g["skip_seconds"].int,
                         range: 5...300, step: 5, unit: " s")
             }
+            // the automatic stream rule (Qt: Preferences > Playback): a pattern the best stream's name must match
+            Section {
+                KeyField(title: "1080p.*web", value: g["autoplay_rule"].str, secure: false) { core.set("general.autoplay_rule", $0) }
+            } header: {
+                Text(T("Automatic stream rule"))
+            } footer: {
+                Text(T("When the app starts the best stream by itself, it first looks for one whose name matches this pattern. Empty = any."))
+            }
             Section(T("Torrents")) {
                 StepRow(title: T("Buffer"), path: "general.buffer_seconds", value: g["buffer_seconds"].int == 0 ? 12 : g["buffer_seconds"].int,
                         range: 4...120, step: 2, unit: " s")
                 SwitchRow(title: T("Delete watched episodes"), path: "general.delete_watched", on: g["delete_watched"].bool)
+                IntPickRow(title: T("Space for torrents"), path: "general.cache_limit_gb",
+                           options: [(0, T("No limit")), (5, "5 GB"), (10, "10 GB"), (20, "20 GB"), (50, "50 GB")],
+                           current: g["cache_limit_gb"].int)
+                Button(T("Clear the torrent cache"), role: .destructive) { core.cmd(["cmd": "clear_torrent_cache"]) }
+                SwitchRow(title: T("Previews on the seek bar"), path: "general.thumbnails", on: g["thumbnails"].bool)
+            }
+            Section {
+                let x = core.prefs["extra"], u = core.prefs["upscaling"]
+                LabeledContent(T("Shaders"), value: "\(x["shadersPresent"].int) / \(x["shadersTotal"].int)")
+                if x["shadersPresent"].int < x["shadersTotal"].int {
+                    Button(T("Download the shaders")) { core.cmd(["cmd": "download_shaders"]) { _ in Core.shared.refresh(["prefs"]) } }
+                }
+                if let i = core.infos["shaders"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
+                PickRow(title: T("Quality"), path: "upscaling.quality",
+                        options: [("Fast", T("Fast (best on the phone)")), ("HQ", T("High quality"))],
+                        current: u["quality"].text ?? "HQ")
+                if let info = x["modeInfo"].text { Text(T(info)).font(.footnote).foregroundStyle(.secondary) }
+            } header: { Text("Anime4K") } footer: {
+                Text(T("Choose the mode in the player, in the subtitles menu. On the iPhone the Fast quality keeps the video smooth."))
             }
         }
         .navigationTitle(T("Playback"))
@@ -171,6 +222,22 @@ struct ReadingPrefs: View {
                 SwitchRow(title: T("Data saver"), subtitle: T("Smaller pictures of the pages, when the source has them"),
                           path: "general.manga_saver", on: g["manga_saver"].bool)
                 SwitchRow(title: T("Read the text as the pages appear"), path: "general.reader_ocr", on: g["reader_ocr"].bool)
+                SwitchRow(title: T("Show adult content"), path: "general.show_nsfw", on: g["show_nsfw"].bool)
+                SwitchRow(title: T("Tap the page sides to turn pages"), path: "general.reader_taps", on: g["reader_taps"].isNull || g["reader_taps"].bool)
+            }
+            Section {
+                let have = g["manga_langs"].arr.map(\.str)
+                ForEach([("en", "English"), ("pt-br", "Português (Brasil)"), ("es", "Español"), ("es-la", "Español (LatAm)"), ("ja", "日本語"),
+                         ("fr", "Français"), ("it", "Italiano"), ("de", "Deutsch"), ("ko", "한국어"), ("zh", "中文")], id: \.0) { k, n in
+                    Toggle(n, isOn: Binding(get: { have.contains(k) }, set: { on in
+                        var next = have.filter { $0 != k }
+                        if on { next.append(k) }
+                        if next.isEmpty { next = ["en"] }
+                        core.set("general.manga_langs", next)
+                    }))
+                }
+            } header: { Text(T("Chapter languages")) } footer: {
+                Text(T("Only chapters in these languages are listed."))
             }
             Section {
                 PickRow(title: T("Reading service"), path: "general.ocr_provider",
@@ -233,18 +300,98 @@ struct StudyPrefs: View {
 
 struct NetworkPrefs: View {
     private var core: Core { Core.shared }
+    @State private var pv: JSON = .null
+    @State private var proxy = ""
+    @State private var importing = false
+
     var body: some View {
         Form {
             Section {
                 Toggle(T("Offline mode"), isOn: Binding(get: { core.g["offline_mode"].bool },
                                                          set: { on in core.cmd(["cmd": "offline_mode", "on": on]) { _ in Core.shared.refresh(["prefs"]) } }))
             }
+            // IP protection (Qt's Preferences > Privacy): WARP for free, your own WireGuard file, a proxy, or Tor.
+            Section {
+                Picker(T("Protection"), selection: Binding(get: { pv["mode"].str.isEmpty ? "off" : pv["mode"].str }, set: { m in
+                    if m == "wireguard" && !pv["wg_has"].bool { core.cmd(["cmd": "privacy_warp"]) }
+                    else { core.cmd(["cmd": "privacy_set", "mode": m]) }
+                })) {
+                    Text(T("Off")).tag("off")
+                    Text("WireGuard / WARP").tag("wireguard")
+                    Text(T("Proxy")).tag("proxy")
+                    Text("Tor").tag("tor")
+                }
+                if !pv["message"].str.isEmpty {
+                    Text(pv["message"].str).font(.footnote).foregroundStyle(.secondary)
+                }
+                if pv["progress"].int > 0 && pv["progress"].int < 100 {
+                    ProgressView(value: Double(pv["progress"].int), total: 100)
+                }
+            } header: {
+                Text(T("IP protection"))
+            } footer: {
+                Text(T("Hides your address from torrent peers and sites. WARP is free and is made with one tap."))
+            }
+            if pv["mode"].str == "wireguard" || pv["mode"].str.isEmpty || pv["mode"].str == "off" {
+                Section("WireGuard") {
+                    if pv["wg_has"].bool {
+                        LabeledContent(pv["wg_name"].str.isEmpty ? T("Tunnel") : pv["wg_name"].str, value: pv["wg_summary"].str)
+                    }
+                    Button { core.cmd(["cmd": "privacy_warp"]) } label: { Label(T("Use Cloudflare WARP (free)"), systemImage: "bolt.shield") }
+                        .frame(minHeight: Grid.touch)
+                    Button { importing = true } label: { Label(T("Open a WireGuard file…"), systemImage: "doc") }
+                        .frame(minHeight: Grid.touch)
+                }
+            }
+            if pv["mode"].str == "proxy" {
+                Section(T("Proxy")) {
+                    TextField("socks5://user:pass@host:port", text: $proxy)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .frame(minHeight: Grid.touch)
+                    Button(T("Save")) { core.cmd(["cmd": "privacy_set", "mode": "proxy", "proxy_url": proxy]) }
+                        .frame(minHeight: Grid.touch)
+                }
+            }
+            if pv["mode"].str == "tor" {
+                Section {
+                    Toggle(T("Torrents through Tor too (slow)"), isOn: Binding(get: { pv["torrent_over_tor"].bool },
+                                                                              set: { core.cmd(["cmd": "privacy_set", "torrent_over_tor": $0]) }))
+                }
+            }
+            Section {
+                Button { core.cmd(["cmd": "privacy_check"]) } label: { Label(T("Check my IP"), systemImage: "magnifyingglass") }
+                    .frame(minHeight: Grid.touch)
+                if !pv["exit_ip"].str.isEmpty { LabeledContent(T("Address seen by the internet"), value: pv["exit_ip"].str) }
+                if !pv["check_error"].str.isEmpty { Text(pv["check_error"].str).font(.footnote).foregroundStyle(.red) }
+            }
         }
         .navigationTitle(T("Connection & privacy"))
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data, .text]) { r in
+            guard case .success(let url) = r else { return }
+            let ok = url.startAccessingSecurityScopedResource()
+            defer { if ok { url.stopAccessingSecurityScopedResource() } }
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { core.toast = T("Could not read that file."); return }
+            core.cmd(["cmd": "privacy_set", "mode": "wireguard", "wg_conf": text, "wg_name": url.deletingPathExtension().lastPathComponent])
+        }
+        .task {
+            var first = true
+            while !Task.isCancelled {
+                pv = await core.state("privacy")
+                if first { proxy = pv["proxy_url"].str; first = false }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 }
 
 struct AddonsPrefs: View {
+    /// A repository of extensions or a list of novel plugins the user added, taken away again.
+    private func removeRepo(_ r: String) {
+        let c = Core.shared
+        if c.g["images_repo"].str == r { c.set("general.images_repo", "") }
+        else if c.g["text_repo"].str == r { c.set("general.text_repo", "") }
+        else { c.cmd(["cmd": "suwayomi_remove_repo", "url": r]) { _ in Core.shared.refresh(["prefs", "manga"]) } }
+    }
     @State private var url = ""
     private var core: Core { Core.shared }
     var body: some View {
@@ -275,7 +422,15 @@ struct AddonsPrefs: View {
             if !repos.isEmpty {
                 Section(T("Sources")) {
                     ForEach(repos, id: \.self) { r in
-                        Text(r).font(.footnote).lineLimit(2).truncationMode(.middle)
+                        HStack {
+                            Text(r).font(.footnote).lineLimit(2).truncationMode(.middle)
+                            Spacer()
+                            Button(role: .destructive) { removeRepo(r) } label: {
+                                Image(systemName: "trash").frame(width: Grid.touch, height: Grid.touch)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(T("Remove"))
+                        }
                     }
                 }
             }
@@ -329,7 +484,166 @@ struct AccountsPrefs: View {
                     Button(T("Sign in")) { core.cmd(["cmd": "mal_login"]) }
                 }
             }
+            ServiceAccounts()
         }
         .navigationTitle(T("Accounts and keys"))
+    }
+}
+
+/// Real-Debrid, Anime Skip and the TMDB / OMDb keys (the Qt Accounts dialog).
+private struct ServiceAccounts: View {
+    @State private var skipPass = ""
+    private var core: Core { Core.shared }
+    var body: some View {
+        let rd = core.prefs["debrid"], skip = core.prefs["anime_skip"], md = core.prefs["metadata"]
+        Section {
+            Toggle(T("Use Real-Debrid for torrents"), isOn: Binding(get: { rd["enabled"].bool }, set: { core.set("debrid.enabled", $0) }))
+            KeyField(title: T("API token"), value: rd["api_key"].str) { core.set("debrid.api_key", $0) }
+            Button(T("Test the token")) { core.cmd(["cmd": "test_real_debrid"]) }
+            if let i = core.infos["realdebrid"] ?? core.infos["real_debrid"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
+            Link(T("Get your API token"), destination: URL(string: "https://real-debrid.com/apitoken")!)
+        } header: { Text("Real-Debrid") } footer: {
+            Text(T("With a debrid account the torrents are downloaded by the service, not shared from your phone."))
+        }
+        Section {
+            Toggle(T("Show the skip button"), isOn: Binding(get: { skip["enabled"].bool }, set: { core.set("anime_skip.enabled", $0) }))
+            Toggle(T("Skip automatically"), isOn: Binding(get: { skip["auto_skip"].bool }, set: { core.set("anime_skip.auto_skip", $0) }))
+            KeyField(title: T("Client ID"), value: skip["client_id"].str, secure: false) { core.set("anime_skip.client_id", $0) }
+            if skip["token"].str.isEmpty {
+                KeyField(title: T("Email or username"), value: skip["email"].str, secure: false) { core.set("anime_skip.email", $0) }
+                SecureField(T("Password"), text: $skipPass).textContentType(.password)
+                Button(T("Log in")) {
+                    core.cmd(["cmd": "anime_skip_login", "email": skip["email"].str, "password": skipPass]) { _ in Core.shared.refresh(["prefs"]) }
+                    skipPass = ""
+                }
+            } else {
+                Button(T("Log out"), role: .destructive) { core.cmd(["cmd": "anime_skip_logout"]) { _ in Core.shared.refresh(["prefs"]) } }
+            }
+            Link(T("Get a client ID"), destination: URL(string: "https://anime-skip.com/account")!)
+        } header: { Text("Anime Skip") }
+        Section {
+            KeyField(title: T("TMDB API key or read access token"), value: md["tmdb_key"].str) { core.set("metadata.tmdb_key", $0) }
+            KeyField(title: T("OMDb API key (backup for posters and titles)"), value: md["omdb_key"].str) { core.set("metadata.omdb_key", $0) }
+            Link(T("Get a free OMDb key"), destination: URL(string: "https://www.omdbapi.com/apikey.aspx")!)
+        } header: { Text("TMDB / OMDb / IMDb") } footer: {
+            Text(T("Posters, ratings and details of films and series (IMDb ratings come through OMDb)."))
+        }
+    }
+}
+
+/// A key or name typed once: saved when the field is left or Return is pressed.
+private struct KeyField: View {
+    let title: String
+    let value: String
+    var secure = true
+    let save: (String) -> Void
+    @State private var text = ""
+    @State private var loaded = false
+    var body: some View {
+        Group {
+            if secure { SecureField(title, text: $text) } else { TextField(title, text: $text) }
+        }
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .onSubmit { save(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        .onDisappear { if text != value { save(text.trimmingCharacters(in: .whitespacesAndNewlines)) } }
+        .onAppear { if !loaded { text = value; loaded = true } }
+    }
+}
+
+
+/// Subtitles (the Qt Preferences page): languages, cleaning, sync, the look on the video and the translator.
+struct SubtitlePrefs: View {
+    private var core: Core { Core.shared }
+    private static let langs = [("pt", "Português (Brasil)"), ("en", "English"), ("es", "Español"), ("ja", "日本語"), ("fr", "Français"),
+                                ("de", "Deutsch"), ("it", "Italiano"), ("ko", "한국어"), ("zh", "中文")]
+    var body: some View {
+        let sb = core.prefs["subtitles"], st = sb["style"]
+        Form {
+            Section {
+                SwitchRow(title: T("Subtitles"), path: "subtitles.enabled", on: sb["enabled"].bool)
+                PickRow(title: T("My language"), path: "subtitles.target_lang", options: Self.langs, current: sb["target_lang"].text ?? "pt")
+                SwitchRow(title: T("Remove the notes for the deaf"), subtitle: T("[music], (laughs), JOHN:"), path: "subtitles.strip_sdh", on: sb["strip_sdh"].bool)
+                SwitchRow(title: T("Line up with the speech by itself"), path: "subtitles.auto_sync", on: sb["auto_sync"].bool)
+            }
+            Section(T("Look")) {
+                StepRow(title: T("Size"), path: "subtitles.style.size", value: st["size"].int == 0 ? 55 : st["size"].int, range: 20...120, step: 5, unit: "")
+                ColorRow(title: T("Text colour"), path: "subtitles.style.text_color", value: st["text_color"].str)
+                ColorRow(title: T("Outline colour"), path: "subtitles.style.border_color", value: st["border_color"].str)
+                SwitchRow(title: T("Bold"), path: "subtitles.style.bold", on: st["bold"].bool)
+                SwitchRow(title: T("Background box"), path: "subtitles.style.bg_enabled", on: st["bg_enabled"].bool)
+                if st["bg_enabled"].bool {
+                    ColorRow(title: T("Box colour"), path: "subtitles.style.bg_color", value: st["bg_color"].str)
+                    StepRow(title: T("Box opacity"), path: "subtitles.style.bg_opacity", value: st["bg_opacity"].int, range: 0...100, step: 10, unit: "%")
+                }
+                StepRow(title: T("Position"), path: "subtitles.style.position", value: st["position"].int == 0 ? 95 : st["position"].int, range: 0...100, step: 5, unit: "%")
+                SwitchRow(title: T("Use this style on styled subtitles too"), path: "subtitles.style.force_style", on: st["force_style"].bool)
+            }
+            Section {
+                PickRow(title: T("Translator"), path: "subtitles.provider",
+                        options: [("none", T("None")), ("libretranslate", "LibreTranslate"), ("gemini", "Gemini"), ("claude", "Claude"), ("openai", "OpenAI")],
+                        current: sb["provider"].text ?? "none")
+                switch sb["provider"].str {
+                case "libretranslate":
+                    KeyRow(title: T("Server address"), path: "subtitles.libre_url", value: sb["libre_url"].str)
+                    KeyRow(title: T("API key"), path: "subtitles.libre_key", value: sb["libre_key"].str)
+                case "gemini": KeyRow(title: T("API key"), path: "subtitles.gemini_key", value: sb["gemini_key"].str)
+                case "claude": KeyRow(title: T("API key"), path: "subtitles.claude_key", value: sb["claude_key"].str)
+                case "openai":
+                    KeyRow(title: T("API key"), path: "subtitles.openai_key", value: sb["openai_key"].str)
+                    KeyRow(title: T("Server address"), path: "subtitles.openai_base", value: sb["openai_base"].str)
+                default: EmptyView()
+                }
+                if sb["provider"].str != "none" && !sb["provider"].str.isEmpty {
+                    Button(T("Test the translator")) { core.cmd(["cmd": "test_translator"]) }
+                    if let i = core.infos["translator"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
+                }
+            } header: { Text(T("Translation")) } footer: {
+                Text(T("Translates subtitles, manga balloons and novels into your language."))
+            }
+        }
+        .navigationTitle(T("Subtitles and translation"))
+    }
+}
+
+/// Arara's reminders: on or off, the quiet hours and an example.
+struct NoticePrefs: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let g = core.g
+        Form {
+            Section {
+                SwitchRow(title: T("Arara's reminders"), subtitle: T("Streak at risk, daily goal, cards waiting"), path: "general.banners", on: g["banners"].bool)
+            }
+            if g["banners"].bool {
+                Section {
+                    IntPickRow(title: T("Quiet from"), path: "general.banner_quiet_from", options: (0..<24).map { ($0, String(format: "%02d:00", $0)) },
+                               current: g["banner_quiet_from"].int)
+                    IntPickRow(title: T("Quiet until"), path: "general.banner_quiet_to", options: (0..<24).map { ($0, String(format: "%02d:00", $0)) },
+                               current: g["banner_quiet_to"].int)
+                } header: { Text(T("Quiet hours")) }
+                Section {
+                    ForEach([("streak", T("Streak at risk")), ("goal", T("Daily goal")), ("review", T("Cards waiting")), ("quest", T("Quests")), ("idle", T("Come back"))], id: \.0) { k, n in
+                        Button(n) { core.cmd(["cmd": "banner_test", "kind": k]) }
+                    }
+                } header: { Text(T("See an example")) }
+            }
+        }
+        .navigationTitle(T("Reminders"))
+    }
+}
+
+/// A colour setting ("#RRGGBB") with the system colour picker.
+private struct ColorRow: View {
+    let title: String
+    let path: String
+    let value: String
+    var body: some View {
+        ColorPicker(title, selection: Binding(get: { Color(hex: value) ?? .white }, set: { c in
+            let u = UIColor(c)
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            u.getRed(&r, green: &g, blue: &b, alpha: &a)
+            Core.shared.set(path, String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255)))
+        }), supportsOpacity: false)
     }
 }

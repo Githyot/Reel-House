@@ -6,6 +6,10 @@ import SwiftUI
 struct NovelReaderScreen: View {
     @AppStorage("novelSize") private var size = 19.0
     @AppStorage("novelPaper") private var paper = "app"
+    @AppStorage("novelFont") private var fontName = "serif"
+    @AppStorage("novelLine") private var line = 1.45
+    @AppStorage("novelMargin") private var margin = 4.0
+    @AppStorage("novelBold") private var bold = false
     @State private var controls = false
     @State private var permille = 0
     @State private var lastSent = -1
@@ -13,14 +17,43 @@ struct NovelReaderScreen: View {
     @State private var restoredFor = ""
     @State private var contentHeight: CGFloat = 0
     @State private var viewHeight: CGFloat = 0
+    // the chapter translated into another language (Qt's novel_translate), the original a tap away
+    @State private var trId = 0
+    @State private var trKey = ""
+    @State private var showOriginal: Set<Int> = []
+    @State private var nextTrId = 200000
+    @State private var quizClosed: Set<Int> = []
+    @State private var editing = false
+    @State private var draft = ""
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["novels"]["reader"] }
     private var paras: [JSON] { r["paras"].arr }
+    private var trTarget: String {
+        let t = core.g["novel_translate"].str
+        return t == "app" ? core.uiLang : t
+    }
+    private var studyOn: Bool { core.g["study_in_player"].bool }
+    private var trTexts: [String]? { trId > 0 ? PageText.translations(trId) : nil }
+    private var trError: String { trId > 0 ? core.manga["pagetools"]["translations"][String(trId)]["error"].str : "" }
+
+    private func askTranslation() {
+        let key = r["title"].str + "|\(paras.count)|" + (paras.first?["text"].str.prefix(40).description ?? "") + "|" + trTarget
+        guard !trTarget.isEmpty, !paras.isEmpty, trKey != key else { if trTarget.isEmpty { trId = 0; trKey = "" }; return }
+        trKey = key
+        nextTrId += 1
+        trId = nextTrId
+        showOriginal = []
+        core.cmd(["cmd": "translate_texts", "kind": "novel", "id": trId, "source": "auto", "target": trTarget,
+                  "texts": paras.map { $0["image"].isNull ? $0["text"].str : "" }])
+    }
 
     private var background: Color {
         switch paper {
         case "sepia": return Color(red: 0.984, green: 0.941, blue: 0.851)
         case "black": return .black
+        case "night": return Color(red: 0.11, green: 0.12, blue: 0.15)
+        case "green": return Color(red: 0.85, green: 0.93, blue: 0.85)
+        case "gray": return Color(red: 0.28, green: 0.29, blue: 0.31)
         default: return Color(.systemBackground)
         }
     }
@@ -28,6 +61,9 @@ struct NovelReaderScreen: View {
         switch paper {
         case "sepia": return Color(red: 0.26, green: 0.2, blue: 0.13)
         case "black": return Color(white: 0.82)
+        case "night": return Color(red: 0.93, green: 0.78, blue: 0.55)
+        case "green": return Color(red: 0.12, green: 0.24, blue: 0.12)
+        case "gray": return Color(white: 0.9)
         default: return .primary
         }
     }
@@ -54,33 +90,77 @@ struct NovelReaderScreen: View {
         .overlay(alignment: .bottom) { if controls { bottomControls.transition(.move(edge: .bottom).combined(with: .opacity)) } }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
-        .preferredColorScheme(paper == "black" ? .dark : (paper == "sepia" ? .light : nil))
+        .preferredColorScheme(["black", "night", "gray"].contains(paper) ? .dark : (["sepia", "green"].contains(paper) ? .light : nil))
+        .onAppear { askTranslation() }
+        // editing the chapter's text (Qt: Edit chapter); saved over the original, which can come back
+        .sheet(isPresented: $editing) {
+            NavigationStack {
+                TextEditor(text: $draft)
+                    .font(.body)
+                    .padding(.horizontal, Grid.margin)
+                    .navigationTitle(T("Edit this chapter"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button(T("Cancel")) { editing = false } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(T("Save")) { core.cmd(["cmd": "novel_save_edit", "text": draft]); editing = false }
+                        }
+                    }
+            }
+        }
+        .onChange(of: r["title"].str + "|\(paras.count)") { _, _ in askTranslation() }
+        .onChange(of: trTarget) { _, _ in askTranslation() }
+    }
+
+    private var design: Font.Design {
+        switch fontName {
+        case "sans": return .default
+        case "rounded": return .rounded
+        case "mono": return .monospaced
+        default: return .serif
+        }
     }
 
     private var text: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: size * 0.75) {
                 band
-                ForEach(Array(paras.enumerated()), id: \.offset) { _, p in
+                if trId > 0 && trTexts == nil {
+                    if trError.isEmpty {
+                        HStack(spacing: 8) { ProgressView(); Text(T("Translating the chapter…")).font(.footnote) }
+                    } else {
+                        Text(trError).font(.footnote).foregroundStyle(.red)
+                    }
+                }
+                ForEach(Array(paras.enumerated()), id: \.offset) { i, p in
                     if let img = p["image"].url {
                         RemoteImage(url: img, contentMode: .fit, placeholder: .clear)
                             .aspectRatio(0.7, contentMode: .fit)
                             .frame(maxWidth: .infinity)
                     } else if p["heading"].bool {
                         Text(p["text"].str)
-                            .font(.system(size: size * 1.3, weight: .bold, design: .serif))
+                            .font(.system(size: size * 1.3, weight: .bold, design: design))
                             .padding(.top, size * 0.5)
                     } else {
-                        Text(p["text"].str)
-                            .font(.system(size: size, design: .serif))
-                            .lineSpacing(size * 0.45)
+                        let tr = trTexts.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
+                        Text(tr != nil && !showOriginal.contains(i) ? tr! : p["text"].str)
+                            .font(.system(size: size, weight: bold ? .semibold : .regular, design: design))
+                            .lineSpacing(size * max(0, line - 1))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .opacity(tr != nil && showOriginal.contains(i) ? 0.75 : 1)
+                            .onTapGesture { if tr != nil { if showOriginal.contains(i) { showOriginal.remove(i) } else { showOriginal.insert(i) } } }
+                    }
+                    // study while reading (Preferences > Study): a quiz card after a sentence made only of known words
+                    if studyOn && core.g["study_quiz_cards"].bool, !quizClosed.contains(i),
+                       let q = r["study"]["quiz"].arr.first(where: { $0["para"].int == i }) {
+                        ReaderQuizCard(text: q["text"].str, lang: r["study"]["lang"].str, ink: ink) { quizClosed.insert(i) }
                     }
                 }
                 .foregroundStyle(ink)
                 endButtons
             }
             .textSelection(.enabled)
-            .padding(.horizontal, Grid.margin + 4)
+            .padding(.horizontal, Grid.margin + margin)
             .padding(.top, Grid.safeTop + Grid.touch + 16)
             .padding(.bottom, Grid.safeBottom + 96)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -190,7 +270,38 @@ struct NovelReaderScreen: View {
                     Picker(T("Page"), selection: $paper) {
                         Label(T("Like the app"), systemImage: "circle.lefthalf.filled").tag("app")
                         Label(T("Sepia"), systemImage: "book").tag("sepia")
+                        Label(T("Green"), systemImage: "leaf").tag("green")
+                        Label(T("Gray"), systemImage: "cloud").tag("gray")
+                        Label(T("Night"), systemImage: "moon.stars").tag("night")
                         Label(T("Black"), systemImage: "moon.fill").tag("black")
+                    }
+                    Picker(T("Font"), selection: $fontName) {
+                        Text(T("Serif")).tag("serif")
+                        Text(T("Sans serif")).tag("sans")
+                        Text(T("Rounded")).tag("rounded")
+                        Text(T("Monospaced")).tag("mono")
+                    }
+                    Picker(T("Line spacing"), selection: $line) {
+                        Text(T("Tight")).tag(1.2)
+                        Text(T("Normal")).tag(1.45)
+                        Text(T("Wide")).tag(1.8)
+                        Text(T("Very wide")).tag(2.2)
+                    }
+                    Picker(T("Margins"), selection: $margin) {
+                        Text(T("Narrow")).tag(0.0)
+                        Text(T("Normal")).tag(4.0)
+                        Text(T("Wide")).tag(20.0)
+                    }
+                    Toggle(T("Bold"), isOn: $bold)
+                    Section {
+                        Button { draft = r["markup"].str; editing = true } label: { Label(T("Edit this chapter"), systemImage: "pencil") }
+                        if r["edited"].bool {
+                            Button { core.cmd(["cmd": "novel_reset_edit"]) } label: { Label(T("Back to the original text"), systemImage: "arrow.uturn.backward") }
+                        }
+                    }
+                    Picker(T("Translate the chapter into"), selection: Binding(get: { core.g["novel_translate"].str }, set: { core.set("general.novel_translate", $0) })) {
+                        Text(T("Off")).tag("")
+                        ForEach(PageText.targets, id: \.0) { code, name in Text(T(name)).tag(code) }
                     }
                 } label: {
                     Label(T("Page"), systemImage: "paintpalette").font(.subheadline.weight(.semibold))
@@ -207,5 +318,64 @@ struct NovelReaderScreen: View {
         .glassRect(28)
         .pageMargins()
         .padding(.bottom, 8)
+    }
+}
+
+/// "Every word here is one you know. Do you understand it?" (Qt's ReaderQuizCard): the answer goes to the
+/// knowledge the study features use; the meaning can be shown first.
+private struct ReaderQuizCard: View {
+    let text: String
+    let lang: String
+    let ink: Color
+    let close: () -> Void
+    @State private var trId = 0
+    @State private var answered = false
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                Arara(mood: answered ? "happy" : "think", size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(T("Quiz")).font(.subheadline.weight(.bold))
+                    Text(T("Every word here is one you know. Do you understand it?")).font(.footnote).opacity(0.7)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button(action: close) { Image(systemName: "xmark").frame(width: Grid.touch, height: Grid.touch) }
+                    .accessibilityLabel(T("Close"))
+            }
+            Text(text).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            if trId > 0 {
+                let t = core.manga["pagetools"]["translations"][String(trId)]
+                Text(t["texts"].arr.first?.str ?? (t["error"].text ?? T("Translating…"))).font(.footnote).opacity(0.8)
+            }
+            if answered {
+                Text(T("Saved to your knowledge.")).font(.footnote).opacity(0.7)
+            } else {
+                HStack(spacing: Grid.gutter) {
+                    if trId == 0 {
+                        Button(T("Show the meaning")) {
+                            trId = Int.random(in: 300000...900000)
+                            core.cmd(["cmd": "translate_texts", "kind": "novel", "id": trId, "source": "auto", "target": core.uiLang, "texts": [text]])
+                        }
+                        .frame(minHeight: Grid.touch)
+                    }
+                    Button(T("I understood")) { answer(true) }.buttonStyle(.borderedProminent).frame(minHeight: Grid.touch)
+                    Button(T("Not yet")) { answer(false) }.frame(minHeight: Grid.touch)
+                }
+                .font(.footnote.weight(.semibold))
+            }
+        }
+        .foregroundStyle(ink)
+        .padding(14)
+        .background(ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .buttonStyle(.borderless)
+    }
+
+    private func answer(_ ok: Bool) {
+        core.cmd(["cmd": "reader_study_answer", "text": text, "lang": lang, "correct": ok])
+        answered = true
+        Task { try? await Task.sleep(for: .seconds(2.5)); close() }
     }
 }

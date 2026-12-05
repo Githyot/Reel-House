@@ -41,6 +41,11 @@ struct RootView: View {
             }
         }
         .modifier(MinimizingTabBar())
+        // Preferences > Appearance: light / dark and the accent colour, as in the Qt app
+        .preferredColorScheme(core.g["color_scheme"].str == "light" ? .light : core.g["color_scheme"].str == "dark" ? .dark : nil)
+        .tint(Color(hex: core.g["accent"].str))
+        // a mode chosen in More: straight to its first page
+        .onChange(of: core.homeTick) { _, _ in withAnimation { tab = .discover } }
         .fullScreenCover(isPresented: Binding(
             get: { core.player["active"].bool },
             set: { if !$0 { core.cmd(["cmd": "close_player"]) } }
@@ -72,6 +77,8 @@ struct RootView: View {
             LessonScreen()
         }
         .overlay(alignment: .bottom) { ToastView() }
+        .overlay(alignment: .bottom) { OfflinePill() }
+        .overlay(alignment: .top) { AraraBanner() }
         .overlay { if TestEnv.grid { GridOverlay() } }
     }
 }
@@ -83,6 +90,36 @@ struct MinimizingTabBar: ViewModifier {
             content.tabBarMinimizeBehavior(.onScrollDown)
         } else {
             content
+        }
+    }
+}
+
+/// No internet, or the offline mode chosen in Preferences (same as Qt's OfflinePill): a small pill above
+/// the tab bar. Downloaded chapters, novels and videos still open. Tapped: turns the chosen offline mode off.
+struct OfflinePill: View {
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        let net = core.net
+        if !net["online"].isNull && !net["online"].bool {
+            let forced = net["forced"].bool
+            Button {
+                if forced { core.cmd(["cmd": "offline_mode", "on": false]) { _ in Core.shared.refresh(["prefs", "net"]) } }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "wifi.slash").foregroundStyle(forced ? Color.secondary : Color.orange)
+                    Text(forced ? T("Offline mode") : T("No connection")).font(.footnote.weight(.semibold))
+                    Text(T("showing what is downloaded")).font(.footnote).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: Grid.touch)
+                .glassCapsule()
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, Grid.margin)
+            .padding(.bottom, 60)
+            .accessibilityIdentifier("offline-pill")
         }
     }
 }
@@ -103,14 +140,14 @@ struct ToastView: View {
                     .padding(.vertical, 12)
                     .glassCapsule()
                     .padding(.horizontal, Grid.margin)
-                    .padding(.bottom, 96)
+                    .padding(.bottom, 116)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.spring(duration: 0.35), value: shown)
         .onChange(of: core.toast) { _, t in
             guard let t else { return }
-            shown = t
+            shown = friendly(t)
             core.toast = nil
             Task {
                 try? await Task.sleep(for: .seconds(3))
@@ -144,5 +181,17 @@ extension View {
         } else {
             self.background(.ultraThinMaterial, in: Circle())
         }
+    }
+}
+
+
+extension Color {
+    /// "#RRGGBB" (or "RRGGBB"); nil (the app's own accent) when empty or not a colour
+    init?(hex: String) {
+        var h = hex.trimmingCharacters(in: .whitespaces)
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6 || h.count == 8, let v = UInt64(h, radix: 16) else { return nil }
+        let rgb = h.count == 8 ? v & 0xFFFFFF : v
+        self.init(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
     }
 }

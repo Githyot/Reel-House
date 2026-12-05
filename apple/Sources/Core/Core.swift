@@ -24,6 +24,17 @@ final class Core {
     var study: JSON = .null
     var learn: JSON = .null
     var shared: JSON = .null
+    /// X-Ray of the playing video (cast in the scene, music, trivia), read while its sheet is open
+    var xray: JSON = .null
+    /// connection state {online, network, forced} (src/connectivity.rs)
+    var net: JSON = .null
+    /// the last seek-bar preview picture the core made ({t, path}, event "thumb")
+    var thumb: JSON = .null
+    /// the last line of each kind of check (Real-Debrid test, translator test...), shown under its button
+    var infos: [String: String] = [:]
+    @ObservationIgnored var extPort = 0
+    /// bumped when the mode changes from More: the app shows that mode's first tab
+    var homeTick = 0
     var tasks: JSON = .null
     var profiles: JSON = .null
     var calendar: JSON = .null
@@ -50,6 +61,7 @@ final class Core {
     /// Learn is on screen (or a lesson is open): its state changes with the "study" events
     nonisolated(unsafe) static var watchLearn = false
     nonisolated(unsafe) static var watchShared = false
+    nonisolated(unsafe) static var watchXray = false
 
     /// The data folder of the Qt app (Qt's AppDataLocation on iOS), so the library, progress and settings carry over.
     nonisolated static var dataDir: URL {
@@ -87,10 +99,24 @@ final class Core {
         rh_set_frame_callback(b, { _ in
             Task { @MainActor in Core.shared.frameHandler?() }
         }, nil)
-        refresh(["settings", "prefs", "notices", "profiles", "manga", "library", "study"])
+        refresh(["settings", "prefs", "notices", "profiles", "manga", "library", "study", "net"])
         cmd(["cmd": "load_home"])
         Player.shared.prepare()
         startExtensionHost()
+        // back from the background: iOS closed the app's listening sockets while it was suspended
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in Core.shared.reopenExtensionHost(); Core.shared.hello() }
+        }
+        // Arara's reminders start once the core knows the time zone and language (notify_study.rs), as in the Qt app
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Core.shared.hello() }
+        // study time (StudyTimeBeacon in Qt): a ping every 20 s while the app is on screen
+        let ping = Timer(timeInterval: 20, repeats: true) { _ in
+            Task { @MainActor in
+                guard UIApplication.shared.applicationState == .active else { return }
+                Core.shared.cmd(["cmd": "time_ping", "focused": true, "input": true, "tz": TimeZone.current.secondsFromGMT() / 60])
+            }
+        }
+        RunLoop.main.add(ping, forMode: .common)
         if let extra = ProcessInfo.processInfo.environment["REELHOUSE_TEST_CMDS"],
            let arr = try? JSONSerialization.jsonObject(with: Data(extra.utf8)) as? [[String: Any]] {
             for (i, c) in arr.enumerated() {
@@ -113,7 +139,26 @@ final class Core {
         let bundle = Bundle.main.bundlePath
         queue.async {
             let port = bundle.withCString { b in dir.path.withCString { d in rh_ios_ext_host_start(b, d) } }
-            Task { @MainActor in Core.shared.cmd(["cmd": "ext_host", "port": Int(port), "dir": dir.path]) }
+            Task { @MainActor in Core.shared.extPort = Int(port); Core.shared.cmd(["cmd": "ext_host", "port": Int(port), "dir": dir.path]) }
+        }
+        #endif
+    }
+
+    /// The extension host's local server again, on a new port if iOS closed the old one; the core is told.
+    func hello() {
+        cmd(["cmd": "banner_hello", "tz": TimeZone.current.secondsFromGMT() / 60, "lang": uiLang])
+    }
+
+    func reopenExtensionHost() {
+        #if REELHOUSE_IOS_JVM
+        let dir = Core.dataDir.appendingPathComponent("extensions", isDirectory: true)
+        queue.async {
+            let port = dir.path.withCString { rh_ios_ext_host_relisten($0) }
+            Task { @MainActor in
+                guard port != 0, Int(port) != Core.shared.extPort else { return }
+                Core.shared.extPort = Int(port)
+                Core.shared.cmd(["cmd": "ext_host", "port": Int(port), "dir": dir.path])
+            }
         }
         #endif
     }
@@ -193,6 +238,8 @@ final class Core {
                 case "mode": want.formUnion(["manga", "prefs"])
                 case "study": want.insert("study"); if Core.watchLearn { want.insert("learn") }; if Core.watchShared { want.insert("shared") }
                 case "profiles": want.insert("profiles")
+                case "xray": if Core.watchXray { want.insert("xray") }
+                case "net": want.insert("net")
                 case "downloads": want.insert("detail")
                 case "info": want.insert("prefs"); others.append(e)
                 case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings"])
@@ -234,6 +281,8 @@ final class Core {
             case "learn": learn = v; Core.watchLearn = Core.watchLearn || !v["session"].isNull
             case "profiles": profiles = v
             case "shared": shared = v
+            case "xray": xray = v
+            case "net": net = v
             default: break
             }
         }
@@ -247,8 +296,11 @@ final class Core {
         case "open_url": if let u = e["url"].url { UIApplication.shared.open(u) }
         case "privacy": ImageLoader.shared.setProxyPort(e["proxy_port"].int)
         case "playback": refresh(["player"])
+        case "thumb": thumb = e
         // what the addon box did ("Installed X.", "Adding 9 links…", an error), shown like the computer app's line
-        case "info": if e["kind"].str == "addon", let t = e["text"].text { toast = tr(t) }
+        case "info":
+            if let t = e["text"].text { infos[e["kind"].str] = tr(t) }
+            if e["kind"].str == "addon", let t = e["text"].text { toast = tr(t) }
         default: break
         }
     }

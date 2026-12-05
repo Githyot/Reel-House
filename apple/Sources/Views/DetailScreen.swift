@@ -34,7 +34,9 @@ struct DetailScreen: View {
                             .onTapGesture { withAnimation { moreText.toggle() } }
                     }
                     genres
+                    ScoresRow(d: d)
                     if isSeries { seasonsAndEpisodes } else { movieSources }
+                    DetailExtras(d: d)
                 }
                 .pageMargins()
                 .padding(.top, 8)
@@ -101,21 +103,34 @@ struct DetailScreen: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let left = d["times"]["left"].text {
-                Text(T(left)).font(.caption).foregroundStyle(.secondary)
+            let t = d["times"]
+            let times = [t["left"].str, t["season"].str, t["series"].str].filter { !$0.isEmpty }.map { T($0) }
+            if !times.isEmpty {
+                Text(times.joined(separator: "  ·  ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
         }
     }
 
     private var genres: some View {
-        let g = meta["genres"].arr.map { $0.str }.filter { !$0.isEmpty }
+        // the chips of the core (genres of the addon and of MyAnimeList) open more titles of that genre, as in Qt
+        let chips = d["genreChips"].arr
+        let g = chips.isEmpty ? meta["genres"].arr.map { $0.str }.filter { !$0.isEmpty } : chips.map { $0["label"].text ?? $0["name"].str }
         return Group {
             if !g.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Grid.gutter) {
-                        ForEach(g, id: \.self) { x in
-                            Text(x).font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(Color(.secondarySystemFill), in: Capsule())
+                        ForEach(Array(g.enumerated()), id: \.offset) { i, x in
+                            Button {
+                                let c = i < chips.count ? chips[i] : JSON.null
+                                let name = c["name"].text ?? x
+                                let kind = c["kind"].text ?? (meta["kind"].str == "movie" ? "movie" : "series")
+                                core.cmd(["cmd": "open_genre", "id": c["id"].int, "name": name, "kind": kind])
+                                path.append(.genre(name: name, kind: kind))
+                            } label: {
+                                Text(x).font(.caption.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: Grid.touch)
+                                    .background(Color(.secondarySystemFill), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -157,6 +172,23 @@ struct DetailScreen: View {
                         Button { core.cmd(["cmd": "toggle_watched", "id": e["id"].str]) } label: {
                             Label(e["watched"].bool ? T("Mark as not watched") : T("Mark as watched"), systemImage: e["watched"].bool ? "eye.slash" : "eye")
                         }
+                        Section {
+                            Button { core.cmd(["cmd": "mark", "scope": "before", "id": e["id"].str, "watched": true]) } label: {
+                                Label(T("Mark all before this as watched"), systemImage: "arrow.up.to.line")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "after", "id": e["id"].str, "watched": false]) } label: {
+                                Label(T("Mark all after this as not watched"), systemImage: "arrow.down.to.line")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "season", "id": e["id"].str, "watched": true]) } label: {
+                                Label(T("Mark the season as watched"), systemImage: "checkmark.circle")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "all", "id": e["id"].str, "watched": true]) } label: {
+                                Label(T("Mark the whole series as watched"), systemImage: "checkmark.seal")
+                            }
+                            Button { core.cmd(["cmd": "mark", "scope": "season", "id": e["id"].str, "watched": false]) } label: {
+                                Label(T("Mark the season as not watched"), systemImage: "circle")
+                            }
+                        }
                     }
                 }
             }
@@ -183,6 +215,7 @@ struct DetailScreen: View {
             RoundButton(systemImage: meta["inLibrary"].bool ? "checkmark" : "plus", label: T("My list")) {
                 core.cmd(["cmd": "toggle_library", "item": meta.any])
             }
+            DetailMoreMenu(isSeries: isSeries)
         }
         .pageMargins()
         .padding(.top, 8)
@@ -260,60 +293,152 @@ struct EpisodeRow: View {
 /// The sources of the chosen episode or film: the best first, with quality, size, seeders and audio languages.
 struct StreamsSheet: View {
     @Binding var open: Bool
+    @State private var opened: Set<String> = []
+    @State private var openedFor = ""
     private var core: Core { Core.shared }
+    private static let groups = [("4k", "4K"), ("1080", "1080p"), ("720", "720p"), ("low", "Below 720p")]
+    private static let perGroup = 2
+
+    private static func group(_ s: JSON) -> String {
+        let r = s["res"].int
+        return r >= 2160 ? "4k" : r >= 1080 ? "1080" : r >= 720 ? "720" : "low"
+    }
 
     var body: some View {
         let st = core.detail["streams"]
+        let rows = st["list"].arr
         NavigationStack {
             List {
                 if st["loading"].bool {
                     HStack(spacing: 12) { ProgressView(); Text(T("Looking for sources…")).foregroundStyle(.secondary) }
                 }
-                ForEach(Array(st["list"].arr.enumerated()), id: \.offset) { i, s in
-                    Button {
-                        core.cmd(["cmd": "play", "index": i])
-                        open = false
-                    } label: {
-                        StreamRow(s: s)
+                // by resolution like the Qt app: the two best of each, the rest behind "Show N more"; a copy saved on
+                // disk is always shown
+                ForEach(Self.groups, id: \.0) { key, label in
+                    let idx = rows.indices.filter { Self.group(rows[$0]) == key }
+                    if !idx.isEmpty {
+                        let isOpen = opened.contains(key)
+                        let extra = idx.dropFirst(Self.perGroup).filter { !rows[$0]["local"].bool }.count
+                        Section {
+                            ForEach(Array(idx.enumerated()), id: \.element) { n, i in
+                                if isOpen || n < Self.perGroup || rows[i]["local"].bool {
+                                    Button {
+                                        core.cmd(["cmd": "play", "index": i])
+                                        open = false
+                                    } label: { StreamRow(s: rows[i]) }
+                                    .foregroundStyle(.primary)
+                                    .listRowBackground(rows[i]["local"].bool ? Color.green.opacity(0.12) : nil)
+                                }
+                            }
+                            if extra > 0 {
+                                Button {
+                                    withAnimation { if isOpen { opened.remove(key) } else { opened.insert(key) } }
+                                } label: {
+                                    Text(isOpen ? T("Show less") : T("Show %1 more").replacingOccurrences(of: "%1", with: "\(extra)"))
+                                        .font(.subheadline.weight(.semibold))
+                                        .frame(maxWidth: .infinity, minHeight: Grid.touch, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                            }
+                        } header: {
+                            HStack {
+                                Text(T(label)).font(.headline).foregroundStyle(.primary)
+                                Text("\(idx.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                        }
                     }
-                    .foregroundStyle(.primary)
                 }
-                if !st["loading"].bool && st["list"].arr.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(T("No sources found.")).font(.headline)
-                        ForEach(st["errors"].arr.map { $0.str }, id: \.self) { e in Text(e).font(.caption).foregroundStyle(.secondary) }
-                    }
+                if !st["loading"].bool && rows.isEmpty {
+                    AraraEmpty(mood: "sad", title: T("No sources found."),
+                               message: (st["errors"].arr.map { friendly($0.str) } + [T("Add stream addons in Preferences, Addons, or turn on Real-Debrid in Accounts.")]).joined(separator: "\n"))
                 }
             }
             .navigationTitle(st["label"].text ?? T("Sources"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(T("Close")) { open = false } } }
+            .onChange(of: st["label"].str, initial: true) { _, l in if l != openedFor { openedFor = l; opened = [] } }
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 }
 
+/// A country code ("br", "jp", "us") as its flag emoji.
+func flagEmoji(_ code: String) -> String {
+    let c = code.uppercased()
+    guard c.count == 2, c.unicodeScalars.allSatisfy({ $0.value >= 65 && $0.value <= 90 }) else { return "🏳️" }
+    return String(String.UnicodeScalarView(c.unicodeScalars.compactMap { UnicodeScalar(127397 + $0.value) }))
+}
+
+/// One stream like the Qt StreamRow: the headline with a flag for each audio language it carries, a few detail
+/// lines, the addon, and badges for the quality, the seeders (coloured by how many) and the size. A copy saved on
+/// disk is framed in green.
 struct StreamRow: View {
     let s: JSON
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if let q = s["quality"].text {
-                    Text(q).font(.caption.weight(.bold)).padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
-                }
+        let saved = s["local"].bool
+        let audio = s["audio"].arr
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: saved ? "arrow.down.circle.fill" : "play.circle.fill")
+                .font(.title2)
+                .foregroundStyle(saved ? Color.green : Color.accentColor)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(s["headline"].text ?? s["name"].str)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            let facts = [s["sizeText"].str, s["seeders"].int > 0 ? "▲ \(s["seeders"].int)" : "", s["addon"].str,
-                         s["audio"].arr.map { $0["lang"].str }.joined(separator: " ")].filter { !$0.isEmpty }
-            if !facts.isEmpty {
-                Text(facts.joined(separator: "  ·  ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if !audio.isEmpty || s["multiAudio"].bool {
+                    HStack(spacing: 4) {
+                        ForEach(Array(audio.prefix(4).enumerated()), id: \.offset) { _, a in
+                            Text(flagEmoji(a["flag"].str)).font(.callout).accessibilityLabel(a["lang"].str)
+                        }
+                        if audio.count > 4 {
+                            Text("+\(audio.count - 4)").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        } else if s["multiAudio"].bool && audio.count < 2 {
+                            Text("MULTI").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                ForEach(Array(s["lines"].arr.prefix(saved ? 4 : 3).enumerated()), id: \.offset) { _, l in
+                    Text(l.str).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Text(saved ? T("Saved on disk") : s["addon"].str + (s["isTorrent"].bool ? " · " + T("torrent") : ""))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(saved ? Color.green : Color.secondary)
+                    .lineLimit(1)
+                badges
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
+        .overlay {
+            if saved { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.green, lineWidth: 1.5).padding(-6) }
+        }
+    }
+
+    @ViewBuilder private var badges: some View {
+        let seeds = s["seeders"].int
+        let size = s["sizeText"].text ?? (s["sizeState"].str == "looking" ? T("size…") : nil)
+        let level: Color = seeds >= 20 ? .green : seeds >= 5 ? .yellow : .red
+        HStack(spacing: 6) {
+            if let q = s["quality"].text {
+                Text(q).font(.caption.weight(.heavy))
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Color.accentColor.opacity(0.25), in: RoundedRectangle(cornerRadius: 6))
+            }
+            if seeds > 0 {
+                Text("▲ \(seeds)").font(.caption.weight(.heavy).monospacedDigit())
+                    .foregroundStyle(level)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(level.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(level.opacity(0.6), lineWidth: 1))
+                    .accessibilityLabel("\(seeds) seeders")
+            }
+            if let size {
+                Text(size).font(.caption.weight(s["sizeText"].text != nil ? .bold : .regular))
+                    .foregroundStyle(s["sizeText"].text != nil ? .primary : .secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
     }
 }
