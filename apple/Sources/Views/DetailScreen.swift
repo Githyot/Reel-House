@@ -358,7 +358,7 @@ struct StreamsSheet: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(T("Close")) { open = false } } }
             .onChange(of: st["label"].str, initial: true) { _, l in if l != openedFor { openedFor = l; opened = [] } }
         }
-        .presentationDetents([.medium, .large])
+        .glassSheet([.medium, .large])
         .presentationDragIndicator(.visible)
     }
 }

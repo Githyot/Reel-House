@@ -716,6 +716,8 @@ pub struct Core {
     pub dl_pick: Option<DlPick>,
     dl_gen: u64,
     backup_busy: bool,
+    /// after a restored backup: the manga extensions it had are installed again once the server lists them
+    restore_exts: bool,
     /// The online copy of the backup while the app runs (sign-in, uploads, the list of backups online).
     pub cloud: crate::cloud::Live,
     /// The update of the app (controller_update.rs).
@@ -1805,6 +1807,7 @@ impl Core {
             dl_pick: None,
             dl_gen: 0,
             backup_busy: false,
+            restore_exts: false,
             cloud: crate::cloud::Live::default(),
             update: UpdateLive::default(),
             browser: crate::browser::Browser::with_lists(data_dir2.join("browser"), pdir.join("browser")),
@@ -2389,6 +2392,10 @@ impl Core {
         }
         let _ = settings::save_library(&self.profile_dir, &self.library);
         self.keep_open_info();
+        // the windows show the new state of the + button and the library at once
+        self.events.push(Event::Library);
+        self.events.push(Event::Detail);
+        self.events.push(Event::Home);
         if let Some(d) = self.detail.as_ref().filter(|d| d.meta.id == m.id && !d.loading && !d.meta.videos.is_empty()) {
             if self.library.iter().any(|x| x.id == m.id) {
                 settings::save_detail(&self.data_dir, &d.meta);

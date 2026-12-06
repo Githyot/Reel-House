@@ -1,5 +1,6 @@
 import Charts
 import SwiftUI
+import WebKit
 
 // The rest of the Study mode on the iPhone, as the computer app's StudyPage: a deck's statistics, the card browser
 // (search, edit, delete), the AnkiWeb account (sync) and AnkiWeb's shared decks (search, look, download).
@@ -364,13 +365,8 @@ struct SharedDeckInfoScreen: View {
                 if !samples.isEmpty {
                     Section(T("Sample cards")) {
                         ForEach(Array(samples.enumerated()), id: \.offset) { _, smp in
-                            VStack(alignment: .leading, spacing: 4) {
-                                ForEach(Array(smp["fields"].arr.enumerated()), id: \.offset) { _, f in
-                                    Text(f["text"].str).font(.subheadline)
-                                }
-                                if let img = smp["images"].arr.first?.url {
-                                    RemoteImage(url: img, contentMode: .fit, placeholder: .clear).frame(maxHeight: 120)
-                                }
+                            VStack(alignment: .leading, spacing: 8) {
+                                SampleCard(html: SharedDeckInfoScreen.sampleHTML(smp))
                                 // the sample's sounds, played by the core (Qt does the same)
                                 let sounds = smp["sounds"].arr.map(\.str)
                                 if !sounds.isEmpty {
@@ -406,6 +402,8 @@ struct SharedDeckInfoScreen: View {
                 }
             }
         }
+        // the last section clear of the floating tab bar
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .navigationTitle(T("Shared deck"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
@@ -413,6 +411,30 @@ struct SharedDeckInfoScreen: View {
             core.cmd(["cmd": "shared_info", "id": id]) { _ in Core.shared.refresh(["shared"]) }
         }
         .onDisappear { SharedBrowser.leave() }
+    }
+
+    /// A sample note as a small card (AnkiWeb gives only the fields, not the note's template): the bookkeeping
+    /// fields (ids, timestamps, numbers) and repeats are left out, furigana "漢字[かんじ]" becomes ruby, the first
+    /// field is the big one and the pictures fit the width.
+    static func sampleHTML(_ smp: JSON) -> String {
+        var seen = Set<String>()
+        var parts: [String] = []
+        let skipNames = ["id", "guid", "uuid", "timestamp", "time", "sort", "index", "number", "no", "freq", "frequency", "tags"]
+        for f in smp["fields"].arr {
+            let name = f["name"].str, text = f["text"].str.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.isEmpty || skipNames.contains(name.lowercased()) { continue }
+            if text.range(of: "^[0-9a-fA-F:.\\- ]+$", options: .regularExpression) != nil && text.contains(where: \.isNumber) { continue }
+            let key = text.replacingOccurrences(of: "\\[[^\\]]*\\]", with: "", options: .regularExpression).lowercased()
+                .replacingOccurrences(of: " ", with: "")
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            var h = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+            h = h.replacingOccurrences(of: " ?([^\\s\\[\\]]+?)\\[([^\\]]+)\\]", with: "<ruby>$1<rt>$2</rt></ruby>", options: .regularExpression)
+            h = h.replacingOccurrences(of: "\n", with: "<br>")
+            parts.append(parts.isEmpty ? "<div class=main>\(h)</div>" : "<div class=f><span class=n>\(name)</span>\(h)</div>")
+        }
+        for img in smp["images"].arr.map(\.str) { parts.append("<img src=\"\(img)\">") }
+        return parts.joined()
     }
 
     /// The description's HTML as plain text (paragraphs and line breaks kept).
@@ -443,6 +465,57 @@ enum SharedBrowser {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(600))
             if pages == 0 { Core.watchShared = false; Core.shared.cmd(["cmd": "shared_close"]) }
+        }
+    }
+}
+
+/// A small HTML card that takes the height of its content (for the samples of a shared deck).
+struct SampleCard: View {
+    let html: String
+    @State private var height: CGFloat = 80
+    var body: some View {
+        AutoHeightWeb(html: html, height: $height).frame(height: height)
+    }
+}
+
+struct AutoHeightWeb: UIViewRepresentable {
+    let html: String
+    @Binding var height: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.scrollView.isScrollEnabled = false
+        w.navigationDelegate = context.coordinator
+        return w
+    }
+    func updateUIView(_ w: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        let key = html + (scheme == .dark ? "d" : "l")
+        guard context.coordinator.last != key else { return }
+        context.coordinator.last = key
+        let ink = scheme == .dark ? "#f2f2f7" : "#1c1c1e"
+        w.loadHTMLString("""
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>html,body{margin:0;padding:0;background:transparent;color:\(ink);font:-apple-system-body;font-size:16px;word-wrap:break-word}
+        .main{font-size:26px;font-weight:600;margin-bottom:8px}.f{margin:4px 0}.n{display:block;font-size:11px;opacity:.55}
+        rt{font-size:.5em;opacity:.8}img{max-width:100%;height:auto;border-radius:8px;margin-top:8px;display:block}</style>
+        </head><body>\(html)</body></html>
+        """, baseURL: nil)
+    }
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var parent: AutoHeightWeb
+        var last = ""
+        init(_ p: AutoHeightWeb) { parent = p }
+        func webView(_ w: WKWebView, didFinish _: WKNavigation!) { measure(w); DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.measure(w) } }
+        private func measure(_ w: WKWebView) {
+            w.evaluateJavaScript("document.body.scrollHeight") { v, _ in
+                if let h = v as? CGFloat, h > 0 { DispatchQueue.main.async { self.parent.height = h } }
+                else if let n = v as? NSNumber { DispatchQueue.main.async { self.parent.height = CGFloat(truncating: n) } }
+            }
         }
     }
 }

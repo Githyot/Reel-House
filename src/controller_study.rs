@@ -76,6 +76,7 @@ impl Core {
         if !self.study.decks.iter().any(|d| d.id == did) {
             return;
         }
+        self.jlab_auto(did);
         let now = Self::now_secs();
         self.study.roll_day(now);
         let card = self.study.next_card(did, now);

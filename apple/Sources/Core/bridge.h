@@ -52,6 +52,7 @@ typedef int (*rh_page_upscale_fn)(const char *input, const char *output, const c
 void rh_set_page_upscaler(rh_page_upscale_fn f);
 // IP protection (src/privacy.rs): the local gateway's port when the app's traffic must go through it, else 0.
 int rh_privacy_port(void);
+int rh_privacy_heal(void);
 char *rh_tr(const char *lang, const char *text);
 // Research mode's ad blocker: 1 when a request of a page should be cancelled (any thread; kind "script", "image"...).
 int rh_adblock_check(const char *url, const char *source, const char *kind);

@@ -69,6 +69,8 @@ pub struct NoteData {
 #[derive(Clone, Debug, Default)]
 pub struct Jlab {
     pub decks: Vec<i64>,
+    /// decks already looked at once for the Jlab note type (turned on by themselves then; never again after)
+    pub seen: Vec<i64>,
     pub settings: Settings,
     pub notes: HashMap<i64, NoteData>,
     /// the note data before the last answer, for Undo (not saved)
@@ -114,7 +116,13 @@ impl Jlab {
             let looks = v.get("looks").items().iter().map(|l| Look { word: l.get("word").str(), reading: l.get("reading").str(), meaning: l.get("meaning").str() }).collect();
             notes.insert(nid, NoteData { phase: v.get("phase").as_i64().unwrap_or(0).clamp(0, 2) as u8, cloze: v.get("cloze").str(), looks });
         }
-        Jlab { decks: j.get("decks").items().iter().filter_map(|x| x.as_i64()).collect(), settings, notes, undo: None }
+        Jlab {
+            decks: j.get("decks").items().iter().filter_map(|x| x.as_i64()).collect(),
+            seen: j.get("seen").items().iter().filter_map(|x| x.as_i64()).collect(),
+            settings,
+            notes,
+            undo: None,
+        }
     }
 
     pub fn to_json(&self) -> Json {
@@ -131,6 +139,7 @@ impl Jlab {
             .collect();
         Json::obj(vec![
             ("decks", Json::Arr(self.decks.iter().map(|d| (*d).into()).collect())),
+            ("seen", Json::Arr(self.seen.iter().map(|d| (*d).into()).collect())),
             (
                 "settings",
                 Json::obj(vec![
@@ -946,4 +955,16 @@ mod tests {
         let first: Vec<u32> = o.iter().take(50).filter_map(|c| crate::kanji::info(*c)).map(|k| k.jlpt).collect();
         assert!(first.iter().all(|&j| j == 5));
     }
+}
+
+/// A note type made for the "Japanese like a breeze" add-on (its name or its card templates name it).
+pub fn looks_like_jlab(model_name: &str, templates: &[(&str, &str)]) -> bool {
+    let n = model_name.to_lowercase();
+    if n.contains("jlab") || n.contains("like a breeze") {
+        return true;
+    }
+    templates.iter().any(|(q, a)| {
+        let t = format!("{} {}", q, a).to_lowercase();
+        t.contains("japanese-like-a-breeze") || t.contains("jlab")
+    })
 }

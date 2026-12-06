@@ -155,6 +155,9 @@ impl Core {
                 self.art = load_art(&dir);
                 self.downloads = downloads::load(&dir);
                 self.novel_installed = Core::load_novels(&dir, &dir).1;
+                // the manga extensions of the backup: installed again when the extension server lists them
+                self.restore_exts = true;
+                self.suwayomi_list_exts();
                 self.events.push(Event::NovelPlugins);
                 // the profiles of the backup, and every list of the one that was in use when it was made (library,
                 // favourites, history, Images and Text shelves, the Study collection, knowledge.md, Learn…)

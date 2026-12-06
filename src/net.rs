@@ -26,6 +26,8 @@ impl UreqHttp {
             return self.agent.clone();
         }
         // IP protection: every request to another computer goes through the gateway (never straight: kill switch)
+        #[cfg(target_os = "ios")]
+        crate::privacy::heal();
         if let Some(proxy) = crate::privacy::http_proxy() {
             let mut g = self.guarded.lock().unwrap_or_else(|p| p.into_inner());
             if g.as_ref().map(|(p, _)| p != &proxy).unwrap_or(true) {

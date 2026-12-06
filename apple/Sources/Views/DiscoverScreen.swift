@@ -389,7 +389,7 @@ struct NoticesSheet: View {
                 ToolbarItem(placement: .bottomBar) { Button(T("Clear all"), role: .destructive) { core.cmd(["cmd": "clear_all_notices"]) } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .glassSheet([.medium, .large])
     }
 }
 
@@ -449,7 +449,7 @@ struct TasksButton: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(T("Done")) { open = false } } }
             }
-            .presentationDetents([.medium, .large])
+            .glassSheet([.medium, .large])
         }
     }
 }

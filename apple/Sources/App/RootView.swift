@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum AppTab: Hashable { case discover, library, more, search }
+enum AppTab: Hashable { case discover, library, updates, history, more, search }
 
 /// The app's frame: Apple's own tab bar (Liquid Glass on iOS 26), the player over everything while it plays, the
 /// toasts, and the layout grid when asked for.
@@ -33,11 +33,23 @@ struct RootView: View {
                 default: LibraryScreen()
                 }
             }
+            // Images and Text (HP 2026-12-06, as other readers): Updates and History are tabs; their search is
+            // Explore's, which asks every source (five tabs is what the bar holds without a "More" overflow)
+            if core.mode == "images" || core.mode == "text" {
+                Tab(T("Updates"), systemImage: "bell.badge.fill", value: AppTab.updates) {
+                    if core.mode == "text" { MangaUpdatesTab(shelf: .novel).id("text-updates") } else { MangaUpdatesTab() }
+                }
+                Tab(T("History"), systemImage: "clock.arrow.circlepath", value: AppTab.history) {
+                    if core.mode == "text" { MangaHistoryTab(shelf: .novel).id("text-history") } else { MangaHistoryTab() }
+                }
+            }
             Tab(T("More"), systemImage: "ellipsis.circle.fill", value: AppTab.more) {
                 MoreScreen()
             }
-            Tab(value: AppTab.search, role: .search) {
-                SearchScreen()
+            if core.mode != "images" && core.mode != "text" {
+                Tab(value: AppTab.search, role: .search) {
+                    SearchScreen()
+                }
             }
         }
         .modifier(MinimizingTabBar())
@@ -193,5 +205,16 @@ extension Color {
         guard h.count == 6 || h.count == 8, let v = UInt64(h, radix: 16) else { return nil }
         let rgb = h.count == 8 ? v & 0xFFFFFF : v
         self.init(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
+    }
+}
+
+extension View {
+    /// A sheet that stays see-through glass at every height (HP, 2026-12-06: iOS turns a sheet pulled to full
+    /// height white and opaque). Lists and forms inside drop their own solid background so the glass shows.
+    func glassSheet(_ detents: Set<PresentationDetent>) -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .presentationDetents(detents)
+            .presentationBackground(.ultraThinMaterial)
     }
 }

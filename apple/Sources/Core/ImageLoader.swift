@@ -1,4 +1,5 @@
 import ImageIO
+import Network
 import SwiftUI
 import UIKit
 
@@ -23,10 +24,9 @@ final class ImageLoader: @unchecked Sendable {
         cfg.requestCachePolicy = .returnCacheDataElseLoad
         cfg.timeoutIntervalForRequest = 30
         cfg.httpMaximumConnectionsPerHost = 6
-        if port > 0 {
-            cfg.connectionProxyDictionary = [
-                "SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": port,
-            ]
+        // the SOCKS keys of connectionProxyDictionary are macOS ones; iOS takes the gateway as a proxy configuration
+        if port > 0, let p = NWEndpoint.Port(rawValue: UInt16(port)) {
+            cfg.proxyConfigurations = [ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: p))]
         }
         return URLSession(configuration: cfg)
     }

@@ -73,6 +73,10 @@ impl Core {
             item.videos.clear();
             item.poster = self.poster_for(m);
             self.favorites.insert(0, item);
+            // a favourite goes to the library too (HP, 2026-12-06); taking the heart off leaves it there
+            if !self.in_library(&m.id) {
+                self.toggle_library(m);
+            }
         }
         let _ = settings::save_list(&self.profile_dir, "favorites.json", &self.favorites);
         self.keep_open_info();

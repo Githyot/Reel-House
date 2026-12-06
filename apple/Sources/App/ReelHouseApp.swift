@@ -5,6 +5,7 @@ struct ReelHouseApp: App {
     init() {
         Core.shared.start()
         Notifier.shared.start()
+        KeyboardDone.start()
     }
 
     var body: some Scene {

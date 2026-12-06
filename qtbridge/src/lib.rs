@@ -2241,6 +2241,10 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
             "manga_mark_all" => c.manga_mark_all(j.get("read").as_bool().unwrap_or(true)),
             "manga_mark_before" => c.manga_mark_before(&j.get("id").str()),
             "manga_refresh_library" => c.manga_refresh_library(),
+            // History: {seriesId} takes one series out, none clears it all
+            "manga_history_remove" => c.shelf_history_remove(false, &j.get("seriesId").str()),
+            "novel_history_remove" => c.shelf_history_remove(true, &j.get("seriesId").str()),
+            "novel_refresh_library" => c.novel_refresh_library(),
             // the Images mode was shown: the server of the app is started (or the one of the user is asked) and the library looked at
             "suwayomi_enter" => {
                 if !c.suwayomi_ready() || (c.manga_sources.is_empty() && c.suwayomi_status.is_empty()) {
@@ -2740,6 +2744,33 @@ pub unsafe extern "C" fn rh_state(b: *mut Bridge, name: *const c_char) -> *mut c
         // Research mode: "browser", "browser:address", "browser:frame" (its lists are read from disk on first use)
         if name.starts_with("browser") {
             return guard.0.browser_json(&name);
+        }
+        // "updates:manga" / "updates:novel": the new chapters of the library (the Apple app's Updates tab)
+        if let Some(which) = name.strip_prefix("updates:") {
+            let c = &guard.0;
+            let mut j = c.chapter_updates(which == "novel");
+            if which != "novel" {
+                let srv = c.suwayomi_server();
+                if let Json::Obj(m) = &mut j {
+                    for (k, v) in m.iter_mut() {
+                        if k == "items" {
+                            if let Json::Arr(items) = v {
+                                for it in items.iter_mut() {
+                                    let cover = it.get("series").get("cover").str();
+                                    if let Json::Obj(o) = it {
+                                        for (k2, v2) in o.iter_mut() {
+                                            if k2 == "series" {
+                                                v2.set("cover", s(&local_cover(&srv, &cover)));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return j;
         }
         let c = &guard.0;
         match name.as_str() {
@@ -3536,6 +3567,14 @@ mod pad {
 /// the application's SOCKS5 proxy (pictures, QML), the research browser as its proxy server.
 #[no_mangle]
 pub extern "C" fn rh_privacy_port() -> c_int {
+    reelhouse::privacy::qt_port() as c_int
+}
+
+/// iPhone, back from the background: opens IP protection's gateway again if iOS closed it; returns the port the
+/// pictures must use (as rh_privacy_port).
+#[no_mangle]
+pub extern "C" fn rh_privacy_heal() -> c_int {
+    let _ = std::panic::catch_unwind(reelhouse::privacy::heal);
     reelhouse::privacy::qt_port() as c_int
 }
 

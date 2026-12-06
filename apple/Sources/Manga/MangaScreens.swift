@@ -98,12 +98,18 @@ struct MangaExploreScreen: View {
     @State private var path: [MangaRoute] = []
     @State private var query = ""
     @State private var what = "popular"
+    @State private var global = false
     private var core: Core { Core.shared }
 
     var body: some View {
         NavigationStack(path: $path) {
             let list = shelf.root["list"]
             let items = list["items"].arr.map(Series.init)
+            Group {
+            if global {
+                // the search goes to every source, answers grouped by source (HP 2026-12-06)
+                SourceSearchResults(shelf: shelf, path: $path)
+            } else {
             CoverGrid(items: items, shelf: shelf, path: $path) {
                 if list["loading"].bool {
                     ProgressView().frame(maxWidth: .infinity).padding(.bottom, 24)
@@ -122,9 +128,19 @@ struct MangaExploreScreen: View {
                     }
                 }
             }
+            }
+            }
             .navigationTitle(T("Explore"))
-            .searchable(text: $query, prompt: T("Search this source"))
-            .onSubmit(of: .search) { core.cmd(["cmd": shelf.cmd("browse"), "what": "search", "text": query]) }
+            .searchable(text: $query, prompt: shelf == .manga ? T("Search every extension") : T("Search every plugin"))
+            .onSubmit(of: .search) {
+                let q = query.trimmingCharacters(in: .whitespaces)
+                guard !q.isEmpty else { return }
+                global = true
+                core.cmd(["cmd": shelf.cmd("search_all"), "text": q, "sources": shelf.searchIds])
+            }
+            .onChange(of: query) { _, q in
+                if q.isEmpty && global { global = false; core.cmd(["cmd": shelf.cmd("search_all_close")]) }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { SourceMenu(shelf: shelf) }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -213,10 +229,6 @@ struct MangaLibraryScreen: View {
             .navigationTitle(T("Library"))
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: T("Search the library"))
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { MangaHistoryScreen(shelf: shelf, path: $path) } label: { Image(systemName: "clock.arrow.circlepath") }
-                        .accessibilityLabel(T("History"))
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if shelf == .manga {
@@ -326,45 +338,187 @@ struct MangaLibraryScreen: View {
     }
 }
 
-/// What was read, by day, newest first, with a search (Qt history page).
+/// What was read, by day, newest first, with a search (Qt history page). A tab of its own in the Images and Text
+/// modes (HP 2026-12-06): big covers, the chapter, when; the cover opens the series, "continue" the chapter; a
+/// swipe or the bin takes a line out, the toolbar clears it all.
 struct MangaHistoryScreen: View {
     var shelf: Shelf = .manga
     @Binding var path: [MangaRoute]
     @State private var query = ""
+    @State private var askClear = false
     private var core: Core { Core.shared }
     var body: some View {
         let all = shelf.root["history"].arr.filter { query.isEmpty || $0["title"].str.localizedCaseInsensitiveContains(query) }
-        let days = Dictionary(grouping: all) { Date(timeIntervalSince1970: $0["at"].num).formatted(date: .complete, time: .omitted) }
-        let order = all.map { Date(timeIntervalSince1970: $0["at"].num).formatted(date: .complete, time: .omitted) }
-        let uniq = order.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let day = { (h: JSON) in Date(timeIntervalSince1970: h["at"].num).formatted(date: .complete, time: .omitted) }
+        let days = Dictionary(grouping: all, by: day)
+        let uniq = all.map(day).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         List {
-            if all.isEmpty { AraraEmpty(mood: "sleep", title: T("Nothing read yet")) }
+            if all.isEmpty {
+                AraraEmpty(mood: "sleep", title: query.isEmpty ? T("Nothing read yet") : T("Nothing found"))
+                    .listRowBackground(Color.clear)
+            }
             ForEach(uniq, id: \.self) { d in
                 Section(d) {
                     ForEach(days[d] ?? [], id: \.self) { h in
-                        Button {
-                            core.openSeries(Series(json: .object(["id": .string(h["seriesId"].str), "title": .string(h["title"].str), "cover": .string(h["cover"].str)])), shelf: shelf, path: $path)
-                        } label: {
-                            HStack(spacing: 12) {
-                                RemoteImage(url: h["cover"].url, placeholder: Color.gray.opacity(0.25))
-                                    .frame(width: 44, height: 64).clipShape(RoundedRectangle(cornerRadius: 6))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(h["title"].str).font(.subheadline.weight(.semibold)).lineLimit(2)
-                                    Text(h["label"].str).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                Spacer(minLength: 0)
-                                Text(Date(timeIntervalSince1970: h["at"].num).formatted(date: .omitted, time: .shortened))
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            .frame(minHeight: Grid.touch)
-                        }
-                        .foregroundStyle(.primary)
+                        HistoryRow(h: h, shelf: shelf, path: $path)
+                            .swipeActions { Button(role: .destructive) { remove(h) } label: { Label(T("Remove"), systemImage: "trash") } }
                     }
                 }
             }
         }
         .navigationTitle(T("History"))
-        .searchable(text: $query)
+        .searchable(text: $query, prompt: T("Search the history"))
+        .toolbar {
+            if !shelf.root["history"].arr.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { askClear = true } label: { Image(systemName: "trash") }.accessibilityLabel(T("Clear the history"))
+                }
+            }
+        }
+        .confirmationDialog(T("Clear the history"), isPresented: $askClear) {
+            Button(T("Clear the history"), role: .destructive) { core.cmd(["cmd": shelf.cmd("history_remove")]) }
+        }
+    }
+
+    private func remove(_ h: JSON) { core.cmd(["cmd": shelf.cmd("history_remove"), "seriesId": h["seriesId"].str]) }
+}
+
+private struct HistoryRow: View {
+    let h: JSON
+    let shelf: Shelf
+    @Binding var path: [MangaRoute]
+    private var core: Core { Core.shared }
+    private var series: Series { Series(json: .object(["id": .string(h["seriesId"].str), "title": .string(h["title"].str), "cover": .string(h["cover"].str)])) }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button { core.openSeries(series, shelf: shelf, path: $path) } label: {
+                HStack(spacing: 12) {
+                    RemoteImage(url: h["cover"].url, placeholder: Color.gray.opacity(0.25))
+                        .frame(width: 60, height: 90).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(h["title"].str).font(.subheadline.weight(.semibold)).lineLimit(2)
+                        Text(h["label"].str).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        Text(Date(timeIntervalSince1970: h["at"].num).formatted(date: .omitted, time: .shortened))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                AutoRead.chapter = h["chapterId"].str
+                core.openSeries(series, shelf: shelf, path: $path)
+            } label: { Image(systemName: "play.fill").frame(width: Grid.touch, height: Grid.touch) }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(T("Continue"))
+            Button(role: .destructive) { core.cmd(["cmd": shelf.cmd("history_remove"), "seriesId": h["seriesId"].str]) } label: {
+                Image(systemName: "trash").frame(width: Grid.touch, height: Grid.touch)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(T("Remove"))
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// History as a tab (its own navigation).
+struct MangaHistoryTab: View {
+    var shelf: Shelf = .manga
+    @State private var path: [MangaRoute] = []
+    private var core: Core { Core.shared }
+    var body: some View {
+        NavigationStack(path: $path) {
+            MangaHistoryScreen(shelf: shelf, path: $path)
+                .navigationDestination(for: MangaRoute.self) { r in
+                    if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
+                }
+        }
+        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
+    }
+}
+
+/// Updates (HP 2026-12-06, as other readers have it): the new chapters of the library's series, by day, newest
+/// first; a pull (or the button) asks every source again. A line opens its chapter; the cover opens the series.
+struct MangaUpdatesTab: View {
+    var shelf: Shelf = .manga
+    @State private var path: [MangaRoute] = []
+    @State private var data: JSON = .null
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            let items = data["items"].arr
+            let days = Dictionary(grouping: items) { $0["day"].str }
+            let order = items.map { $0["day"].str }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            List {
+                if data["refreshing"].bool {
+                    HStack(spacing: 8) { ProgressView(); Text(T("Looking for new chapters…")).font(.footnote).foregroundStyle(.secondary) }
+                }
+                if items.isEmpty && !data.isNull {
+                    AraraEmpty(mood: "sleep", title: T("No new chapters"),
+                               message: shelf.root["library"].arr.isEmpty ? T("Add series with + on their page.") : T("Pull down to look again."))
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(order, id: \.self) { d in
+                    Section(dayName(d)) {
+                        ForEach(days[d] ?? [], id: \.self) { u in
+                            let s = Series(json: u["series"])
+                            Button {
+                                AutoRead.chapter = u["chapterId"].str
+                                core.openSeries(s, shelf: shelf, path: $path)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    RemoteImage(url: s.cover, placeholder: Color.gray.opacity(0.25))
+                                        .frame(width: 44, height: 66).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(s.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                                        Text(u["label"].str).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .frame(minHeight: Grid.touch)
+                                .contentShape(Rectangle())
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(T("Updates"))
+            .refreshable { refresh() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { refresh() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel(T("Look for new chapters"))
+                }
+            }
+            .navigationDestination(for: MangaRoute.self) { r in
+                if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
+            }
+        }
+        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
+        .task(id: "\(shelf.root["library"].arr.map { $0["unread"].int })") { await load() }
+        .onAppear { refresh() }
+        // while the sources are asked, look again every few seconds
+        .task(id: data["refreshing"].bool) {
+            while data["refreshing"].bool && !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                await load()
+            }
+        }
+    }
+
+    private func refresh() {
+        core.cmd(["cmd": shelf.cmd("refresh_library")]) { _ in Task { await load() } }
+    }
+    private func load() async { data = await core.state("updates:" + (shelf == .manga ? "manga" : "novel")) }
+    private func dayName(_ d: String) -> String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+        guard let date = f.date(from: d) else { return d }
+        if Calendar.current.isDateInToday(date) { return T("Today") }
+        if Calendar.current.isDateInYesterday(date) { return T("Yesterday") }
+        return date.formatted(date: .complete, time: .omitted)
     }
 }
 
@@ -496,5 +650,15 @@ struct SeriesScreen: View {
         // the series page has its own bottom bar (Read): the tab bar steps aside, as on the title page of a video
         .toolbar(.hidden, for: .tabBar)
         .overlay { if v.isNull { ProgressView() } }
+        // a chapter picked in Updates or History opens as soon as the series' chapters are in
+        .task(id: chapters.count) {
+            guard !AutoRead.chapter.isEmpty, chapters.contains(where: { $0["id"].str == AutoRead.chapter }) else { return }
+            let c = AutoRead.chapter
+            AutoRead.chapter = ""
+            core.cmd(["cmd": shelf.cmd("read"), "id": c])
+        }
     }
 }
+
+/// The chapter to open once its series page has its chapters (Updates, History: "continue here").
+@MainActor enum AutoRead { static var chapter = "" }

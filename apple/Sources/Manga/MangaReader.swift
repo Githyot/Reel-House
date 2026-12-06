@@ -113,7 +113,7 @@ struct MangaReaderScreen: View {
         .onChange(of: core.g["reader_translate"].str) { _, _ in trIds = [:]; wantText(page); translateRead() }
         .onChange(of: core.g["reader_ocr"].bool) { _, _ in wantText(page) }
         .onAppear { wantText(page) }
-        .sheet(item: $sheet) { s in BubbleSheetView(sheet: s).presentationDetents([.medium, .large]) }
+        .sheet(item: $sheet) { s in BubbleSheetView(sheet: s).glassSheet([.medium, .large]) }
     }
 
     /// Asks the core to read the page on screen, the one before and the next two (once each).

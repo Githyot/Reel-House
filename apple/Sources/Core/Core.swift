@@ -106,6 +106,8 @@ final class Core {
         // back from the background: iOS closed the app's listening sockets while it was suspended
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in Core.shared.reopenExtensionHost(); Core.shared.hello() }
+            // IP protection's gateway too (covers and plugins went through a closed port: all refused)
+            DispatchQueue.global(qos: .userInitiated).async { ImageLoader.shared.setProxyPort(Int(rh_privacy_heal())) }
         }
         // Arara's reminders start once the core knows the time zone and language (notify_study.rs), as in the Qt app
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Core.shared.hello() }
@@ -242,7 +244,7 @@ final class Core {
                 case "net": want.insert("net")
                 case "downloads": want.insert("detail")
                 case "info": want.insert("prefs"); others.append(e)
-                case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings"])
+                case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings", "manga", "study", "profiles"]); if Core.watchLearn { want.insert("learn") }
                 default: others.append(e)
                 }
             }
