@@ -63,7 +63,8 @@ final class GridAuditTests: XCTestCase {
         }
         // the other modes (HP 2026-12-04: every function of the Qt app): Images, Text and Study, each on the grid
         for (mode, names) in [("imagens", ["Images", "Imagens", "Imágenes"]), ("texto", ["Text", "Texto"]), ("estudo", ["Study", "Estudo", "Estudio"])] {
-            let more = app.tabBars.buttons.element(boundBy: 2)
+            // in Images and Text the bar has Updates and History too: More is found by its name
+            let more = moreTab()
             guard more.exists else { break }
             more.tap(); sleep(1)
             let b = app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
@@ -80,6 +81,15 @@ final class GridAuditTests: XCTestCase {
                 audit("estudo-aprender")
                 app.tabBars.buttons.element(boundBy: 0).tap(); sleep(1)
             }
+            if mode != "estudo" {
+                // HP 2026-12-06: Updates and History tabs, as other readers have them
+                for (tabName, names) in [("novidades", ["Updates", "Novidades", "Atualizações", "Novedades"]), ("historico", ["History", "Histórico", "Historial"])] {
+                    let t = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+                    if t.exists { t.tap(); sleep(3); shot("10-\(mode)-\(tabName)"); audit("\(mode)-\(tabName)") }
+                    else { faults.append("mode \(mode): no \(tabName) tab") }
+                }
+                app.tabBars.buttons.element(boundBy: 0).tap(); sleep(1)
+            }
             if mode != "estudo" && ext.exists {
                 ext.tap(); sleep(3)
                 shot("09-\(mode)-fontes")
@@ -89,8 +99,8 @@ final class GridAuditTests: XCTestCase {
             }
         }
         // back to Video for whoever runs next
-        let moreTab = app.tabBars.buttons.element(boundBy: 2)
-        if moreTab.exists { moreTab.tap(); sleep(1) }
+        let more = moreTab()
+        if more.exists { more.tap(); sleep(1) }
         let video = app.buttons.matching(NSPredicate(format: "label IN %@", ["Video", "Vídeo"])).firstMatch
         if video.exists { video.tap(); sleep(2) }
 
@@ -127,6 +137,11 @@ final class GridAuditTests: XCTestCase {
         report.lifetime = .keepAlways
         add(report)
         XCTAssertTrue(faults.isEmpty, "\(faults.count) grid faults")
+    }
+
+    private func moreTab() -> XCUIElement {
+        let byName = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", ["More", "Mais", "Más"])).firstMatch
+        return byName.exists ? byName : app.tabBars.buttons.element(boundBy: 2)
     }
 
     private func shot(_ name: String) {

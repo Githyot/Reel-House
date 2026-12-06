@@ -352,6 +352,7 @@ impl Core {
         self.novel_refreshing = true;
         let ids: Vec<String> = self.novels.library.iter().map(|s| s.id.clone()).take(40).collect();
         let (dir, books) = (self.plugins_dir(), epub::books_dir(&self.profile_dir));
+        let store = self.text_cache();
         self.spawn(move |tx, http| {
             let out = std::sync::Mutex::new(Vec::<(String, u32)>::new());
             let queue = std::sync::Mutex::new(ids);
@@ -359,7 +360,11 @@ impl Core {
                 for _ in 0..3 {
                     sc.spawn(|| loop {
                         let Some(id) = queue.lock().ok().and_then(|mut q| q.pop()) else { break };
-                        if let Ok((_, list)) = novel_details(&http, &dir, &books, &id) {
+                        if let Ok((series, list)) = novel_details(&http, &dir, &books, &id) {
+                            // the copy the series page and the Updates page read
+                            if !list.is_empty() && !id.starts_with(&format!("{}:", epub::PLUGIN)) {
+                                store.put(&format!("series|{}", id), manga::view_to_json(&series, &list));
+                            }
                             if let Ok(mut o) = out.lock() {
                                 o.push((id, list.len() as u32));
                             }
@@ -391,8 +396,9 @@ impl Core {
         }
         if changed {
             self.save_novels();
-            self.events.push(Event::NovelLibrary);
         }
+        // also unchanged: the Updates page stops showing "looking for new chapters"
+        self.events.push(Event::NovelLibrary);
     }
 
     // ----- books from files -----

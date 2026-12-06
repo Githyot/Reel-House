@@ -11,49 +11,11 @@ struct SourceSearchScreen: View {
     @FocusState private var searching: Bool
     private var core: Core { Core.shared }
 
-    /// The sources of the mode, the chosen languages first (all of them when none matches).
-    private var sourceIds: [String] {
-        let all = shelf.root["sources"].arr
-        let langs = Set(shelf.root["langs"].arr.map { $0.str.lowercased() })
-        let picked = langs.isEmpty ? all : all.filter { langs.contains($0["lang"].str.lowercased()) || langs.contains($0["code"].str.lowercased()) }
-        return (picked.isEmpty ? all : picked).map { $0["id"].str }
-    }
+    private var sourceIds: [String] { shelf.searchIds }
 
     var body: some View {
         NavigationStack(path: $path) {
-            let st = shelf.root["searchAll"]
-            let sources = Dictionary(shelf.root["sources"].arr.map { ($0["id"].str, $0) }, uniquingKeysWith: { a, _ in a })
-            // the sources with titles first, then the ones still looking, then the empty ones, then the failed ones
-            let groups = st["groups"].arr.enumerated().sorted { a, b in
-                func rank(_ g: JSON) -> Int { !g["items"].arr.isEmpty ? 0 : g["loading"].bool ? 1 : g["error"].str.isEmpty ? 2 : 3 }
-                return (rank(a.element), a.offset) < (rank(b.element), b.offset)
-            }.map(\.element)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Grid.rowSpacing) {
-                    if shelf.root["sources"].arr.isEmpty {
-                        AraraEmpty(mood: "sleep", title: T("Nothing here yet"),
-                                   message: shelf == .manga ? T("Add an extension source in Preferences.") : T("Install a plugin in Preferences → Text."))
-                    } else if groups.isEmpty {
-                        AraraEmpty(mood: "idle", title: T("Search"),
-                                   message: shelf == .manga ? T("Every extension is searched; the results come grouped by source.")
-                                                            : T("Every plugin is searched; the results come grouped by source."))
-                    } else {
-                        let found = groups.filter { !$0["items"].arr.isEmpty }.count
-                        let looking = groups.filter { $0["loading"].bool }.count
-                        HStack(spacing: 8) {
-                            if looking > 0 { ProgressView() }
-                            Text(looking > 0 ? T("Searching…") + " \(groups.count - looking)/\(groups.count)"
-                                             : "\(found)/\(groups.count) " + T("sources found titles"))
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                        .pageMargins()
-                        ForEach(groups, id: \.self) { g in
-                            SourceResults(group: g, source: sources[g["source"].str], shelf: shelf, path: $path)
-                        }
-                    }
-                }
-                .padding(.vertical, 16)
-            }
+            SourceSearchResults(shelf: shelf, path: $path)
             .navigationTitle(T("Search"))
             .searchable(text: $query, prompt: shelf == .manga ? T("Search every extension") : T("Search every plugin"))
             .searchFocused($searching)
@@ -113,5 +75,57 @@ private struct SourceResults: View {
                 .scrollClipDisabled()
             }
         }
+    }
+}
+
+extension Shelf {
+    /// The sources of the mode for "search every source": the chosen languages (all of them when none matches).
+    @MainActor var searchIds: [String] {
+        let all = root["sources"].arr
+        let langs = Set(root["langs"].arr.map { $0.str.lowercased() })
+        let picked = langs.isEmpty ? all : all.filter { langs.contains($0["lang"].str.lowercased()) || langs.contains($0["code"].str.lowercased()) }
+        return (picked.isEmpty ? all : picked).map { $0["id"].str }
+    }
+}
+
+/// The answers of "search every source", one section per source (the search tab, Explore's search).
+struct SourceSearchResults: View {
+    let shelf: Shelf
+    @Binding var path: [MangaRoute]
+
+    var body: some View {
+            let st = shelf.root["searchAll"]
+            let sources = Dictionary(shelf.root["sources"].arr.map { ($0["id"].str, $0) }, uniquingKeysWith: { a, _ in a })
+            // the sources with titles first, then the ones still looking, then the empty ones, then the failed ones
+            let groups = st["groups"].arr.enumerated().sorted { a, b in
+                func rank(_ g: JSON) -> Int { !g["items"].arr.isEmpty ? 0 : g["loading"].bool ? 1 : g["error"].str.isEmpty ? 2 : 3 }
+                return (rank(a.element), a.offset) < (rank(b.element), b.offset)
+            }.map(\.element)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Grid.rowSpacing) {
+                    if shelf.root["sources"].arr.isEmpty {
+                        AraraEmpty(mood: "sleep", title: T("Nothing here yet"),
+                                   message: shelf == .manga ? T("Add an extension source in Preferences.") : T("Install a plugin in Preferences → Text."))
+                    } else if groups.isEmpty {
+                        AraraEmpty(mood: "idle", title: T("Search"),
+                                   message: shelf == .manga ? T("Every extension is searched; the results come grouped by source.")
+                                                            : T("Every plugin is searched; the results come grouped by source."))
+                    } else {
+                        let found = groups.filter { !$0["items"].arr.isEmpty }.count
+                        let looking = groups.filter { $0["loading"].bool }.count
+                        HStack(spacing: 8) {
+                            if looking > 0 { ProgressView() }
+                            Text(looking > 0 ? T("Searching…") + " \(groups.count - looking)/\(groups.count)"
+                                             : "\(found)/\(groups.count) " + T("sources found titles"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        .pageMargins()
+                        ForEach(groups, id: \.self) { g in
+                            SourceResults(group: g, source: sources[g["source"].str], shelf: shelf, path: $path)
+                        }
+                    }
+                }
+                .padding(.vertical, 16)
+            }
     }
 }

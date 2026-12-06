@@ -782,6 +782,67 @@ impl Core {
         });
     }
 
+    /// The Updates page (Images and Text modes, HP 2026-12-06): the chapters of the library's series that came after
+    /// the last one read, newest first, from the copies on disk the library check keeps fresh. A series not started
+    /// shows its newest chapter. Each line: the series (to open it), the chapter, its date ("YYYY-MM-DD"; the day of
+    /// the last check when the source gives none).
+    pub fn chapter_updates(&self, novel: bool) -> Json {
+        let (shelf, store) = if novel { (&self.novels, readcache::Store::of(&self.data_dir, "text")) } else { (&self.manga, self.images_cache()) };
+        let now = crate::util::now_unix();
+        let mut rows: Vec<(String, Json)> = Vec::new();
+        for s in &shelf.library {
+            let Some(hit) = store.get(&format!("series|{}", s.id)) else { continue };
+            let Some((_, chapters)) = manga::view_from_json(&hit.data) else { continue };
+            let prog = shelf.progress.get(&s.id);
+            let read = |id: &str| prog.map(|p| p.read.iter().any(|r| r == id)).unwrap_or(false);
+            let last = prog.and_then(|p| chapters.iter().rposition(|c| c.id == p.chapter || p.read.contains(&c.id)));
+            let from = match last {
+                Some(i) => i + 1,
+                None => chapters.len().saturating_sub(1),
+            };
+            let seen = {
+                let (y, m, d, ..) = crate::util::civil(now.saturating_sub(hit.age));
+                format!("{:04}-{:02}-{:02}", y, m, d)
+            };
+            for c in chapters.iter().skip(from).rev().take(20) {
+                if read(&c.id) {
+                    continue;
+                }
+                let day: String = c.published.chars().take(10).collect();
+                let day = if day.len() == 10 { day } else { seen.clone() };
+                rows.push((
+                    day.clone(),
+                    Json::obj(vec![
+                        ("series", manga::series_json(s)),
+                        ("chapterId", c.id.as_str().into()),
+                        ("label", c.label().into()),
+                        ("day", day.into()),
+                    ]),
+                ));
+            }
+        }
+        rows.sort_by(|a, b| b.0.cmp(&a.0));
+        rows.truncate(200);
+        Json::obj(vec![("items", Json::Arr(rows.into_iter().map(|(_, j)| j).collect())), ("refreshing", Json::Bool(if novel { self.novel_refreshing } else { self.manga_refreshing }))])
+    }
+
+    /// History: one series taken out, or all of it (Images and Text modes).
+    pub fn shelf_history_remove(&mut self, novel: bool, series_id: &str) {
+        let st = if novel { &mut self.novels } else { &mut self.manga };
+        if series_id.is_empty() {
+            st.history.clear();
+        } else {
+            st.history.retain(|h| h.series_id != series_id);
+        }
+        if novel {
+            self.save_novels();
+            self.events.push(Event::NovelLibrary);
+        } else {
+            self.save_manga();
+            self.events.push(Event::MangaLibrary);
+        }
+    }
+
     /// The same, at most every half hour: entering the Images mode does not ask every source again each time.
     pub fn manga_refresh_library_due(&mut self) {
         let last = *LAST_LIBRARY_REFRESH.lock().unwrap_or_else(|e| e.into_inner());
@@ -811,8 +872,9 @@ impl Core {
         }
         if changed {
             self.save_manga();
-            self.events.push(Event::MangaLibrary);
         }
+        // also unchanged: the Updates page stops showing "looking for new chapters"
+        self.events.push(Event::MangaLibrary);
     }
 
     // ----- the series page -----
