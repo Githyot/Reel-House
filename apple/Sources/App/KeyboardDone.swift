@@ -1,0 +1,77 @@
+import UIKit
+
+/// Every text box of the app gets a way to put the keyboard away (HP, 2026-12-06): an "OK" bar above the
+/// keyboard, a tap outside the box, and a drag on any scrolling page. Done in UIKit once for the whole app,
+/// so SwiftUI fields, multi-line boxes (UITextView) and fields inside sheets all get it.
+@MainActor
+enum KeyboardDone {
+    private static var started = false
+
+    static func start() {
+        guard !started else { return }
+        started = true
+        // drag a list or page down: the keyboard follows the finger away
+        UIScrollView.appearance().keyboardDismissMode = .interactive
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { n in
+            MainActor.assumeIsolated { attach(n.object as? UITextField) }
+        }
+        nc.addObserver(forName: UITextView.textDidBeginEditingNotification, object: nil, queue: .main) { n in
+            MainActor.assumeIsolated { attach(n.object as? UITextView) }
+        }
+        nc.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { addTapCatcher() }
+        }
+    }
+
+    /// The bar with OK on the right, above the keyboard.
+    private static func bar() -> UIToolbar {
+        let t = UIToolbar(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 44))
+        let ok = UIBarButtonItem(title: T("OK"), style: .done, target: Closer.shared, action: #selector(Closer.close))
+        ok.accessibilityIdentifier = "keyboard-ok"
+        t.items = [UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil), ok]
+        t.sizeToFit()
+        return t
+    }
+
+    private static func attach(_ v: (UIView & UITextInput)?) {
+        guard let v else { return }
+        if let f = v as? UITextField, f.inputAccessoryView == nil { f.inputAccessoryView = bar(); f.reloadInputViews() }
+        if let t = v as? UITextView, t.isEditable, t.inputAccessoryView == nil { t.inputAccessoryView = bar(); t.reloadInputViews() }
+    }
+
+    /// A tap anywhere outside a text box closes the keyboard; the tap still reaches what was tapped.
+    private static func addTapCatcher() {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows where !(w.gestureRecognizers ?? []).contains(where: { $0.name == "keyboard-tap" }) {
+                let tap = UITapGestureRecognizer(target: Closer.shared, action: #selector(Closer.tapped(_:)))
+                tap.name = "keyboard-tap"
+                tap.cancelsTouchesInView = false
+                tap.delegate = Closer.shared
+                w.addGestureRecognizer(tap)
+            }
+        }
+    }
+
+    @MainActor
+    final class Closer: NSObject, UIGestureRecognizerDelegate {
+        static let shared = Closer()
+        @objc func close() {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
+        @objc func tapped(_ g: UITapGestureRecognizer) { close() }
+        // a tap inside a text box (to move the cursor) keeps the keyboard
+        nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            MainActor.assumeIsolated {
+                var v = touch.view
+                while let x = v {
+                    if x is UITextField || x is UITextView { return false }
+                    v = x.superview
+                }
+                return true
+            }
+        }
+        nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
