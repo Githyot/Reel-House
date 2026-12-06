@@ -242,7 +242,7 @@ final class Core {
                 case "net": want.insert("net")
                 case "downloads": want.insert("detail")
                 case "info": want.insert("prefs"); others.append(e)
-                case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings"])
+                case "restored": want.formUnion(["home", "library", "detail", "notices", "prefs", "settings", "manga", "study", "profiles"]); if Core.watchLearn { want.insert("learn") }
                 default: others.append(e)
                 }
             }

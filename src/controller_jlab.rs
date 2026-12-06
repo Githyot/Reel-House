@@ -17,6 +17,34 @@ impl Core {
         self.jlab.is_on(c.did, &name, &|d| self.study.deck_name(d))
     }
 
+    /// The first time a deck is opened: when its cards use the Jlab note type, the mode turns on by itself (the
+    /// cards are made for it; without it they show the add-on's own page). Asked once per deck.
+    pub fn jlab_auto(&mut self, did: i64) {
+        if self.jlab.seen.contains(&did) {
+            return;
+        }
+        self.jlab.seen.push(did);
+        let name = self.study.deck_name(did);
+        let on = self.jlab.is_on(did, &name, &|d| self.study.deck_name(d));
+        let mids: std::collections::HashSet<i64> = self
+            .study
+            .cards
+            .iter()
+            .filter(|c| c.did == did)
+            .filter_map(|c| self.study.notes.iter().find(|n| n.id == c.nid).map(|n| n.mid))
+            .take(50)
+            .collect();
+        let jl = self.study.models.iter().filter(|m| mids.contains(&m.id)).any(|m| {
+            let t: Vec<(&str, &str)> = m.tmpls.iter().map(|t| (t.q.as_str(), t.a.as_str())).collect();
+            jlab::looks_like_jlab(&m.name, &t)
+        });
+        if jl && !on {
+            self.jlab.set_deck(did, true);
+            self.toast("Jlab mode is on for this deck. Turn it off in the deck's menu.");
+        }
+        self.jlab_save();
+    }
+
     /// Turns Jlab mode on or off for a deck (and the decks under it).
     pub fn jlab_deck(&mut self, did: i64, on: bool) {
         if !self.study.decks.iter().any(|d| d.id == did) {

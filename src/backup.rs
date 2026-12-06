@@ -859,6 +859,11 @@ mod tests {
         w("study/knowledge.md", b"# Knowledge\n");
         w("study/learn.json", b"{}");
         w("study/time.json", b"{}");
+        w("study/jlab.json", b"{}");
+        w("extensions-installed.json", b"[]");
+        w("progress.json", b"[]");
+        w("library.json", b"[]");
+        w("favorites.json", b"[]");
         w("study/media/clip.mp4", &[7u8; 50]);
         w("browser/history.json", b"[]");
         w("browser/Cache/data_0", &[0u8; 30]);
@@ -903,7 +908,7 @@ mod tests {
         let a = tmp("plan");
         let url = fake_data(&a);
         let rels: Vec<String> = plan(&a, &[url.clone()], Options { media: true }).into_iter().map(|i| i.rel).collect();
-        for want in ["settings.json", "watched.json", "manga.json", "art/p.jpg", "study/collection.json", "study/knowledge.md", "study/learn.json", "study/time.json", "study/media/clip.mp4", "browser/history.json", "translations/Show [abcd1234]/Ch 1 [00000000].md", "edits/0123.html", "extensions/x/manifest.json", "covers/a.webp"] {
+        for want in ["settings.json", "watched.json", "manga.json", "art/p.jpg", "study/collection.json", "study/knowledge.md", "study/learn.json", "study/time.json", "study/jlab.json", "extensions-installed.json", "progress.json", "library.json", "favorites.json", "study/media/clip.mp4", "browser/history.json", "translations/Show [abcd1234]/Ch 1 [00000000].md", "edits/0123.html", "extensions/x/manifest.json", "covers/a.webp"] {
             assert!(rels.contains(&want.to_string()), "{} missing from {:?}", want, rels);
         }
         assert!(rels.contains(&image_file(&url)));
@@ -940,16 +945,16 @@ mod tests {
         let url = fake_data(&a);
         let dest = a.join("backups").join(file_name(1_760_000_000, PREFIX));
         let s = write_backup(&a, &dest, &[url.clone()], 1_760_000_000, Options::default()).unwrap();
-        assert_eq!(s.files, 15);
+        assert_eq!(s.files, 20);
         assert!(s.size > 0 && dest.exists() && !dest.with_extension("tmp").exists());
         let man = read_manifest(&dest).unwrap();
-        assert_eq!((man.format, man.created, man.files, man.media), (FORMAT, 1_760_000_000, 15, true));
-        assert!(man.sections.iter().any(|(n, f, _)| n == "study" && *f == 4));
+        assert_eq!((man.format, man.created, man.files, man.media), (FORMAT, 1_760_000_000, 20, true));
+        assert!(man.sections.iter().any(|(n, f, _)| n == "study" && *f == 5));
         assert!(man.sections.iter().any(|(n, f, _)| n == "study media" && *f == 1));
         assert!(man.sections.iter().any(|(n, _, _)| n == "browser"));
         let b = tmp("b");
         fs::write(b.join("settings.json"), "{\"old\":true}").unwrap();
-        assert_eq!(restore(&b, &dest).unwrap(), 15);
+        assert_eq!(restore(&b, &dest).unwrap(), 20);
         assert_eq!(fs::read_to_string(b.join("settings.json")).unwrap(), "{\"x\":1}");
         assert_eq!(fs::read_to_string(b.join("watched.json")).unwrap(), "[\"tt1:1:1\"]");
         assert_eq!(fs::read(b.join("study/media/clip.mp4")).unwrap(), vec![7u8; 50]);

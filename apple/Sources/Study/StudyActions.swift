@@ -190,17 +190,38 @@ struct StudyTrashScreen: View {
 struct JlabCardView: View {
     let jlab: JSON
     let shown: Bool
+    @State private var settings = false
     private var core: Core { Core.shared }
+    private var reading: Bool { jlab["phase"].int >= 1 }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                // the step (listen first, then read) and the quick level of reading help, as in Qt
+                HStack(spacing: 8) {
+                    Text(reading ? "📖 " + T("Reading") : "🎧 " + T("Listening"))
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 12).frame(minHeight: 28)
+                        .background(reading ? Color.accentColor.opacity(0.3) : Color(.secondarySystemFill), in: Capsule())
+                    Spacer()
+                    Button { settings = true } label: { Image(systemName: "gearshape").frame(width: Grid.touch, height: Grid.touch) }
+                        .accessibilityLabel(T("Jlab settings…"))
+                }
+                Picker(T("Reading help"), selection: Binding(get: { jlab["level"].int }, set: { v in
+                    core.cmd(["cmd": "jlab_set", "key": reading ? "read" : "listen", "value": v])
+                })) {
+                    Text("romaji").tag(0); Text("かな").tag(1); Text("漢+か").tag(2); Text("ふり").tag(3)
+                }
+                .pickerStyle(.segmented)
                 if jlab["showText"].isNull || jlab["showText"].bool {
                     WrapLayout(spacing: 4) {
                         ForEach(Array(jlab["tokens"].arr.enumerated()), id: \.offset) { _, t in tile(t) }
                     }
                 } else {
                     Label(T("Listen, then show the answer"), systemImage: "ear").font(.title3).foregroundStyle(.secondary)
+                }
+                if !jlab["readOk"].isNull && !jlab["readOk"].bool && jlab["level"].int != 3 && (jlab["showText"].isNull || jlab["showText"].bool) {
+                    Text(T("No reading for this sentence: look a word up to get one.")).font(.footnote).foregroundStyle(.orange)
                 }
                 if !shown && jlab["gapOn"].bool, let h = jlab["hint"].text, !h.isEmpty {
                     Text(T("Hint") + ": " + h).font(.subheadline).foregroundStyle(.secondary)
@@ -238,6 +259,7 @@ struct JlabCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(isPresented: $settings) { JlabSettingsSheet() }
     }
 
     @ViewBuilder private func tile(_ t: JSON) -> some View {
@@ -260,5 +282,50 @@ struct JlabCardView: View {
         }
         .buttonStyle(.plain)
         .disabled(punct)
+    }
+}
+
+/// Jlab settings (Qt's JlabSettings): reading help for each kind of card and the dictionary, which kana count as
+/// known, how many kanji are known (no furigana on them), and after how many days a sentence retires.
+struct JlabSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private var core: Core { Core.shared }
+    private let levels = [(0, "Romaji"), (1, "Kana"), (2, "Kana + known kanji"), (3, "Kanji + furigana")]
+
+    var body: some View {
+        let j = core.study["jlab"]
+        NavigationStack {
+            Form {
+                Section {
+                    Picker(T("Reading help on listening cards"), selection: bind("listen", j["listen"].int)) { ForEach(levels, id: \.0) { Text(T($0.1)).tag($0.0) } }
+                    Toggle(T("Show the sentence on listening cards"), isOn: Binding(get: { j["listenText"].isNull || j["listenText"].bool },
+                                                                                     set: { core.cmd(["cmd": "jlab_set", "key": "listen_text", "value": $0]) { _ in Core.shared.refresh(["study"]) } }))
+                    Picker(T("Reading help on reading cards"), selection: bind("read", j["read"].isNull ? 3 : j["read"].int)) { ForEach(levels, id: \.0) { Text(T($0.1)).tag($0.0) } }
+                    Picker(T("Reading help in the dictionary"), selection: bind("dict", j["dict"].isNull ? 1 : j["dict"].int)) { ForEach(levels, id: \.0) { Text(T($0.1)).tag($0.0) } }
+                }
+                Section {
+                    Picker(T("Kana you know"), selection: Binding(get: { j["kana"].text ?? "none" }, set: { v in
+                        core.cmd(["cmd": "jlab_set", "key": "kana", "value": v]) { _ in Core.shared.refresh(["study"]) }
+                    })) {
+                        Text(T("None")).tag("none"); Text(T("Hiragana")).tag("hiragana"); Text(T("Hiragana and katakana")).tag("all"); Text(T("The ones learned in Learn")).tag("learned")
+                    }
+                    Stepper(T("Kanji you know") + ": \(j["kanji"].int)", value: Binding(get: { j["kanji"].int }, set: { v in
+                        core.cmd(["cmd": "jlab_set", "key": "kanji", "value": v]) { _ in Core.shared.refresh(["study"]) }
+                    }), in: 0...max(10, j["kanjiMax"].int), step: 50)
+                    Stepper(T("A sentence retires after") + " \(j["retireDays"].int) " + T("days"), value: Binding(get: { max(1, j["retireDays"].int) }, set: { v in
+                        core.cmd(["cmd": "jlab_set", "key": "retire_days", "value": v]) { _ in Core.shared.refresh(["study"]) }
+                    }), in: 1...365)
+                } footer: {
+                    Text(T("Counted from JLPT N5 up to N1, fewer strokes first. Known kanji show without furigana."))
+                }
+            }
+            .navigationTitle(T("Jlab mode"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(T("Done")) { dismiss() } } }
+        }
+    }
+
+    private func bind(_ key: String, _ cur: Int) -> Binding<Int> {
+        Binding(get: { cur }, set: { v in core.cmd(["cmd": "jlab_set", "key": key, "value": v]) { _ in Core.shared.refresh(["study"]) } })
     }
 }

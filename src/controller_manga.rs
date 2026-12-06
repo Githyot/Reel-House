@@ -514,6 +514,26 @@ impl Core {
         self.spawn(move |tx, http| send(tx, Msg::SuwayomiExts(suwayomi::extensions(&*http, &srv))));
     }
 
+    /// The installed manga extensions are written to `extensions-installed.json` (part of the backup: the
+    /// extension server's own folder is not). After a restore, the ones missing here are installed again.
+    pub(super) fn keep_installed_exts(&mut self) {
+        let file = self.data_dir.join("extensions-installed.json");
+        if self.restore_exts {
+            self.restore_exts = false;
+            let want: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| crate::json::Json::parse(&t).ok()).map(|j| j.strings()).unwrap_or_default();
+            let todo: Vec<String> = self.suwayomi_exts.iter().filter(|e| !e.installed && want.contains(&e.pkg)).map(|e| e.pkg.clone()).collect();
+            if !todo.is_empty() {
+                crate::debug::log("backup", &format!("restoring {} extensions", todo.len()));
+                self.suwayomi_install_many(todo);
+            }
+            return;
+        }
+        let have: Vec<crate::json::Json> = self.suwayomi_exts.iter().filter(|e| e.installed).map(|e| e.pkg.as_str().into()).collect();
+        if !self.suwayomi_exts.is_empty() {
+            let _ = std::fs::write(&file, crate::json::Json::Arr(have).dump());
+        }
+    }
+
     pub(super) fn on_suwayomi_exts(&mut self, r: Result<Vec<suwayomi::Extension>, String>) {
         crate::debug::log("suwayomi", &match &r {
             Ok(l) => format!("{} extensions offered", l.len()),
@@ -525,6 +545,7 @@ impl Core {
                 self.suwayomi_status = format!("{} extensions offered by the repositories.", l.len());
                 self.suwayomi_exts = l;
                 self.pack_install_exts();
+                self.keep_installed_exts();
             }
             Err(e) => {
                 // the extensions of a pasted pack are still to install: the host may not have been up yet (it boots

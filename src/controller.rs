@@ -716,6 +716,8 @@ pub struct Core {
     pub dl_pick: Option<DlPick>,
     dl_gen: u64,
     backup_busy: bool,
+    /// after a restored backup: the manga extensions it had are installed again once the server lists them
+    restore_exts: bool,
     /// The online copy of the backup while the app runs (sign-in, uploads, the list of backups online).
     pub cloud: crate::cloud::Live,
     /// The update of the app (controller_update.rs).
@@ -1805,6 +1807,7 @@ impl Core {
             dl_pick: None,
             dl_gen: 0,
             backup_busy: false,
+            restore_exts: false,
             cloud: crate::cloud::Live::default(),
             update: UpdateLive::default(),
             browser: crate::browser::Browser::with_lists(data_dir2.join("browser"), pdir.join("browser")),
