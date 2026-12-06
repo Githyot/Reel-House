@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 /// A manga / comic series as the core describes it (id, title, cover, description, status, year, tags, authors).
 struct Series: Identifiable, Hashable {
@@ -9,7 +10,7 @@ struct Series: Identifiable, Hashable {
     var cover: URL? { json["cover"].url }
 }
 
-enum MangaRoute: Hashable { case series(id: String), updates, history }
+enum MangaRoute: Hashable { case series(id: String), updates, history, marks }
 
 /// The Images mode (manga, comics) and the Text mode (novels) share their pages: the same shapes in the core, under
 /// `manga` and `manga.novels`, with commands named manga_… and novel_….
@@ -268,6 +269,7 @@ struct MangaLibraryScreen: View {
                         Section {
                             Button { go(.updates) } label: { Label(T("Updates"), systemImage: "bell.badge") }
                             Button { go(.history) } label: { Label(T("History"), systemImage: "clock.arrow.circlepath") }
+                            Button { go(.marks) } label: { Label(T("Highlights"), systemImage: "highlighter") }
                         }
                         Section {
                             Button { options = false; core.cmd(["cmd": shelf.cmd("refresh_library")]) } label: { Label(T("Check for new chapters"), systemImage: "arrow.clockwise") }
@@ -313,6 +315,7 @@ struct MangaLibraryScreen: View {
                 case .series(let id): SeriesScreen(id: id, shelf: shelf, path: $path)
                 case .updates: MangaUpdatesScreen(shelf: shelf, path: $path)
                 case .history: MangaHistoryScreen(shelf: shelf, path: $path)
+                case .marks: MarksScreen(shelf: shelf, path: $path)
                 }
             }
             .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
@@ -691,6 +694,66 @@ struct SeriesScreen: View {
     }
 }
 
+/// Highlights (HP 2026-12-06): the passages marked in the reader, by title, newest first; a tap opens the chapter
+/// exactly at the passage; a swipe takes one out.
+struct MarksScreen: View {
+    let shelf: Shelf
+    @Binding var path: [MangaRoute]
+    @State private var marks: [JSON] = []
+    @State private var query = ""
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        let mine = marks.filter { ($0["kind"].str == "manga") == (shelf == .manga) }
+            .filter { query.isEmpty || $0["text"].str.localizedCaseInsensitiveContains(query) || $0["title"].str.localizedCaseInsensitiveContains(query) }
+        let titles = mine.map { $0["title"].str }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        List {
+            if mine.isEmpty {
+                AraraEmpty(mood: "sleep", title: query.isEmpty ? T("No highlights yet") : T("Nothing found"),
+                           message: query.isEmpty ? T("Hold a paragraph in the reader to highlight it.") : "")
+                    .listRowBackground(Color.clear)
+            }
+            ForEach(titles, id: \.self) { t in
+                Section(t) {
+                    ForEach(mine.filter { $0["title"].str == t }, id: \.self) { m in
+                        Button { open(m) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(m["text"].str).font(.body).lineLimit(6)
+                                    .padding(.leading, 10)
+                                    .overlay(alignment: .leading) { Rectangle().fill(Color.yellow).frame(width: 3) }
+                                Text([m["chapterLabel"].str, Date(timeIntervalSince1970: m["at"].num).formatted(date: .abbreviated, time: .shortened)].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(minHeight: Grid.touch, alignment: .leading)
+                        }
+                        .foregroundStyle(.primary)
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                core.cmd(["cmd": "marks_remove", "id": m["id"].str]) { _ in Task { await load() } }
+                            } label: { Label(T("Remove"), systemImage: "trash") }
+                        }
+                        .contextMenu {
+                            Button { UIPasteboard.general.string = m["text"].str } label: { Label(T("Copy"), systemImage: "doc.on.doc") }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(T("Highlights"))
+        .searchable(text: $query)
+        .task { await load() }
+    }
+
+    private func load() async { marks = await core.state("marks").arr }
+
+    private func open(_ m: JSON) {
+        AutoRead.chapter = m["chapterId"].str
+        AutoRead.place = m["place"].int
+        let s = Series(json: .object(["id": .string(m["seriesId"].str), "title": .string(m["title"].str), "cover": .string(m["cover"].str)]))
+        core.openSeries(s, shelf: shelf, path: $path)
+    }
+}
+
 /// "Last update: 12 Mar 2026 (3 days ago)" from the chapters' dates (ISO "2026-03-12…" or what the site wrote).
 @MainActor func lastUpdate(_ chapters: [JSON]) -> String? {
     let iso = DateFormatter(); iso.dateFormat = "yyyy-MM-dd"; iso.locale = Locale(identifier: "en_US_POSIX")
@@ -706,4 +769,8 @@ struct SeriesScreen: View {
 }
 
 /// The chapter to open once its series page has its chapters (Updates, History: "continue here").
-@MainActor enum AutoRead { static var chapter = "" }
+@MainActor enum AutoRead {
+    static var chapter = ""
+    /// the paragraph (Text) or page (Images) to show once the chapter is open: a highlight's place
+    static var place = -1
+}

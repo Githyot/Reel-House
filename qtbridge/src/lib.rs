@@ -2245,6 +2245,16 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
             "manga_history_remove" => c.shelf_history_remove(false, &j.get("seriesId").str()),
             "novel_history_remove" => c.shelf_history_remove(true, &j.get("seriesId").str()),
             "novel_refresh_library" => c.novel_refresh_library(),
+            // highlights (src/marks.rs): {kind, series:{id,title,cover}, chapterId, chapterLabel, place, text}; {id}
+            "marks_add" => match reelhouse::marks::add(&c.profile_dir, j, reelhouse::util::now_unix()) {
+                Ok(_) => c.toast("Highlighted. It is in Library ⋯ > Highlights."),
+                Err(e) => c.toast(&e),
+            },
+            "marks_remove" => {
+                if let Err(e) = reelhouse::marks::remove(&c.profile_dir, &j.get("id").str()) {
+                    c.toast(&e);
+                }
+            }
             // the Images mode was shown: the server of the app is started (or the one of the user is asked) and the library looked at
             "suwayomi_enter" => {
                 // no sources known (also after an error: the server may answer now)
@@ -2745,6 +2755,10 @@ pub unsafe extern "C" fn rh_state(b: *mut Bridge, name: *const c_char) -> *mut c
         // Research mode: "browser", "browser:address", "browser:frame" (its lists are read from disk on first use)
         if name.starts_with("browser") {
             return guard.0.browser_json(&name);
+        }
+        // "marks": the highlights of the profile in use, newest first (src/marks.rs)
+        if name == "marks" {
+            return Json::Arr(reelhouse::marks::load(&guard.0.profile_dir));
         }
         // "updates:manga" / "updates:novel": the new chapters of the library (the Apple app's Updates tab)
         if let Some(which) = name.strip_prefix("updates:") {

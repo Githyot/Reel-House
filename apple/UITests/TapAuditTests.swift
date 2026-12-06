@@ -186,7 +186,7 @@ final class TapAuditTests: XCTestCase {
     func testLibraryUpdatesAndHistory() {
         _ = app.tabBars.firstMatch.waitForExistence(timeout: 120)
         XCTAssertTrue(setMode(["Images", "Imagens", "Imágenes"]), "Images mode button")
-        for (names, title) in [(["Updates", "Atualizações", "Actualizaciones"], "Updates"), (["History", "Histórico", "Historial"], "History")] {
+        for (names, title) in [(["Updates", "Atualizações", "Actualizaciones"], "Updates"), (["History", "Histórico", "Historial"], "History"), (["Highlights", "Marcações", "Marcas"], "Highlights")] {
             tab(1)
             let opts = app.buttons["library-options"]
             XCTAssertTrue(opts.waitForExistence(timeout: 10), "Library ⋯ button")

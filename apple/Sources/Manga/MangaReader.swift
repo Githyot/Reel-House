@@ -206,6 +206,8 @@ struct MangaReaderScreen: View {
             .glassCircle()
             .accessibilityLabel(T("Back"))
             Spacer()
+            // translate the bubbles, always in sight (HP 2026-12-06: it only showed after a double tap)
+            translateMenu
             Text("\(min(page + 1, max(1, pages.count))) / \(pages.count)")
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.white)
@@ -251,7 +253,6 @@ struct MangaReaderScreen: View {
                         .padding(.horizontal, 16).frame(minHeight: Grid.touch)
                 }
                 .glassCapsule()
-                translateMenu
                 RoundButton(systemImage: upscale ? "sparkles.rectangle.stack.fill" : "sparkles.rectangle.stack",
                             label: upscale ? T("Upscaling on") : T("Upscale the pages")) { upscale.toggle() }
                     .foregroundStyle(upscale ? Color.yellow : Color.white)

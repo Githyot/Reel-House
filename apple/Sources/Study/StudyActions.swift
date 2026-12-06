@@ -87,6 +87,8 @@ struct FieldsEditor: View {
 /// A new card by hand: the deck, the note type, then its fields.
 struct AddNoteSheet: View {
     let deck: JSON?
+    /// the first fields filled in already (a card made from a highlighted passage)
+    var prefill: [String] = []
     @Environment(\.dismiss) private var dismiss
     @State private var did = 0
     @State private var mid = 0
@@ -138,6 +140,7 @@ struct AddNoteSheet: View {
         .onAppear {
             did = deck?["id"].int ?? core.study["decks"].arr.first?["id"].int ?? 0
             mid = models.first?["id"].int ?? 0
+            if values.isEmpty && !prefill.isEmpty { values = prefill }
         }
     }
 }
