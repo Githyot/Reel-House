@@ -484,6 +484,47 @@ fn ensure_gateway() -> Result<(), String> {
     Ok(())
 }
 
+/// iPhone: iOS closes the app's listening sockets while it is suspended, and the gateway then refuses everything
+/// (covers, plugins, catalogs: "connection refused"). When nothing answers on its port any more it is opened again,
+/// on the same port when it is free (the proxies already made keep working), else on a new one (the UI is told).
+/// Cheap (one local connect) and at most every 2 seconds; returns the port in use (0 when there is no gateway).
+pub fn heal() -> u16 {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let old = PORT.load(Ordering::Relaxed);
+    if old == 0 {
+        return 0;
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    if now.saturating_sub(LAST.swap(now, Ordering::Relaxed)) < 2000 {
+        return old;
+    }
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], old));
+    if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok() {
+        return old;
+    }
+    let bound = std::net::TcpListener::bind(addr).or_else(|_| std::net::TcpListener::bind(("127.0.0.1", 0)));
+    let Ok(l) = bound else { return old };
+    if l.set_nonblocking(true).is_err() {
+        return old;
+    }
+    let Ok(port) = l.local_addr().map(|a| a.port()) else { return old };
+    let rt = runtime();
+    let listener = {
+        let _g = rt.enter();
+        match tokio::net::TcpListener::from_std(l) {
+            Ok(x) => x,
+            Err(_) => return old,
+        }
+    };
+    rt.spawn(serve(listener));
+    PORT.store(port, Ordering::Relaxed);
+    crate::debug::log("privacy", &format!("gateway opened again on 127.0.0.1:{} (was {})", port, old));
+    if port != old {
+        changed();
+    }
+    port
+}
+
 async fn connect(cfg: Cfg, epoch: u64) {
     // a tunnel that never answers must not leave the switch "connecting" forever (Tor has its own 3 minute limit)
     let limit = Duration::from_secs(match cfg.mode.as_str() {
@@ -1243,7 +1284,13 @@ async fn serve(listener: tokio::net::TcpListener) {
                     }
                 });
             }
-            Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+            Err(_) => {
+                // a listener iOS closed fails at once, every time: leave it (heal() opens a new one)
+                if PORT.load(Ordering::Relaxed) != listener.local_addr().map(|a| a.port()).unwrap_or(0) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await
+            }
         }
     }
 }

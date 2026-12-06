@@ -51,6 +51,9 @@ pub fn socks_proxy() -> Option<String> {
 pub fn proxy_port() -> u16 {
     0
 }
+pub fn heal() -> u16 {
+    0
+}
 pub fn gate() -> Result<(), String> {
     Ok(())
 }

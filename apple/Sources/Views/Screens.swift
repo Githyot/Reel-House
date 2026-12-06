@@ -57,6 +57,19 @@ struct LibraryScreen: View {
 
 /// Search: Apple's search tab; the results come back as the catalogs' rows.
 struct SearchScreen: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        // the search of the mode in use (HP 2026-12-06: it always searched the films and series)
+        switch core.mode {
+        case "images": SourceSearchScreen(shelf: .manga).id("images")
+        case "text": SourceSearchScreen(shelf: .novel).id("text")
+        default: VideoSearchScreen()
+        }
+    }
+}
+
+/// The Video mode's search: the results come back as the catalogs' rows.
+struct VideoSearchScreen: View {
     @State private var path: [Route] = []
     @State private var query = ""
     @FocusState private var searching: Bool

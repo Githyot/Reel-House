@@ -3539,6 +3539,14 @@ pub extern "C" fn rh_privacy_port() -> c_int {
     reelhouse::privacy::qt_port() as c_int
 }
 
+/// iPhone, back from the background: opens IP protection's gateway again if iOS closed it; returns the port the
+/// pictures must use (as rh_privacy_port).
+#[no_mangle]
+pub extern "C" fn rh_privacy_heal() -> c_int {
+    let _ = std::panic::catch_unwind(reelhouse::privacy::heal);
+    reelhouse::privacy::qt_port() as c_int
+}
+
 /// The Qt app's own upscaler of manga pages (qt/src/pageupscale.cpp, ncnn): phones register it at start, and the
 /// core then calls it instead of starting the realesrgan program. Null takes it away.
 #[no_mangle]
