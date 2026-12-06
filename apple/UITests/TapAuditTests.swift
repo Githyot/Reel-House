@@ -33,9 +33,10 @@ final class TapAuditTests: XCTestCase {
 
     private func onScreen() -> [(String, CGRect)] {
         app.buttons.allElementsBoundByIndex.compactMap { b in
-            guard b.exists, b.isHittable else { return nil }
+            // isHittable fails the test for buttons off the screen (the hero's other pages): the frame decides
+            guard b.exists else { return nil }
             let f = b.frame
-            guard f.width > 1, f.minY > 50, f.maxY < 800 else { return nil }
+            guard f.width > 1, f.minY > 50, f.maxY < 800, f.minX >= 0, f.maxX <= 393 else { return nil }
             if app.tabBars.firstMatch.exists && app.tabBars.firstMatch.frame.intersects(f) { return nil }
             let l = b.label.isEmpty ? b.identifier : b.label
             return l.isEmpty ? nil : (l, f)
