@@ -99,6 +99,27 @@ final class GridAuditTests: XCTestCase {
         shot("07-busca")
         audit("busca")
 
+        // the keyboard must always close (HP, 2026-12-06): type in the search box, then OK above the keyboard,
+        // then again with a tap outside the box
+        let field = app.searchFields.firstMatch
+        if field.waitForExistence(timeout: 5) {
+            field.tap(); field.typeText("naruto")
+            if app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+                let ok = app.buttons["keyboard-ok"]
+                if ok.waitForExistence(timeout: 3) { ok.tap() } else { faults.append("KEYBOARD: no OK button above the keyboard") }
+                sleep(1)
+                if app.keyboards.firstMatch.exists { faults.append("KEYBOARD: OK did not close the keyboard") }
+                print("GRID: keyboard OK checked")
+            }
+            field.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 5) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+                sleep(1)
+                if app.keyboards.firstMatch.exists { faults.append("KEYBOARD: a tap outside did not close the keyboard") }
+                print("GRID: keyboard tap-outside checked")
+            }
+        }
+
         print("GRID: \(faults.count) faults")
         for f in faults { print("GRID FAULT: \(f)") }
         let report = XCTAttachment(string: faults.isEmpty ? "no faults" : faults.joined(separator: "\n"))
