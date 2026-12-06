@@ -2389,6 +2389,10 @@ impl Core {
         }
         let _ = settings::save_library(&self.profile_dir, &self.library);
         self.keep_open_info();
+        // the windows show the new state of the + button and the library at once
+        self.events.push(Event::Library);
+        self.events.push(Event::Detail);
+        self.events.push(Event::Home);
         if let Some(d) = self.detail.as_ref().filter(|d| d.meta.id == m.id && !d.loading && !d.meta.videos.is_empty()) {
             if self.library.iter().any(|x| x.id == m.id) {
                 settings::save_detail(&self.data_dir, &d.meta);

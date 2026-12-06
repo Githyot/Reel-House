@@ -195,3 +195,14 @@ extension Color {
         self.init(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
     }
 }
+
+extension View {
+    /// A sheet that stays see-through glass at every height (HP, 2026-12-06: iOS turns a sheet pulled to full
+    /// height white and opaque). Lists and forms inside drop their own solid background so the glass shows.
+    func glassSheet(_ detents: Set<PresentationDetent>) -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .presentationDetents(detents)
+            .presentationBackground(.ultraThinMaterial)
+    }
+}

@@ -53,10 +53,10 @@ struct LearnScreen: View {
                     case .pomodoro: PomodoroSheet()
                     }
                 }
-                .presentationDetents([.medium, .large])
+                .glassSheet([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
-            .sheet(item: $lesson) { l in LessonStartSheet(pick: l).presentationDetents([.height(320), .medium]) }
+            .sheet(item: $lesson) { l in LessonStartSheet(pick: l).glassSheet([.height(320), .medium]) }
         }
         .onAppear {
             Core.watchLearn = true

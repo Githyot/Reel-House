@@ -175,7 +175,7 @@ jobs:
           cd apple
           xcodebuild -project ReelHouse.xcodeproj -scheme ReelHouse -sdk iphonesimulator -destination "id=$UDID" \
             -derivedDataPath build -resultBundlePath ../grid.xcresult CODE_SIGNING_ALLOWED=NO test 2>&1 \
-            | tee ../test-swift.log | grep -E "error:|GRID|Test Case|\*\* (BUILD|TEST)" || true
+            | tee ../test-swift.log | grep -E "error:|GRID|TAP|Test Case|\*\* (BUILD|TEST)" || true
           cd ..
           mkdir -p grid-shots
           xcrun xcresulttool export attachments --path grid.xcresult --output-path grid-shots >/dev/null 2>&1 || true

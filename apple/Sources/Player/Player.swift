@@ -115,7 +115,9 @@ struct PlayerScreen: View {
             if p["stage"].str != "playing" { loading }
             if p["stage"].str == "playing" { study }
             if p["stage"].str == "playing" && p["studyQuiz"].isNull { PlayerExtras(raised: shown) }
-            if shown && p["studyQuiz"].isNull { controls.transition(.opacity) }
+            // the controls only over a playing video: while it loads, asks for the P2P consent or failed, the
+            // panel in the middle owns the screen (HP, 2026-12-06: the controls stole its taps)
+            if shown && p["stage"].str == "playing" && p["studyQuiz"].isNull { controls.transition(.opacity) }
             if let sw = swipe {
                 Label("\(Int(sw.level * 100)) %", systemImage: sw.kind == "light" ? "sun.max.fill" : "speaker.wave.2.fill")
                     .font(.headline.monospacedDigit()).foregroundStyle(.white)
@@ -149,12 +151,12 @@ struct PlayerScreen: View {
         .persistentSystemOverlays(shown ? .automatic : .hidden)
         .onAppear { armHide(); Orientation.set(.landscape) }
         .onDisappear { Orientation.set(.portrait) }
-        .sheet(isPresented: $swaps) { StudySwapsSheet().presentationDetents([.medium, .large]) }
-        .sheet(isPresented: $episodes) { EpisodesSheet().presentationDetents([.medium, .large]) }
-        .sheet(isPresented: $xray) { XRaySheet().presentationDetents([.medium, .large]) }
-        .sheet(isPresented: $sources) { PlayerSourcesSheet().presentationDetents([.medium, .large]) }
-        .sheet(isPresented: $studyQuick) { StudyQuickSheet().presentationDetents([.medium, .large]) }
-        .sheet(isPresented: $clip) { ClipSheet().presentationDetents([.medium]) }
+        .sheet(isPresented: $swaps) { StudySwapsSheet().glassSheet([.medium, .large]) }
+        .sheet(isPresented: $episodes) { EpisodesSheet().glassSheet([.medium, .large]) }
+        .sheet(isPresented: $xray) { XRaySheet().glassSheet([.medium, .large]) }
+        .sheet(isPresented: $sources) { PlayerSourcesSheet().glassSheet([.medium, .large]) }
+        .sheet(isPresented: $studyQuick) { StudyQuickSheet().glassSheet([.medium, .large]) }
+        .sheet(isPresented: $clip) { ClipSheet().glassSheet([.medium]) }
         .preferredColorScheme(.dark)
     }
 
@@ -215,11 +217,26 @@ struct PlayerScreen: View {
                     RemoteImage(url: logo, contentMode: .fit, placeholder: .clear).frame(width: 220, height: 80)
                 }
                 if p["stage"].str == "consent" {
-                    Image(systemName: "person.3.sequence.fill").font(.largeTitle).foregroundStyle(.white)
-                    Text(T("This video comes from a torrent (P2P). While it plays, the app downloads pieces from other people and also sends pieces to them, and your IP address is visible to them. Only play what you have the right to watch. With a debrid account in Preferences nothing is shared."))
-                        .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
-                    PrimaryButton(title: T("I understand, play"), systemImage: "play.fill") { core.cmd(["cmd": "p2p_accept"]) }
-                    Button(T("Close")) { core.cmd(["cmd": "close_player"]) }.modifier(PlainGlass())
+                    ScrollView {
+                        VStack(spacing: 16) {
+                            Image(systemName: "person.3.sequence.fill").font(.largeTitle).foregroundStyle(.white)
+                            Text(T("This video comes from a torrent (P2P). While it plays, the app downloads pieces from other people and also sends pieces to them, and your IP address is visible to them. Only play what you have the right to watch. With a debrid account in Preferences nothing is shared."))
+                                .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
+                                .fixedSize(horizontal: false, vertical: true)
+                            PrimaryButton(title: T("I understand, play"), systemImage: "play.fill") { core.cmd(["cmd": "p2p_accept"]) }
+                                .accessibilityIdentifier("p2p-accept")
+                            Button { core.cmd(["cmd": "close_player"]) } label: {
+                                Text(T("Close")).font(.subheadline.weight(.semibold)).padding(.horizontal, 24).frame(minHeight: Grid.touch)
+                            }
+                            .modifier(PlainGlass())
+                        }
+                        .padding(20)
+                        .frame(maxWidth: 480)
+                        .glassRect(28)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 } else if p["stage"].str == "failed" {
                     Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
                     Text(p["error"].str).font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.white)
@@ -237,7 +254,19 @@ struct PlayerScreen: View {
             }
             .pageMargins()
         }
-        .allowsHitTesting(p["stage"].str == "failed" || p["stage"].str == "consent")
+        // a way out while it loads (the controls are hidden until the video plays)
+        .overlay(alignment: .topLeading) {
+            if p["stage"].str != "consent" {
+                Button { core.cmd(["cmd": "close_player"]) } label: {
+                    Image(systemName: "xmark").font(.headline).frame(width: Grid.touch, height: Grid.touch)
+                }
+                .glassCircle()
+                .foregroundStyle(.white)
+                .accessibilityLabel(T("Close"))
+                .padding(.leading, Grid.margin)
+                .padding(.top, 8)
+            }
+        }
     }
 
     private var controls: some View {

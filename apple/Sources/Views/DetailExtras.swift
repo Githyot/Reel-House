@@ -236,7 +236,7 @@ private struct MalCard: View {
         }
         .padding(14)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-        .sheet(isPresented: $info) { MalInfoSheet(i: i).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $info) { MalInfoSheet(i: i).glassSheet([.medium, .large]) }
     }
 
     private func row(_ k: String, _ v: String) -> some View {
