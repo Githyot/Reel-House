@@ -151,6 +151,8 @@ struct MoreScreen: View {
     var body: some View {
         // HP 2026-12-06: the settings at the top, in clear groups; the modes at the bottom, in thumb reach
         NavigationStack {
+            // the list ends above the modes (nothing scrolls under them)
+            VStack(spacing: 0) {
             List {
                 Section {
                     NavigationLink { ProfilesScreen() } label: {
@@ -167,8 +169,10 @@ struct MoreScreen: View {
                     NavigationLink { AboutScreen() } label: { Label(T("About"), systemImage: "info.circle") }
                 }
             }
+            modeBar
+            }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle(T("More"))
-            .safeAreaInset(edge: .bottom, spacing: 0) { modeBar }
         }
     }
 

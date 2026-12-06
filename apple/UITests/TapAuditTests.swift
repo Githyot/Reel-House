@@ -39,7 +39,18 @@ final class TapAuditTests: XCTestCase {
         if !tabBarShown { app.terminate(); app.launch(); _ = app.tabBars.firstMatch.waitForExistence(timeout: 60) }
     }
 
+    /// iOS 26 folds the tab bar into the search field while the search tab is open: back to the full bar.
+    private func leaveSearch() {
+        if app.buttons["keyboard-ok"].exists { app.buttons["keyboard-ok"].tap(); sleep(1) }
+        for _ in 0..<3 where app.tabBars.buttons.count < 4 {
+            let first = app.tabBars.buttons.firstMatch
+            if first.exists { first.tap() } else { app.swipeDown() }
+            sleep(1)
+        }
+    }
+
     private func tab(_ i: Int) {
+        leaveSearch()
         toRoot()
         let more = app.tabBars.buttons.matching(named(["More", "Mais", "Más"])).firstMatch
         if i == 2, more.exists { more.tap() } else if i == 3 {
@@ -167,7 +178,7 @@ final class TapAuditTests: XCTestCase {
         let field = app.alerts.firstMatch.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "book title field")
         field.typeText("Livro teste")
-        app.alerts.firstMatch.buttons.element(boundBy: app.alerts.firstMatch.buttons.count - 1).tap()
+        app.alerts.firstMatch.buttons.matching(named(["Create", "Criar", "Crear"])).firstMatch.tap()
         sleep(3)
         let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Livro teste")).firstMatch
         XCTAssertTrue(book.waitForExistence(timeout: 10), "the new book in the library")

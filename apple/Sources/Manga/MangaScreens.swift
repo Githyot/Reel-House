@@ -130,11 +130,11 @@ struct MangaExploreScreen: View {
                             Text(err).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                                 .multilineTextAlignment(.center).pageMargins()
                         }
-                        Button(T("Try again")) {
+                        Button {
                             if shelf == .manga { core.cmd(["cmd": "suwayomi_enter"]) }
                             core.cmd(["cmd": shelf.cmd("browse"), "what": what])
-                        }
-                        .frame(minHeight: Grid.touch).padding(.horizontal, 16).modifier(PlainGlass())
+                        } label: { Text(T("Try again")).frame(minHeight: Grid.touch).padding(.horizontal, 16) }
+                        .modifier(PlainGlass())
                         NavigationLink { SourcesManagerScreen(shelf: shelf) } label: {
                             Label(shelf == .manga ? T("Extensions") : T("Plugins"), systemImage: "puzzlepiece.extension")
                                 .frame(minHeight: Grid.touch).padding(.horizontal, 16)
