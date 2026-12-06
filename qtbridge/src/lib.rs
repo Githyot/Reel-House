@@ -2247,7 +2247,8 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
             "novel_refresh_library" => c.novel_refresh_library(),
             // the Images mode was shown: the server of the app is started (or the one of the user is asked) and the library looked at
             "suwayomi_enter" => {
-                if !c.suwayomi_ready() || (c.manga_sources.is_empty() && c.suwayomi_status.is_empty()) {
+                // no sources known (also after an error: the server may answer now)
+                if !c.suwayomi_ready() || c.manga_sources.is_empty() {
                     c.suwayomi_connect();
                 }
                 // at most every half hour: entering the mode does not ask every source again
@@ -3568,6 +3569,22 @@ mod pad {
 #[no_mangle]
 pub extern "C" fn rh_privacy_port() -> c_int {
     reelhouse::privacy::qt_port() as c_int
+}
+
+/// "Check the connection" (Preferences > About on the iPhone): plain text, one line per check (src/controller_novels.rs
+/// diag_job). Slow (real requests, up to a minute): call it off the main thread. Free with rh_free_str.
+#[no_mangle]
+pub unsafe extern "C" fn rh_diagnose(b: *mut Bridge) -> *mut c_char {
+    let b = &*b;
+    let job = {
+        let guard = match b.core.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        guard.0.diag_job()
+    };
+    let text = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|_| "the check crashed".to_string());
+    CString::new(text.replace('\0', " ")).map(|c| c.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
 /// iPhone, back from the background: opens IP protection's gateway again if iOS closed it; returns the port the

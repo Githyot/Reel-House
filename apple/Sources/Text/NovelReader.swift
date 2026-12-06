@@ -234,7 +234,7 @@ struct NovelReaderScreen: View {
 
     private var pills: some View {
         HStack {
-            Button { core.cmd(["cmd": "novel_close_reader"]) } label: {
+            Button { core.cmd(["cmd": "novel_close_reader"]) { _ in Core.shared.refresh(["manga"]) } } label: {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
                     .frame(width: Grid.touch, height: Grid.touch)
             }

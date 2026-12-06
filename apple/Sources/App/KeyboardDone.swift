@@ -22,6 +22,11 @@ enum KeyboardDone {
         nc.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { addTapCatcher() }
         }
+        // HP 2026-12-06 "nenhum botão funciona": a tap recognizer left on the window after the first keyboard took
+        // the taps of SwiftUI's buttons for good. It lives only while the keyboard is up now.
+        nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { removeTapCatcher() }
+        }
     }
 
     /// The bar with OK on the right, above the keyboard.
@@ -48,8 +53,19 @@ enum KeyboardDone {
                 let tap = UITapGestureRecognizer(target: Closer.shared, action: #selector(Closer.tapped(_:)))
                 tap.name = "keyboard-tap"
                 tap.cancelsTouchesInView = false
+                tap.delaysTouchesBegan = false
+                tap.delaysTouchesEnded = false
                 tap.delegate = Closer.shared
                 w.addGestureRecognizer(tap)
+            }
+        }
+    }
+
+    private static func removeTapCatcher() {
+        for scene in UIApplication.shared.connectedScenes {
+            guard let ws = scene as? UIWindowScene else { continue }
+            for w in ws.windows {
+                for g in w.gestureRecognizers ?? [] where g.name == "keyboard-tap" { w.removeGestureRecognizer(g) }
             }
         }
     }

@@ -282,7 +282,8 @@ pub fn api(body: &Json, dir: &str) -> Json {
                     Json::obj(vec![
                         ("url", s(c.get("url"))),
                         ("name", s(c.get("name"))),
-                        ("date", c.get("dateUpload").as_i64().unwrap_or(0).into()),
+                        // the date each chapter came out (the hosts name it differently): shown in the chapter list
+                        ("date", ["dateUpload", "date_upload", "uploadDate", "date"].iter().find_map(|k| c.get(k).as_i64().filter(|d| *d > 0)).unwrap_or(0).into()),
                         ("number", c.get("chapterNumber").as_f64().unwrap_or(-1.0).into()),
                         ("scanlator", s(c.get("scanlator"))),
                     ])

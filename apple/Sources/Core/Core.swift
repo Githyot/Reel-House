@@ -105,7 +105,11 @@ final class Core {
         startExtensionHost()
         // back from the background: iOS closed the app's listening sockets while it was suspended
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in
-            Task { @MainActor in Core.shared.reopenExtensionHost(); Core.shared.hello() }
+            Task { @MainActor in
+                Core.shared.reopenExtensionHost(); Core.shared.hello()
+                // the extensions' sources again if they were lost while the app slept
+                if Core.shared.mode == "images" { Core.shared.cmd(["cmd": "suwayomi_enter"]) }
+            }
             // IP protection's gateway too (covers and plugins went through a closed port: all refused)
             DispatchQueue.global(qos: .userInitiated).async { ImageLoader.shared.setProxyPort(Int(rh_privacy_heal())) }
         }
@@ -183,6 +187,18 @@ final class Core {
         guard let b = bridge else { return .null }
         return await withCheckedContinuation { cont in
             queue.async { cont.resume(returning: name.withCString { Core.take(rh_state(b, $0)) }) }
+        }
+    }
+
+    /// "Check the connection" (About): the core's checks, as plain lines (slow: real requests).
+    func diagnose() async -> String {
+        guard let b = bridge else { return "no core" }
+        return await withCheckedContinuation { cont in
+            queue.async {
+                var text = ""
+                if let p = rh_diagnose(b) { text = String(cString: p); rh_free_str(p) }
+                cont.resume(returning: text)
+            }
         }
     }
 

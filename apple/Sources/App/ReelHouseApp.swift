@@ -1,7 +1,18 @@
 import SwiftUI
+import UIKit
+
+/// The turns the app allows (HP 2026-12-06: "a auto rotação não funciona"): every screen follows the phone, upside
+/// down left out as Apple's apps do on iPhone. The player asks for landscape when it opens and the phone can still be
+/// turned by hand.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+    }
+}
 
 @main
 struct ReelHouseApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     init() {
         Core.shared.start()
         Notifier.shared.start()

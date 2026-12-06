@@ -519,3 +519,75 @@ struct AutoHeightWeb: UIViewRepresentable {
         }
     }
 }
+
+// MARK: the search tab in the Study mode
+
+/// The search tab in Study (HP 2026-12-06: films and series made no sense here): the decks whose name matches and
+/// the cards of every deck whose text matches. A deck opens its review; a card opens its editor.
+struct StudySearchScreen: View {
+    @State private var query = ""
+    @State private var editing: JSON?
+    @FocusState private var searching: Bool
+    private var core: Core { Core.shared }
+
+    var body: some View {
+        NavigationStack {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            let decks = q.isEmpty ? [] : core.study["decks"].arr.filter { $0["name"].str.localizedCaseInsensitiveContains(q) }
+            let rows = q.isEmpty ? [] : core.study["browse"]["rows"].arr
+            List {
+                if q.isEmpty {
+                    AraraEmpty(mood: "idle", title: T("Search"), message: T("Decks and cards")).listRowBackground(Color.clear)
+                } else if decks.isEmpty && rows.isEmpty {
+                    AraraEmpty(mood: "think", title: T("Nothing found")).listRowBackground(Color.clear)
+                }
+                if !decks.isEmpty {
+                    Section(T("Decks")) {
+                        ForEach(decks, id: \.self) { d in
+                            Button { core.cmd(["cmd": "study_open", "id": d["id"].int]) } label: {
+                                HStack {
+                                    Text(d["name"].str).lineLimit(2)
+                                    Spacer(minLength: 8)
+                                    Text("\(d["new"].int + d["learn"].int + d["review"].int)").foregroundStyle(.secondary).monospacedDigit()
+                                }
+                                .frame(minHeight: Grid.touch)
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    }
+                }
+                if !rows.isEmpty {
+                    Section(T("Cards")) {
+                        ForEach(rows, id: \.self) { r in
+                            Button { editing = r } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(r["front"].str).font(.body.weight(.medium)).lineLimit(2)
+                                    if let back = r["back"].text { Text(back).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+                                    if let d = r["deck"].text { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                                }
+                                .frame(minHeight: Grid.touch, alignment: .leading)
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(T("Search"))
+            .searchable(text: $query, prompt: T("Search decks and cards"))
+            .searchFocused($searching)
+            .onSubmit(of: .search) { find() }
+            .onChange(of: query) { _, q in if q.count >= 2 { find() } }
+            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if !TestEnv.grid { searching = true } } }
+            .onDisappear { core.cmd(["cmd": "study_browse_close"]) }
+            .sheet(item: Binding(get: { editing.map { IdentifiedNote(json: $0) } }, set: { editing = $0?.json })) { e in
+                NoteEditor(note: e.json) { find() }
+            }
+        }
+    }
+
+    private func find() {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return }
+        core.cmd(["cmd": "study_browse", "did": 0, "q": q]) { _ in Core.shared.refresh(["study"]) }
+    }
+}

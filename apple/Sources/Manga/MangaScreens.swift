@@ -9,7 +9,7 @@ struct Series: Identifiable, Hashable {
     var cover: URL? { json["cover"].url }
 }
 
-enum MangaRoute: Hashable { case series(id: String) }
+enum MangaRoute: Hashable { case series(id: String), updates, history }
 
 /// The Images mode (manga, comics) and the Text mode (novels) share their pages: the same shapes in the core, under
 /// `manga` and `manga.novels`, with commands named manga_… and novel_….
@@ -118,8 +118,22 @@ struct MangaExploreScreen: View {
                         .frame(maxWidth: .infinity)
                 } else if items.isEmpty {
                     VStack(spacing: 12) {
-                        AraraEmpty(mood: list["error"].isNull ? "sleep" : "sad", title: T("Nothing here yet"),
-                                   message: list["error"].text.map(friendly) ?? T("Add an extension source in Preferences."))
+                        // what really happened, not "add an extension" when extensions are installed (HP 2026-12-06):
+                        // the error of the list, else the state of the extensions, and the technical text under it
+                        let noSources = shelf.root["sources"].arr.isEmpty
+                        let status = shelf == .manga ? core.manga["status"].str : ""
+                        let err = list["error"].text ?? (noSources && !status.isEmpty ? status : nil)
+                        AraraEmpty(mood: err == nil ? "sleep" : "sad", title: T("Nothing here yet"),
+                                   message: err.map(friendly) ?? (noSources ? (shelf == .manga ? T("Add an extension source in Preferences.") : T("Install a plugin in Preferences → Text.")) : ""))
+                        if let err, friendly(err) != T(err) {
+                            Text(err).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                                .multilineTextAlignment(.center).pageMargins()
+                        }
+                        Button(T("Try again")) {
+                            if shelf == .manga { core.cmd(["cmd": "suwayomi_enter"]) }
+                            core.cmd(["cmd": shelf.cmd("browse"), "what": what])
+                        }
+                        .frame(minHeight: Grid.touch).padding(.horizontal, 16).modifier(PlainGlass())
                         NavigationLink { SourcesManagerScreen(shelf: shelf) } label: {
                             Label(shelf == .manga ? T("Extensions") : T("Plugins"), systemImage: "puzzlepiece.extension")
                                 .frame(minHeight: Grid.touch).padding(.horizontal, 16)
@@ -156,7 +170,12 @@ struct MangaExploreScreen: View {
                 }
             }
             .onChange(of: what) { _, w in core.cmd(["cmd": shelf.cmd("browse"), "what": w]) }
-            .task { if shelf.root["list"]["items"].arr.isEmpty { core.cmd(["cmd": shelf.cmd("browse"), "what": what]) } }
+            .task {
+                // the extensions are asked for whenever Images is shown (Qt's suwayomi_enter; without it the sources
+                // were only read when the app started in Images, and Explore said none was installed)
+                if shelf == .manga { core.cmd(["cmd": "suwayomi_enter"]) }
+                if shelf.root["list"]["items"].arr.isEmpty { core.cmd(["cmd": shelf.cmd("browse"), "what": what]) }
+            }
             .navigationDestination(for: MangaRoute.self) { r in
                 if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
             }
@@ -200,7 +219,13 @@ struct MangaLibraryScreen: View {
     @State private var bookTitle = ""
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
+    @State private var options = false
     private var core: Core { Core.shared }
+
+    private func go(_ r: MangaRoute) {
+        options = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { path.append(r) }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -230,23 +255,40 @@ struct MangaLibraryScreen: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: T("Search the library"))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if shelf == .manga {
-                            Button { core.cmd(["cmd": "manga_refresh_library"]) } label: { Label(T("Check for new chapters"), systemImage: "arrow.clockwise") }
-                        }
-                        Button { askCategory = true } label: { Label(T("New category"), systemImage: "folder.badge.plus") }
-                        if shelf == .novel {
-                            Button { askBook = true } label: { Label(T("Write a book of your own"), systemImage: "square.and.pencil") }
-                        }
-                        if !category.isEmpty {
-                            Button(role: .destructive) {
-                                core.cmd(["cmd": shelf.cmd("remove_category"), "name": category])
-                                category = ""
-                            } label: { Label(T("Delete this category"), systemImage: "folder.badge.minus") }
-                        }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .accessibilityLabel(T("More"))
+                    // a sheet from the bottom, not a menu: the menu opened over the title and hid its own button
+                    // (HP 2026-12-06); Updates and History live here so the tab bar stays the same in every mode
+                    Button { options = true } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel(T("More"))
+                        .accessibilityIdentifier("library-options")
                 }
+            }
+            .sheet(isPresented: $options) {
+                NavigationStack {
+                    List {
+                        Section {
+                            Button { go(.updates) } label: { Label(T("Updates"), systemImage: "bell.badge") }
+                            Button { go(.history) } label: { Label(T("History"), systemImage: "clock.arrow.circlepath") }
+                        }
+                        Section {
+                            Button { options = false; core.cmd(["cmd": shelf.cmd("refresh_library")]) } label: { Label(T("Check for new chapters"), systemImage: "arrow.clockwise") }
+                            Button { options = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { askCategory = true } } label: { Label(T("New category"), systemImage: "folder.badge.plus") }
+                            if shelf == .novel {
+                                Button { options = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { askBook = true } } label: { Label(T("Write a book of your own"), systemImage: "square.and.pencil") }
+                            }
+                            if !category.isEmpty {
+                                Button(role: .destructive) {
+                                    options = false
+                                    core.cmd(["cmd": shelf.cmd("remove_category"), "name": category])
+                                    category = ""
+                                } label: { Label(T("Delete this category"), systemImage: "folder.badge.minus") }
+                            }
+                        }
+                    }
+                    .navigationTitle(T("Library"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(T("Close")) { options = false } } }
+                }
+                .glassSheet([.medium, .large])
             }
             .alert(T("New book"), isPresented: $askBook) {
                 TextField(T("Title"), text: $bookTitle)
@@ -267,7 +309,11 @@ struct MangaLibraryScreen: View {
                 Button(T("Cancel"), role: .cancel) { newCategory = "" }
             }
             .navigationDestination(for: MangaRoute.self) { r in
-                if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
+                switch r {
+                case .series(let id): SeriesScreen(id: id, shelf: shelf, path: $path)
+                case .updates: MangaUpdatesScreen(shelf: shelf, path: $path)
+                case .history: MangaHistoryScreen(shelf: shelf, path: $path)
+                }
             }
             .photosPicker(isPresented: $picking, selection: $picked, matching: .images)
             .onChange(of: picked) { _, it in
@@ -423,32 +469,16 @@ private struct HistoryRow: View {
     }
 }
 
-/// History as a tab (its own navigation).
-struct MangaHistoryTab: View {
-    var shelf: Shelf = .manga
-    @State private var path: [MangaRoute] = []
-    private var core: Core { Core.shared }
-    var body: some View {
-        NavigationStack(path: $path) {
-            MangaHistoryScreen(shelf: shelf, path: $path)
-                .navigationDestination(for: MangaRoute.self) { r in
-                    if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
-                }
-        }
-        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
-    }
-}
-
 /// Updates (HP 2026-12-06, as other readers have it): the new chapters of the library's series, by day, newest
 /// first; a pull (or the button) asks every source again. A line opens its chapter; the cover opens the series.
-struct MangaUpdatesTab: View {
+struct MangaUpdatesScreen: View {
     var shelf: Shelf = .manga
-    @State private var path: [MangaRoute] = []
+    @Binding var path: [MangaRoute]
     @State private var data: JSON = .null
     private var core: Core { Core.shared }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        Group {
             let items = data["items"].arr
             let days = Dictionary(grouping: items) { $0["day"].str }
             let order = items.map { $0["day"].str }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
@@ -493,11 +523,7 @@ struct MangaUpdatesTab: View {
                     Button { refresh() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel(T("Look for new chapters"))
                 }
             }
-            .navigationDestination(for: MangaRoute.self) { r in
-                if case .series(let id) = r { SeriesScreen(id: id, shelf: shelf, path: $path) }
-            }
         }
-        .onChange(of: path.count) { old, new in if new < old { core.cmd(["cmd": shelf.cmd("close")]) } }
         .task(id: "\(shelf.root["library"].arr.map { $0["unread"].int })") { await load() }
         .onAppear { refresh() }
         // while the sources are asked, look again every few seconds
@@ -548,6 +574,11 @@ struct SeriesScreen: View {
                             .fixedSize(horizontal: false, vertical: true)
                         let facts = [s["authors"].arr.map { $0.str }.joined(separator: ", "), s["status"].str, s["year"].int > 0 ? "\(s["year"].int)" : ""].filter { !$0.isEmpty }
                         ForEach(facts, id: \.self) { f in Text(f).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                        // when the newest chapter came out (HP 2026-12-06: is the series still going or left?)
+                        if let last = lastUpdate(chapters) {
+                            Label(last, systemImage: "calendar.badge.clock").font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary).lineLimit(2)
+                        }
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 12, leading: Grid.margin, bottom: 12, trailing: Grid.margin))
@@ -658,6 +689,20 @@ struct SeriesScreen: View {
             core.cmd(["cmd": shelf.cmd("read"), "id": c])
         }
     }
+}
+
+/// "Last update: 12 Mar 2026 (3 days ago)" from the chapters' dates (ISO "2026-03-12…" or what the site wrote).
+@MainActor func lastUpdate(_ chapters: [JSON]) -> String? {
+    let iso = DateFormatter(); iso.dateFormat = "yyyy-MM-dd"; iso.locale = Locale(identifier: "en_US_POSIX")
+    let loose = DateFormatter(); loose.dateFormat = "MMM d, yyyy"; loose.locale = Locale(identifier: "en_US_POSIX")
+    let dates = chapters.compactMap { c -> Date? in
+        let p = c["published"].str
+        return iso.date(from: String(p.prefix(10))) ?? loose.date(from: p)
+    }
+    guard let d = dates.max() else { return nil }
+    let ago = RelativeDateTimeFormatter()
+    ago.locale = Locale(identifier: Core.shared.uiLang.isEmpty ? "en" : Core.shared.uiLang)
+    return T("Last update") + ": " + d.formatted(date: .abbreviated, time: .omitted) + " (" + ago.localizedString(for: d, relativeTo: Date()) + ")"
 }
 
 /// The chapter to open once its series page has its chapters (Updates, History: "continue here").

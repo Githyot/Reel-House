@@ -19,7 +19,10 @@ struct SourceSearchScreen: View {
             .navigationTitle(T("Search"))
             .searchable(text: $query, prompt: shelf == .manga ? T("Search every extension") : T("Search every plugin"))
             .searchFocused($searching)
-            .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if path.isEmpty && !TestEnv.grid { searching = true } } }
+            .onAppear {
+                if shelf == .manga { core.cmd(["cmd": "suwayomi_enter"]) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if path.isEmpty && !TestEnv.grid { searching = true } }
+            }
             .onSubmit(of: .search) {
                 let q = query.trimmingCharacters(in: .whitespaces)
                 if !q.isEmpty { core.cmd(["cmd": shelf.cmd("search_all"), "text": q, "sources": sourceIds]) }
@@ -104,8 +107,10 @@ struct SourceSearchResults: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Grid.rowSpacing) {
                     if shelf.root["sources"].arr.isEmpty {
+                        // the extensions' state when they are not ready, not "add one" (HP 2026-12-06)
+                        let status = shelf == .manga ? Core.shared.manga["status"].str : ""
                         AraraEmpty(mood: "sleep", title: T("Nothing here yet"),
-                                   message: shelf == .manga ? T("Add an extension source in Preferences.") : T("Install a plugin in Preferences → Text."))
+                                   message: !status.isEmpty ? friendly(status) : shelf == .manga ? T("Add an extension source in Preferences.") : T("Install a plugin in Preferences → Text."))
                     } else if groups.isEmpty {
                         AraraEmpty(mood: "idle", title: T("Search"),
                                    message: shelf == .manga ? T("Every extension is searched; the results come grouped by source.")

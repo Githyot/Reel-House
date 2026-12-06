@@ -402,6 +402,15 @@ impl Core {
 
     /// Called every tick: the server runs only while the Images mode is in use (a few minutes of grace when leaving it).
     pub fn suwayomi_tick(&mut self) {
+        // the app's own extension host (iPhone, Android): while the Images mode is in use and no source came (the
+        // host was still booting, or iOS had closed its port), the sources are asked for again every 8 seconds
+        if self.su_managed() && self.uses_ext_host() {
+            let due = self.sources_asked.map(|t| t.elapsed().as_secs() >= 8).unwrap_or(true);
+            if self.mode() == "images" && self.ext_host_port.is_some() && self.manga_sources.is_empty() && due {
+                self.suwayomi_connect();
+            }
+            return;
+        }
         if !self.su_managed() || self.uses_ext_host() {
             return;
         }
@@ -431,6 +440,7 @@ impl Core {
             return;
         }
         self.suwayomi_status = "Connecting…".to_string();
+        self.sources_asked = Some(std::time::Instant::now());
         self.events.push(Event::MangaSources);
         let srv = self.suwayomi_server();
         self.spawn(move |tx, http| {
@@ -453,8 +463,13 @@ impl Core {
                 self.manga_sources = list;
             }
             Err(e) => {
+                crate::debug::log("extensions", &format!("the sources could not be read: {}", e));
                 self.suwayomi_status = e;
-                self.manga_sources.clear();
+                // the app's own host that could not answer for a moment (booting, iOS closed its port): the sources
+                // known stay (asked again by suwayomi_tick) instead of the app saying none is installed
+                if !self.uses_ext_host() {
+                    self.manga_sources.clear();
+                }
             }
         }
         // A source that is gone goes back to MangaDex.
@@ -1115,6 +1130,8 @@ impl Core {
         }
         self.manga_gen += 1;
         self.reader_changed();
+        // the window that shows the reader learns it is closed (the iPhone app closes its reader on this)
+        self.events.push(Event::MangaPages);
     }
 
     /// The reader is on page `page` (0 based) of the chapter.
