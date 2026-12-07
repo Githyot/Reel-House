@@ -157,7 +157,8 @@ final class TapAuditTests: XCTestCase {
             XCTAssertTrue(about.waitForExistence(timeout: 5), "About in More")
             sleep(2)  // let the list stop moving: a tap on a list that still glides only stops it
             about.tap(); sleep(2)
-            let diag = app.buttons["diagnose"]
+            // the About page is open when its title is (the connection check sits further down its list)
+            let diag = app.navigationBars.matching(named(["About", "Sobre", "Acerca de"])).firstMatch
             if !diag.waitForExistence(timeout: 3) {
                 print("TAP DEBUG after About: bars \(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) buttons \(app.buttons.allElementsBoundByIndex.map(\.label)) keyboard \(app.keyboards.firstMatch.exists)")
             }
@@ -199,7 +200,10 @@ final class TapAuditTests: XCTestCase {
             book.tap(); sleep(3)
         }
         let read = app.otherElements["series-actions"].buttons.firstMatch
-        XCTAssertTrue(read.waitForExistence(timeout: 10), "Read button of the book")
+        if !read.waitForExistence(timeout: 10) {
+            print("TAP DEBUG book page buttons: \(app.buttons.allElementsBoundByIndex.map(\.label)) bars \(app.navigationBars.allElementsBoundByIndex.map(\.identifier))")
+        }
+        XCTAssertTrue(read.exists, "Read button of the book")
         read.tap(); sleep(3)
         let back = app.buttons.matching(named(["Back", "Voltar"])).firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10), "the reader's back button")

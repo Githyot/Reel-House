@@ -678,6 +678,7 @@ struct SeriesScreen: View {
                 }
                 // a solid bar: the chapters scroll under it, never show through the button
                 .background(.bar)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("series-actions")
             }
         }
