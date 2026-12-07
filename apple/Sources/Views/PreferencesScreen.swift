@@ -158,6 +158,11 @@ struct AppearancePrefs: View {
                 }
             } header: { Text(T("Accent colour")) }
             Section {
+                StepRow(title: T("Night filter (less blue light)"), path: "general.night_filter", value: g["night_filter"].int, range: 0...100, step: 10, unit: "%")
+            } footer: {
+                Text(T("Warms the whole app. The text reader has its own, which works only while you read"))
+            }
+            Section {
                 SwitchRow(title: T("Blur unwatched episodes"), subtitle: T("Hides the pictures of episodes you have not watched, so they do not spoil the story"),
                           path: "general.blur_unwatched", on: g["blur_unwatched"].bool)
             }
@@ -201,6 +206,7 @@ struct PlaybackPrefs: View {
                            options: [(0, T("No limit")), (5, "5 GB"), (10, "10 GB"), (20, "20 GB"), (50, "50 GB")],
                            current: g["cache_limit_gb"].int)
                 Button(T("Clear the torrent cache"), role: .destructive) { core.cmd(["cmd": "clear_torrent_cache"]) }
+                NavigationLink { TorrentsScreen() } label: { Label(T("Torrents on the phone"), systemImage: "externaldrive") }
                 SwitchRow(title: T("Previews on the seek bar"), path: "general.thumbnails", on: g["thumbnails"].bool)
             }
             Section {
@@ -301,6 +307,45 @@ struct StudyPrefs: View {
             }
             Section {
                 SwitchRow(title: T("Karaoke"), subtitle: T("Song lyrics light up word by word"), path: "general.karaoke", on: g["karaoke"].bool)
+                if g["karaoke"].bool {
+                    // the look of the lyrics (Qt's karaoke styles); "as in the file" keeps the song's own
+                    SwitchRow(title: T("Lyrics at the top"), path: "general.karaoke_top", on: g["karaoke_top"].bool)
+                    StepRow(title: T("Size"), path: "general.karaoke_size", value: g["karaoke_size"].int == 0 ? 100 : g["karaoke_size"].int, range: 50...200, step: 10, unit: "%")
+                    PickRow(title: T("Bold"), path: "general.karaoke_bold", options: [("", T("As in the file")), ("on", T("Bold")), ("off", T("Not bold"))], current: g["karaoke_bold"].str)
+                    IntPickRow(title: T("Shadow"), path: "general.karaoke_shadow", options: [(-1, T("As in the file")), (0, T("None")), (2, T("Small")), (4, T("Medium")), (8, T("Large"))],
+                               current: g["karaoke_shadow"].isNull ? -1 : g["karaoke_shadow"].int)
+                    StepRow(title: T("Distance from the edge"), path: "general.karaoke_margin", value: g["karaoke_margin"].int, range: 0...300, step: 10)
+                    PickRow(title: T("Colour of the lyrics"), path: "general.karaoke_color",
+                            options: [("", T("As in the file")), ("accent", T("Accent colour")), ("#ffffff", T("White")), ("#ffd400", T("Yellow")), ("#5ec8ff", T("Blue"))],
+                            current: g["karaoke_color"].str)
+                    PickRow(title: T("Colour still to be sung"), path: "general.karaoke_unfilled",
+                            options: [("", T("Automatic")), ("#ffffff", T("White")), ("#9e9e9e", T("Gray")), ("#000000", T("Black"))],
+                            current: g["karaoke_unfilled"].str)
+                }
+            }
+            // the sounds of the cards (Qt: study_set_volume), heard in the review
+            Section {
+                Stepper(value: Binding(get: { g["study_volume"].isNull ? 100 : g["study_volume"].int },
+                                       set: { v in core.cmd(["cmd": "study_set_volume", "volume": v]) { _ in Core.shared.refresh(["prefs"]) } }),
+                        in: 0...100, step: 10) {
+                    HStack { Text(T("Volume of the card sounds")); Spacer(); Text("\(g["study_volume"].isNull ? 100 : g["study_volume"].int)%").foregroundStyle(.secondary).monospacedDigit() }
+                }
+            }
+            // AnkiConnect on a computer of the same network: the player's "Send this line to Anki"
+            Section {
+                KeyField(title: "http://192.168.0.10:8765", value: g["autocards_url"].str, secure: false) { core.set("general.autocards_url", $0) }
+                KeyField(title: T("Deck"), value: g["autocards_deck"].str, secure: false) { core.set("general.autocards_deck", $0) }
+                KeyField(title: T("Note type"), value: g["autocards_model"].str, secure: false) { core.set("general.autocards_model", $0) }
+                KeyField(title: T("Sentence field"), value: g["autocards_f_sentence"].str, secure: false) { core.set("general.autocards_f_sentence", $0) }
+                KeyField(title: T("Word field"), value: g["autocards_f_expression"].str, secure: false) { core.set("general.autocards_f_expression", $0) }
+                KeyField(title: T("Picture field"), value: g["autocards_f_picture"].str, secure: false) { core.set("general.autocards_f_picture", $0) }
+                KeyField(title: T("Sound field"), value: g["autocards_f_audio"].str, secure: false) { core.set("general.autocards_f_audio", $0) }
+                Button(T("Test the connection")) { core.cmd(["cmd": "autocards_test"]) }.frame(minHeight: Grid.touch)
+                if let i = core.infos["autocards"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
+            } header: {
+                Text(T("Cards in Anki on the computer"))
+            } footer: {
+                Text(T("With Anki and AnkiConnect open on a computer of the same Wi-Fi, the player sends the line on screen, its sound and picture, as a card."))
             }
         }
         .navigationTitle(T("Study"))
@@ -491,6 +536,11 @@ struct AccountsPrefs: View {
                     Button(T("Sign out"), role: .destructive) { core.cmd(["cmd": "mal_logout"]) { _ in Core.shared.refresh(["prefs"]) } }
                 } else {
                     Button(T("Sign in")) { core.cmd(["cmd": "mal_login"]) }
+                    // the browser did not come back to the app: paste the address it ended on (Qt: mal_finish_with)
+                    KeyField(title: T("Paste the address the browser ended on"), value: "", secure: false) { u in
+                        if !u.isEmpty { core.cmd(["cmd": "mal_finish_with", "url": u]) { _ in Core.shared.refresh(["prefs"]) } }
+                    }
+                    if let i = core.infos["mal"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
             ServiceAccounts()
@@ -607,6 +657,7 @@ struct SubtitlePrefs: View {
                     Button(T("Test the translator")) { core.cmd(["cmd": "test_translator"]) }
                     if let i = core.infos["translator"] { Text(i).font(.footnote).foregroundStyle(.secondary) }
                 }
+                NavigationLink { TranslatorsScreen() } label: { Label(T("Compare the translators"), systemImage: "gauge.with.dots.needle.33percent") }
             } header: { Text(T("Translation")) } footer: {
                 Text(T("Translates subtitles, manga balloons and novels into your language."))
             }
@@ -654,5 +705,101 @@ private struct ColorRow: View {
             u.getRed(&r, green: &g, blue: &b, alpha: &a)
             Core.shared.set(path, String(format: "#%02X%02X%02X", Int(r * 255), Int(g * 255), Int(b * 255)))
         }), supportsOpacity: false)
+    }
+}
+
+
+/// Every translator with its state: test one or all with the same sentence, see the time and the result
+/// (Qt: Preferences > Translators, translator_test / translator_test_all).
+struct TranslatorsScreen: View {
+    @State private var text = ""
+    @State private var tr: JSON = .null
+    private var core: Core { Core.shared }
+    var body: some View {
+        Form {
+            Section {
+                TextField(tr["sample"].str.isEmpty ? T("Sentence to translate") : tr["sample"].str, text: $text, axis: .vertical)
+                    .lineLimit(1...4)
+                    .frame(minHeight: Grid.touch)
+                Button { core.cmd(["cmd": "translator_test_all", "text": text, "target": ""]) } label: {
+                    Label(T("Test all"), systemImage: "play.circle").frame(minHeight: Grid.touch)
+                }
+            } footer: {
+                Text(T("Translates the sentence into") + " " + tr["target"].str + ".")
+            }
+            Section {
+                ForEach(tr["list"].arr, id: \.self) { t in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(t["name"].str).font(.headline)
+                            if t["free"].bool { Text(T("Free")).font(.caption2).padding(.horizontal, 6).padding(.vertical, 2).background(.green.opacity(0.2), in: Capsule()) }
+                            Spacer()
+                            Button(T("Test")) { core.cmd(["cmd": "translator_test", "id": t["id"].str, "text": text, "target": ""]) }
+                                .buttonStyle(.bordered)
+                                .disabled(!t["ready"].bool)
+                                .frame(minHeight: Grid.touch)
+                        }
+                        switch t["state"].str {
+                        case "running": HStack(spacing: 6) { ProgressView(); Text(T("Testing...")).font(.footnote) }
+                        case "ok":
+                            Text("\(t["ms"].int) ms · " + t["text"].str).font(.footnote).foregroundStyle(.secondary)
+                        case "error": Text(t["text"].str).font(.footnote).foregroundStyle(.red)
+                        default:
+                            Text(t["ready"].bool ? T("Ready") : T("Needs a key in Preferences")).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(T("Translators"))
+        .task {
+            while !Task.isCancelled {
+                Core.shared.refresh(["prefs"])
+                tr = core.prefs["extra"]["translators"]
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+}
+
+/// The torrents kept on the phone, by title, with their size; swipe one away to free the space (Qt: remove_torrent).
+struct TorrentsScreen: View {
+    @State private var st: JSON = .null
+    private var core: Core { Core.shared }
+    private func load() async { st = await core.state("torrents") }
+    var body: some View {
+        List {
+            Section {
+                LabeledContent(T("Total"), value: st["total"].str)
+                LabeledContent(T("Saved"), value: st["saved"].str)
+                LabeledContent(T("Cache"), value: st["cache"].str)
+            }
+            ForEach(st["groups"].arr, id: \.self) { g in
+                Section(g["title"].str) {
+                    ForEach(g["rows"].arr, id: \.self) { r in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(r["title"].str).lineLimit(2)
+                                Text(r["detail"].str).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            Text(r["size"].str).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                            Button(role: .destructive) {
+                                core.cmd(["cmd": "remove_torrent", "key": r["key"].str]) { _ in Task { await load() } }
+                            } label: { Image(systemName: "trash").frame(width: Grid.touch, height: Grid.touch) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel(T("Remove"))
+                        }
+                        .frame(minHeight: Grid.touch)
+                    }
+                }
+            }
+            if st["groups"].arr.isEmpty {
+                Text(T("No torrents on the phone.")).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle(T("Torrents"))
+        .task { await load() }
+        .refreshable { await load() }
     }
 }

@@ -10,6 +10,7 @@ struct SourcesManagerScreen: View {
     let shelf: Shelf
     @State private var query = ""
     @State private var importing = false
+    @State private var repo = ""
     private var core: Core { Core.shared }
 
     var body: some View {
@@ -59,9 +60,44 @@ struct SourcesManagerScreen: View {
         if let st = sw["status"].text {
             Section { Text(friendly(st)).font(.footnote).foregroundStyle(.secondary) }
         }
+        // a repository typed by the user (none comes with the app), install many at once, restart the server
+        Section {
+            TextField(T("Link of an extension repository"), text: $repo)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .frame(minHeight: Grid.touch)
+            Button {
+                let t = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !t.isEmpty else { return }
+                core.cmd(["cmd": "suwayomi_add_repo", "text": t]) { _ in
+                    Core.shared.cmd(["cmd": "suwayomi_list_exts"]) { _ in Core.shared.refresh(["prefs"]) }
+                }
+                repo = ""
+            } label: { Label(T("Add the repository"), systemImage: "plus") }
+            .frame(minHeight: Grid.touch)
+            .disabled(repo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            let updates = sw["exts"].arr.filter { $0["installed"].bool && $0["update"].bool }.map { $0["pkg"].str }
+            if !updates.isEmpty {
+                Button { core.cmd(["cmd": "suwayomi_install_many", "pkgs": updates]) } label: {
+                    Label(T("Update all") + " (\(updates.count))", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .frame(minHeight: Grid.touch)
+            }
+            if !rest.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                Button { core.cmd(["cmd": "suwayomi_install_many", "pkgs": rest.map { $0["pkg"].str }]) } label: {
+                    Label(T("Install all shown") + " (\(rest.count))", systemImage: "square.and.arrow.down.on.square")
+                }
+                .frame(minHeight: Grid.touch)
+            }
+            Button { core.cmd(["cmd": "suwayomi_restart"]) { _ in Core.shared.refresh(["prefs", "manga"]) } } label: {
+                Label(T("Restart the extension server"), systemImage: "arrow.clockwise.circle")
+            }
+            .frame(minHeight: Grid.touch)
+        } footer: {
+            Text(T("Search first to install every extension found at once (one language, for example)."))
+        }
         if sw["repos"].arr.isEmpty {
             Section {
-                Text(T("Add an extension repository in Preferences > Addons (a link or a pack)."))
+                Text(T("Add an extension repository above or in Preferences > Addons (a link or a pack)."))
                     .foregroundStyle(.secondary)
             }
         }

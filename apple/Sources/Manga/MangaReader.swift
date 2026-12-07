@@ -7,11 +7,22 @@ import UIKit
 /// Pinch zooms. The long strip (webtoon) is the phone's default; pages right-to-left / left-to-right page sideways.
 struct MangaReaderScreen: View {
     @AppStorage("mangaMode") private var mode = "webtoon"
-    @AppStorage("mangaBg") private var bgName = "black"
-    @AppStorage("mangaGap") private var gap = 0.0
     @State private var autoSpeed = 0.0
-    private var bgColor: Color { bgName == "white" ? .white : bgName == "gray" ? Color(white: 0.2) : .black }
-    private var bgUI: UIColor { bgName == "white" ? .white : bgName == "gray" ? UIColor(white: 0.2, alpha: 1) : .black }
+    // the colour around the pages, the space between pages of the strip and two pages side by side are the core's
+    // settings (Qt's reader_bg, reader_gap, reader_spread): the backup and the computer keep them
+    private var bgName: String { core.g["reader_bg"].text ?? "dark" }
+    private var gap: Double { Double(core.g["reader_gap"].int) }
+    private var spread: Bool { core.g["reader_spread"].bool && mode != "webtoon" }
+    private var bgUI: UIColor {
+        switch bgName {
+        case "white": return .white
+        case "paper": return UIColor(red: 0.945, green: 0.933, blue: 0.91, alpha: 1)
+        case "sepia": return UIColor(red: 0.965, green: 0.918, blue: 0.824, alpha: 1)
+        case "gray": return UIColor(white: 0.2, alpha: 1)
+        default: return .black
+        }
+    }
+    private var bgColor: Color { Color(uiColor: bgUI) }
     /// Sharper pages with AI (Real-ESRGAN on Core ML, PageUpscaler): each page is done once and kept by the core.
     @AppStorage("mangaUpscale") private var upscale = false
     @State private var page = 0
@@ -38,15 +49,27 @@ struct MangaReaderScreen: View {
     private var trOn: Bool { !core.g["reader_translate"].str.isEmpty }
     private var ocrOn: Bool { core.g["reader_ocr"].bool || trOn }
 
-    /// The translations to write over each page (none while the original is asked for, or translation is off).
+    /// The translations to write over each page (none while the original is asked for, or translation is off), with
+    /// the reader's own corrections on top (the bubble editor, Qt's page database: `manga.pagedb`).
     private var bubbles: [[Bubble]] {
-        guard trOn, !showOriginal else { return source.map { _ in [] } }
-        return source.map { u in
-            guard let id = trIds[u.absoluteString], let texts = PageText.translations(id) else { return [] }
-            return PageText.blocks(u).enumerated().compactMap { i, b in
-                guard i < texts.count, !texts[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-                var t = b; t.text = texts[i]; return t
+        guard !showOriginal else { return source.map { _ in [] } }
+        let fixes = core.manga["pagedb"]["pages"].arr
+        return source.enumerated().map { pi, u in
+            var out: [Bubble] = []
+            let own = fixes.first(where: { $0["page"].int == pi + 1 })?["bubbles"].arr ?? []
+            if trOn, let id = trIds[u.absoluteString], let texts = PageText.translations(id) {
+                out = PageText.blocks(u).enumerated().compactMap { i, b in
+                    guard i < texts.count, !texts[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                    if own.contains(where: { $0["ocr"].int == i && !$0["ocr"].isNull }) { return nil }
+                    var t = b; t.text = texts[i]; return t
+                }
             }
+            for f in own where !f["deleted"].bool {
+                let text = PageText.plain(f["html"].str)
+                guard !text.isEmpty else { continue }
+                out.append(Bubble(x: f["x"].num, y: f["y"].num, w: f["w"].num, h: f["h"].num, text: text))
+            }
+            return out
         }
     }
 
@@ -64,6 +87,12 @@ struct MangaReaderScreen: View {
                     }
                 }
                 .pageMargins()
+            } else if spread {
+                SpreadReader(pages: pages, rtl: mode == "rtl", page: $page, bubbles: bubbles,
+                             onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) })
+                    .ignoresSafeArea()
+                    .onChange(of: page) { _, p in pageChanged(p) }
+                    .onAppear { page = min(r["resume"].int, max(0, pages.count - 1)) }
             } else if mode == "webtoon" {
                 WebtoonView(pages: pages, band: band, start: r["resume"].int, jump: $jump, bubbles: bubbles,
                             onPage: { p in pageChanged(p) }, onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) },
@@ -156,7 +185,12 @@ struct MangaReaderScreen: View {
         let target = PageText.targetLang()
         core.cmd(["cmd": "translate_texts", "kind": "manga", "use": "bubbles", "id": id, "texts": [b.text],
                   "target": target.isEmpty ? core.uiLang : target])
-        sheet = BubbleSheet(id: id, text: b.text)
+        let blockIndex = PageText.blocks(source[i]).firstIndex(where: { $0.contains(pt) }) ?? -1
+        let fixes = core.manga["pagedb"]["pages"].arr.first(where: { $0["page"].int == i + 1 })?["bubbles"].arr ?? []
+        let fix = fixes.firstIndex { $0["ocr"].int == blockIndex && !$0["ocr"].isNull }
+        sheet = BubbleSheet(id: id, text: b.text, page: i, ocr: blockIndex, rect: CGRect(x: b.x, y: b.y, width: b.w, height: b.h),
+                            url: source[i], fix: fix, fixText: fix.map { PageText.plain(fixes[$0]["html"].str) } ?? "",
+                            source: r["series"]["title"].str + " · " + (r["chapter"]["label"].text ?? ""))
     }
 
     /// Asks the core for the page on screen and the next three (the core skips pages done or asked already).
@@ -237,12 +271,16 @@ struct MangaReaderScreen: View {
                         Label(T("Right to left"), systemImage: "arrow.left").tag("rtl")
                         Label(T("Left to right"), systemImage: "arrow.right").tag("ltr")
                     }
-                    Picker(T("Background"), selection: $bgName) {
-                        Text(T("Black")).tag("black"); Text(T("Gray")).tag("gray"); Text(T("White")).tag("white")
+                    Picker(T("Background"), selection: Binding(get: { bgName }, set: { core.set("general.reader_bg", $0) })) {
+                        Text(T("Black")).tag("dark"); Text(T("Gray")).tag("gray"); Text(T("Sepia")).tag("sepia")
+                        Text(T("Paper")).tag("paper"); Text(T("White")).tag("white")
+                    }
+                    if mode != "webtoon" {
+                        Toggle(T("Two pages side by side"), isOn: Binding(get: { core.g["reader_spread"].bool }, set: { core.set("general.reader_spread", $0) }))
                     }
                     if mode == "webtoon" {
-                        Picker(T("Space between pages"), selection: $gap) {
-                            Text(T("None")).tag(0.0); Text(T("Small")).tag(8.0); Text(T("Large")).tag(24.0)
+                        Picker(T("Space between pages"), selection: Binding(get: { Int(gap) }, set: { core.set("general.reader_gap", $0) })) {
+                            Text(T("None")).tag(0); Text(T("Small")).tag(8); Text(T("Large")).tag(24)
                         }
                         Picker(T("Scroll by itself"), selection: $autoSpeed) {
                             Text(T("Off")).tag(0.0); Text(T("Slow")).tag(40.0); Text(T("Medium")).tag(90.0); Text(T("Fast")).tag(160.0)
@@ -281,6 +319,15 @@ extension MangaReaderScreen {
                 Toggle(T("Show the original"), isOn: $showOriginal)
             }
             Toggle(T("Read the text as the pages appear"), isOn: Binding(get: { core.g["reader_ocr"].bool }, set: { core.set("general.reader_ocr", $0) }))
+            // the text read on this page was wrong: forget it and read the page again (Qt: forget_page_text)
+            if source.indices.contains(page) {
+                Button {
+                    let u = source[page]
+                    core.cmd(["cmd": "forget_page_text", "url": u.absoluteString])
+                    asked.remove(u.absoluteString); trIds[u.absoluteString] = nil
+                    wantText(page)
+                } label: { Label(T("Read this page again"), systemImage: "arrow.clockwise") }
+            }
         } label: {
             Image(systemName: trOn ? "character.bubble.fill" : "character.bubble")
                 .font(.system(size: 17, weight: .semibold))
@@ -532,6 +579,50 @@ struct WebtoonView: UIViewRepresentable {
                 }
             }
         }
+    }
+}
+
+// MARK: two pages side by side
+
+/// Two pages side by side like an open book (Qt's reader_spread): the cover stays alone, then pages go in pairs.
+/// Right to left puts the first page of a pair on the right.
+struct SpreadReader: View {
+    let pages: [URL]
+    let rtl: Bool
+    @Binding var page: Int
+    var bubbles: [[Bubble]] = []
+    let onDoubleTap: () -> Void
+    var onTap: (Int, CGPoint) -> Void = { _, _ in }
+
+    private var groups: [[Int]] {
+        guard !pages.isEmpty else { return [] }
+        var g: [[Int]] = [[0]]
+        var i = 1
+        while i < pages.count {
+            g.append(i + 1 < pages.count ? [i, i + 1] : [i])
+            i += 2
+        }
+        return g
+    }
+
+    var body: some View {
+        let gs = groups
+        TabView(selection: Binding(get: { gs.firstIndex(where: { $0.contains(page) }) ?? 0 },
+                                   set: { k in page = gs.indices.contains(k) ? (gs[k].last ?? 0) : 0 })) {
+            ForEach(gs.indices, id: \.self) { k in
+                HStack(spacing: 0) {
+                    ForEach(gs[k], id: \.self) { i in
+                        ZoomablePage(url: pages[i], band: nil, bubbles: i < bubbles.count ? bubbles[i] : [],
+                                     onDoubleTap: onDoubleTap, onTap: { pt in onTap(i, pt) })
+                    }
+                }
+                .tag(k)
+                .ignoresSafeArea()
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+        .background(.black)
     }
 }
 

@@ -82,6 +82,7 @@ struct RootView: View {
         .overlay(alignment: .bottom) { OfflinePill() }
         .overlay(alignment: .top) { AraraBanner() }
         .overlay { if TestEnv.grid { GridOverlay() } }
+        .onChange(of: Core.shared.g["night_filter"].int, initial: true) { _, v in NightFilter.apply(v) }
     }
 }
 

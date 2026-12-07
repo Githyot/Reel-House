@@ -123,22 +123,74 @@ enum PageText {
         return t == "app" ? Core.shared.uiLang : t
     }
 
+    /// The text of a corrected bubble (the page database keeps simple HTML).
+    static func plain(_ html: String) -> String {
+        var t = html.replacingOccurrences(of: "<br>", with: "\n").replacingOccurrences(of: "<br/>", with: "\n")
+        t = t.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        for (a, b) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&nbsp;", " ")] { t = t.replacingOccurrences(of: a, with: b) }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    static func html(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\n", with: "<br>")
+    }
+
     static let targets: [(String, String)] = [
         ("app", "System language"), ("en", "English"), ("pt", "Português"), ("es", "Español"), ("fr", "Français"),
         ("de", "Deutsch"), ("it", "Italiano"), ("ru", "Русский"), ("ja", "日本語"), ("ko", "한국어"), ("zh", "中文"),
     ]
 }
 
-/// A tapped bubble: its text, its translation, copy.
+/// A tapped bubble: its text, its translation, copy; where it is, to correct its translation (the bubble editor) or
+/// to cut it out of the page into a study card.
 struct BubbleSheet: Identifiable {
     let id: Int
     let text: String
+    var page = 0
+    var ocr = -1
+    var rect = CGRect.zero
+    var url: URL? = nil
+    /// the index of the reader's own correction of this bubble in the page database, and its text
+    var fix: Int? = nil
+    var fixText = ""
+    var source = ""
 }
 
 struct BubbleSheetView: View {
     let sheet: BubbleSheet
     @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @State private var editing = false
+    @State private var cutting = false
     private var core: Core { Core.shared }
+
+    /// Saves the reader's own translation of the bubble in the chapter's page database (Qt's bubble editor).
+    private func saveFix() {
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        core.cmd(["cmd": "pagedb_bubble", "page": sheet.page + 1, "index": sheet.fix ?? -1, "ocr": sheet.ocr,
+                  "x": Double(sheet.rect.minX), "y": Double(sheet.rect.minY), "w": Double(sheet.rect.width), "h": Double(sheet.rect.height),
+                  "original": sheet.text, "html": PageText.html(t), "reviewed": true]) { _ in Core.shared.refresh(["manga"]) }
+        editing = false
+    }
+
+    /// The bubble cut out of the page becomes the picture of a study card, with its text and translation.
+    private func cardFromCut(_ translation: String) {
+        guard let url = sheet.url else { return }
+        cutting = true
+        Task { @MainActor in
+            defer { cutting = false }
+            guard let img = await ImageLoader.shared.load(url, px: 2200), let cg = img.cgImage else { core.toast = T("The picture could not be cut from the page."); return }
+            let W = CGFloat(cg.width), H = CGFloat(cg.height)
+            let pad: CGFloat = 0.02
+            let r = CGRect(x: max(0, sheet.rect.minX - pad) * W, y: max(0, sheet.rect.minY - pad) * H,
+                           width: min(1, sheet.rect.width + 2 * pad) * W, height: min(1, sheet.rect.height + 2 * pad) * H).integral
+                .intersection(CGRect(x: 0, y: 0, width: W, height: H))
+            guard !r.isEmpty, let part = cg.cropping(to: r), let data = UIImage(cgImage: part).pngData() else { core.toast = T("The picture could not be cut from the page."); return }
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cut-\(sheet.id).png")
+            do { try data.write(to: file) } catch { core.toast = error.localizedDescription; return }
+            core.cmd(["cmd": "study_add_picture", "path": file.path, "text": sheet.text, "translation": translation, "deck": 0, "source": sheet.source])
+        }
+    }
     var body: some View {
         let tr = PageText.translations(sheet.id)
         let err = core.manga["pagetools"]["translations"][String(sheet.id)]["error"].text
@@ -148,12 +200,47 @@ struct BubbleSheetView: View {
                     Text(sheet.text).font(.title3).textSelection(.enabled)
                 }
                 Section(T("Translation")) {
-                    if let tr {
+                    if !sheet.fixText.isEmpty && !editing {
+                        Text(sheet.fixText).textSelection(.enabled)
+                        Text(T("Your translation")).font(.caption).foregroundStyle(.secondary)
+                    } else if let tr {
                         Text(tr.joined(separator: "\n")).textSelection(.enabled)
                     } else if let err {
                         Text(T(err)).foregroundStyle(.secondary)
                     } else {
                         HStack(spacing: 8) { ProgressView(); Text(T("Translating…")).foregroundStyle(.secondary) }
+                    }
+                }
+                // the bubble editor (Qt's page database): write your own translation, it is drawn on the page
+                Section {
+                    if editing {
+                        TextField(T("Your translation"), text: $draft, axis: .vertical)
+                            .lineLimit(2...8)
+                            .frame(minHeight: Grid.touch)
+                        Button(T("Save")) { saveFix() }.frame(minHeight: Grid.touch)
+                    } else {
+                        Button {
+                            draft = sheet.fixText.isEmpty ? (tr?.joined(separator: "\n") ?? "") : sheet.fixText
+                            editing = true
+                        } label: { Label(T("Correct the translation"), systemImage: "pencil") }
+                        .frame(minHeight: Grid.touch)
+                        if let fix = sheet.fix {
+                            Button(role: .destructive) {
+                                core.cmd(["cmd": "pagedb_remove_bubble", "page": sheet.page + 1, "index": fix]) { _ in Core.shared.refresh(["manga"]) }
+                                dismiss()
+                            } label: { Label(T("Undo my correction"), systemImage: "arrow.uturn.backward") }
+                            .frame(minHeight: Grid.touch)
+                        }
+                    }
+                    if sheet.url != nil {
+                        Button { cardFromCut(sheet.fixText.isEmpty ? (tr?.joined(separator: "\n") ?? "") : sheet.fixText) } label: {
+                            HStack {
+                                Label(T("Make a card with this picture"), systemImage: "rectangle.stack.badge.plus")
+                                if cutting { Spacer(); ProgressView() }
+                            }
+                        }
+                        .frame(minHeight: Grid.touch)
+                        .disabled(cutting)
                     }
                 }
             }
