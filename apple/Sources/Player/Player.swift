@@ -323,7 +323,7 @@ struct PlayerScreen: View {
                     xray = true
                     if core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
                 }
-                TrackMenu(clip: $clip)
+                TrackMenu(clip: $clip, addingAudio: $addingAudio)
             }
             .pageMargins()
             .padding(.top, compact ? 4 : 8)
@@ -421,6 +421,7 @@ struct PlayerScreen: View {
 /// Audio, subtitles and speed in one menu at the top right.
 struct TrackMenu: View {
     @Binding var clip: Bool
+    @Binding var addingAudio: Bool
     private var core: Core { Core.shared }
     var body: some View {
         let p = core.player
