@@ -1,6 +1,7 @@
 import GLKit
 import OpenGLES
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The video: mpv inside the core draws into an OpenGL ES view (the same render path the Qt app uses on iOS:
 /// rh_video_init once with the context current, then rh_video_render into the view's framebuffer each frame).
@@ -101,6 +102,7 @@ struct PlayerScreen: View {
     @State private var sources = false
     @State private var studyQuick = false
     @State private var clip = false
+    @State private var addingAudio = false
     /// swipe up / down: brightness on the left half, volume on the right (Android Qt player); the level being changed
     @State private var swipe: (kind: String, start: Double, level: Double)?
     @Environment(\.verticalSizeClass) private var vClass
@@ -157,6 +159,20 @@ struct PlayerScreen: View {
         .sheet(isPresented: $sources) { PlayerSourcesSheet().glassSheet([.medium, .large]) }
         .sheet(isPresented: $studyQuick) { StudyQuickSheet().glassSheet([.medium, .large]) }
         .sheet(isPresented: $clip) { ClipSheet().glassSheet([.medium]) }
+        // an audio track from a file (Qt: audio_add): copied next to the app's data first, the picked file is only lent
+        .fileImporter(isPresented: $addingAudio, allowedContentTypes: [.audio, .mpeg4Audio, .mp3, .data]) { r in
+            guard case .success(let url) = r else { return }
+            let ok = url.startAccessingSecurityScopedResource()
+            defer { if ok { url.stopAccessingSecurityScopedResource() } }
+            let dir = Core.dataDir.appendingPathComponent("imports", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dst = dir.appendingPathComponent(url.lastPathComponent)
+            try? FileManager.default.removeItem(at: dst)
+            do {
+                try FileManager.default.copyItem(at: url, to: dst)
+                core.cmd(["cmd": "audio_add", "path": dst.path]) { _ in Core.shared.refresh(["player"]) }
+            } catch { core.toast = error.localizedDescription }
+        }
         .preferredColorScheme(.dark)
     }
 
@@ -461,7 +477,17 @@ struct TrackMenu: View {
                 }
                 if let note = p["subSyncNote"].text { Text(T(note)) }
             } label: { Label(T("Sync"), systemImage: "timer") }
+            // an audio track of your own (a dub from a file): add it, line it up with the speech, take it away
+            Menu {
+                Button { addingAudio = true } label: { Label(T("Add an audio track from a file…"), systemImage: "plus") }
+                Button { core.cmd(["cmd": "audio_sync"]) } label: { Label(T("Line the added audio up with the speech"), systemImage: "waveform.path") }
+                Button(role: .destructive) { core.cmd(["cmd": "audio_remove"]) { _ in Core.shared.refresh(["player"]) } } label: {
+                    Label(T("Remove the added audio"), systemImage: "trash")
+                }
+            } label: { Label(T("Audio from a file"), systemImage: "waveform.badge.plus") }
             Button { clip = true } label: { Label(T("Save a clip as a study card"), systemImage: "scissors") }
+            // the line on screen, with its sound and picture, sent to Anki (AnkiConnect; Preferences > Study)
+            Button { core.cmd(["cmd": "autocard"]) } label: { Label(T("Send this line to Anki"), systemImage: "paperplane") }
             // translate the subtitle being shown into your language, and where the lines sit (Qt's SubsMenu)
             Menu {
                 let cur = p["subs"].arr.first { $0["selected"].bool }

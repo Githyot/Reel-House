@@ -5,12 +5,24 @@ import UIKit
 /// pills stay fixed (back at the top left, the percentage at the top right); a double tap shows the controls at the
 /// bottom (previous / next chapter, letter size, page colour). The chapter's band opens the text.
 struct NovelReaderScreen: View {
-    @AppStorage("novelSize") private var size = 19.0
-    @AppStorage("novelPaper") private var paper = "app"
-    @AppStorage("novelFont") private var fontName = "serif"
-    @AppStorage("novelLine") private var line = 1.45
+    // the look of the text lives in the core's settings (Qt's text_* keys), so the backup and the computer share it
+    private var size: Double { core.g["novel_size"].int == 0 ? 19 : Double(core.g["novel_size"].int) }
+    private var paper: String {
+        let b = core.g["text_bg"].str
+        return ["white", "sepia", "gray", "dark", "black"].contains(b) ? b : "app"
+    }
+    private var fontName: String { core.g["text_font"].str }
+    private var line: Double { core.g["text_line"].int == 0 ? 1.7 : Double(core.g["text_line"].int) / 100 }
+    private var bold: Bool { core.g["text_bold"].bool }
+    private var paraGap: Double { core.g["text_para_gap"].isNull ? 14 : Double(core.g["text_para_gap"].int) }
+    private var indent: Double { Double(core.g["text_indent"].int) }
+    private var letter: Double { Double(core.g["text_letter"].int) / 20 }
+    private var justify: Bool { core.g["text_align"].str == "justify" }
+    private var headScale: Double { core.g["text_head_size"].int == 0 ? 1.35 : Double(core.g["text_head_size"].int) / 100 }
+    private var headCenter: Bool { core.g["text_head_center"].bool }
+    private var nightLight: Double { min(0.6, Double(core.g["red_light"].int) / 100 * 0.6) }
     @AppStorage("novelMargin") private var margin = 4.0
-    @AppStorage("novelBold") private var bold = false
+    @State private var looking = false
     @State private var controls = false
     @State private var permille = 0
     @State private var lastSent = -1
@@ -51,22 +63,24 @@ struct NovelReaderScreen: View {
                   "texts": paras.map { $0["image"].isNull ? $0["text"].str : "" }])
     }
 
+    /// The page colours of the computer app's text reader (text_bg): app, white, sepia, gray, dark, black.
     private var background: Color {
         switch paper {
-        case "sepia": return Color(red: 0.984, green: 0.941, blue: 0.851)
+        case "white": return .white
+        case "sepia": return Color(red: 0.965, green: 0.918, blue: 0.824)
         case "black": return .black
-        case "night": return Color(red: 0.11, green: 0.12, blue: 0.15)
-        case "green": return Color(red: 0.85, green: 0.93, blue: 0.85)
+        case "dark": return Color(red: 0.11, green: 0.12, blue: 0.15)
         case "gray": return Color(red: 0.28, green: 0.29, blue: 0.31)
         default: return Color(.systemBackground)
         }
     }
     private var ink: Color {
+        if let c = Color(hex: core.g["text_fg"].str) { return c }
         switch paper {
-        case "sepia": return Color(red: 0.26, green: 0.2, blue: 0.13)
+        case "white": return Color(white: 0.13)
+        case "sepia": return Color(red: 0.31, green: 0.235, blue: 0.165)
         case "black": return Color(white: 0.82)
-        case "night": return Color(red: 0.93, green: 0.78, blue: 0.55)
-        case "green": return Color(red: 0.12, green: 0.24, blue: 0.12)
+        case "dark": return Color(red: 0.93, green: 0.78, blue: 0.55)
         case "gray": return Color(white: 0.9)
         default: return .primary
         }
@@ -94,7 +108,10 @@ struct NovelReaderScreen: View {
         .overlay(alignment: .bottom) { if controls { bottomControls.transition(.move(edge: .bottom).combined(with: .opacity)) } }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(.hidden)
-        .preferredColorScheme(["black", "night", "gray"].contains(paper) ? .dark : (["sepia", "green"].contains(paper) ? .light : nil))
+        // the night light (Qt's red_light): warm orange over the text, taps go through
+        .overlay { Color(red: 1, green: 0.416, blue: 0).opacity(nightLight).ignoresSafeArea().allowsHitTesting(false) }
+        .preferredColorScheme(["black", "dark", "gray"].contains(paper) ? .dark : (["sepia", "white"].contains(paper) ? .light : nil))
+        .sheet(isPresented: $looking) { TextLookSheet().glassSheet([.medium, .large]) }
         .onAppear { askTranslation() }
         .task { await loadMarks() }
         .sheet(item: $selecting) { sel in
@@ -129,16 +146,15 @@ struct NovelReaderScreen: View {
 
     private var design: Font.Design {
         switch fontName {
-        case "sans": return .default
-        case "rounded": return .rounded
-        case "mono": return .monospaced
+        case "Inter", "Cantarell", "Roboto": return .default
+        case "JetBrains Mono": return .monospaced
         default: return .serif
         }
     }
 
     private var text: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: size * 0.75) {
+            LazyVStack(alignment: .leading, spacing: paraGap) {
                 band
                 if trId > 0 && trTexts == nil {
                     if trError.isEmpty {
@@ -155,7 +171,9 @@ struct NovelReaderScreen: View {
                             .frame(maxWidth: .infinity)
                     } else if p["heading"].bool {
                         Text(p["text"].str)
-                            .font(.system(size: size * 1.3, weight: .bold, design: design))
+                            .font(.system(size: size * headScale, weight: .bold, design: design))
+                            .multilineTextAlignment(headCenter ? .center : .leading)
+                            .frame(maxWidth: .infinity, alignment: headCenter ? .center : .leading)
                             .padding(.top, size * 0.5)
                     } else {
                         let tr = trTexts.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
@@ -163,7 +181,9 @@ struct NovelReaderScreen: View {
                         let mark = marks.first { $0["chapterId"].str == r["chapterId"].str && $0["place"].int == i }
                         Text(shown)
                             .font(.system(size: size, weight: bold ? .semibold : .regular, design: design))
-                            .lineSpacing(size * max(0, line - 1))
+                            .tracking(letter)
+                            .lineSpacing(size * max(0, line - 1.2))
+                            .padding(.leading, indent / 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .opacity(tr != nil && showOriginal.contains(i) ? 0.75 : 1)
                             // a highlighted passage (HP 2026-12-06) keeps its colour
@@ -325,7 +345,7 @@ struct NovelReaderScreen: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Image(systemName: "textformat.size.smaller")
-                Slider(value: $size, in: 14...30, step: 1)
+                Slider(value: Binding(get: { size }, set: { core.set("general.novel_size", Int($0)) }), in: 14...30, step: 1)
                 Image(systemName: "textformat.size.larger")
             }
             .accessibilityElement(children: .contain)
@@ -335,32 +355,12 @@ struct NovelReaderScreen: View {
                     .disabled(!r["hasPrev"].bool)
                 Spacer()
                 Menu {
-                    Picker(T("Page"), selection: $paper) {
-                        Label(T("Like the app"), systemImage: "circle.lefthalf.filled").tag("app")
-                        Label(T("Sepia"), systemImage: "book").tag("sepia")
-                        Label(T("Green"), systemImage: "leaf").tag("green")
-                        Label(T("Gray"), systemImage: "cloud").tag("gray")
-                        Label(T("Night"), systemImage: "moon.stars").tag("night")
-                        Label(T("Black"), systemImage: "moon.fill").tag("black")
-                    }
-                    Picker(T("Font"), selection: $fontName) {
-                        Text(T("Serif")).tag("serif")
-                        Text(T("Sans serif")).tag("sans")
-                        Text(T("Rounded")).tag("rounded")
-                        Text(T("Monospaced")).tag("mono")
-                    }
-                    Picker(T("Line spacing"), selection: $line) {
-                        Text(T("Tight")).tag(1.2)
-                        Text(T("Normal")).tag(1.45)
-                        Text(T("Wide")).tag(1.8)
-                        Text(T("Very wide")).tag(2.2)
-                    }
+                    Button { looking = true } label: { Label(T("Text look…"), systemImage: "textformat") }
                     Picker(T("Margins"), selection: $margin) {
                         Text(T("Narrow")).tag(0.0)
                         Text(T("Normal")).tag(4.0)
                         Text(T("Wide")).tag(20.0)
                     }
-                    Toggle(T("Bold"), isOn: $bold)
                     Section {
                         Button { draft = r["markup"].str; editing = true } label: { Label(T("Edit this chapter"), systemImage: "pencil") }
                         if r["edited"].bool {
@@ -516,6 +516,67 @@ struct SelectableText: UIViewRepresentable {
         func textViewDidChangeSelection(_ v: UITextView) {
             let r = v.selectedRange
             picked.wrappedValue = r.length > 0 ? (v.text as NSString).substring(with: r) : ""
+        }
+    }
+}
+
+/// The look of the text (Qt's "Themes & Settings" of the Text reader), saved in the core's settings so the backup
+/// and the computer keep it: page colour, font, size, spacing, alignment, indent, titles and the night light.
+struct TextLookSheet: View {
+    private var core: Core { Core.shared }
+    private func int(_ k: String, _ d: Int) -> Int { core.g[k].isNull ? d : core.g[k].int }
+    private func slider(_ title: String, _ key: String, _ d: Int, _ range: ClosedRange<Double>, _ step: Double, _ unit: String = "") -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack { Text(title); Spacer(); Text("\(int(key, d))\(unit)").foregroundStyle(.secondary).monospacedDigit() }
+            Slider(value: Binding(get: { Double(int(key, d)) }, set: { core.set("general." + key, Int($0.rounded())) }), in: range, step: step)
+        }
+        .frame(minHeight: Grid.touch)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(T("Page")) {
+                    Picker(T("Page colour"), selection: Binding(get: { core.g["text_bg"].str.isEmpty ? "app" : core.g["text_bg"].str }, set: {
+                        core.set("general.text_bg", $0); core.set("general.text_theme", "")
+                    })) {
+                        Text(T("Like the app")).tag("app"); Text(T("White")).tag("white"); Text(T("Sepia")).tag("sepia")
+                        Text(T("Gray")).tag("gray"); Text(T("Dark")).tag("dark"); Text(T("Black")).tag("black")
+                    }
+                    Picker(T("Text colour"), selection: Binding(get: { core.g["text_fg"].str }, set: { core.set("general.text_fg", $0) })) {
+                        Text(T("Automatic")).tag(""); Text(T("Black")).tag("#1c1c1c"); Text(T("Brown")).tag("#3b2f1e")
+                        Text(T("Gray")).tag("#8a8a8a"); Text(T("Light gray")).tag("#d8d8dc"); Text(T("White")).tag("#ffffff")
+                    }
+                    slider(T("Night light"), "red_light", 0, 0...100, 1, "%")
+                }
+                Section(T("Letters")) {
+                    Picker(T("Font"), selection: Binding(get: { core.g["text_font"].str }, set: { core.set("general.text_font", $0) })) {
+                        Text(T("Serif")).tag(""); Text("Literata").tag("Literata"); Text("Inter").tag("Inter"); Text("JetBrains Mono").tag("JetBrains Mono")
+                    }
+                    slider(T("Text size"), "novel_size", 19, 12...32, 1)
+                    Toggle(T("Bold"), isOn: Binding(get: { core.g["text_bold"].bool }, set: { core.set("general.text_bold", $0) }))
+                    Toggle(T("Justify"), isOn: Binding(get: { core.g["text_align"].str == "justify" }, set: { core.set("general.text_align", $0 ? "justify" : "start") }))
+                }
+                Section(T("Spacing")) {
+                    slider(T("Line spacing"), "text_line", 170, 120...250, 5, "%")
+                    slider(T("Character spacing"), "text_letter", 0, 0...50, 1)
+                    slider(T("Space between paragraphs"), "text_para_gap", 14, 0...48, 1, " pt")
+                    slider(T("Indent"), "text_indent", 0, 0...120, 2, " pt")
+                }
+                Section(T("Titles")) {
+                    slider(T("Title size"), "text_head_size", 135, 100...220, 5, "%")
+                    Toggle(T("Centre the titles"), isOn: Binding(get: { core.g["text_head_center"].bool }, set: { core.set("general.text_head_center", $0) }))
+                }
+                Section {
+                    Button(T("Back to the default look")) {
+                        let defaults: [(String, Any)] = [("text_font", ""), ("text_bold", false), ("text_align", "start"), ("text_line", 170), ("text_letter", 0),
+                                       ("text_para_gap", 14), ("text_indent", 0), ("text_head_size", 135), ("text_head_center", false),
+                                       ("text_bg", "app"), ("text_fg", ""), ("red_light", 0)]
+                        for (k, v) in defaults { core.set("general." + k, v) }
+                    }
+                }
+            }
+            .navigationTitle(T("Text look"))
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

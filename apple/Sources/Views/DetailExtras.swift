@@ -59,6 +59,13 @@ struct DetailExtras: View {
                 HStack(spacing: 8) { ProgressView(); Text(T("Looking it up on MyAnimeList…")).font(.footnote).foregroundStyle(.secondary) }
             }
             if !mal["info"].isNull { MalCard(mal: mal) }
+            // nothing came back from MyAnimeList (offline, slow): ask again (Qt: retry_mal)
+            if !mal["loading"].bool && mal["info"].isNull && mal["characters"].arr.isEmpty {
+                Button { core.cmd(["cmd": "retry_mal"]) } label: {
+                    Label(T("Look it up on MyAnimeList again"), systemImage: "arrow.clockwise").frame(minHeight: Grid.touch)
+                }
+                .buttonStyle(.bordered)
+            }
             cast(mal["characters"].arr)
             similar(mal["recs"].arr, tmdb: mal["source"].str == "tmdb")
             reviews(mal["reviews"].arr, url: mal["info"]["url"].url, tmdb: mal["source"].str == "tmdb")
