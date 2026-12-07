@@ -81,15 +81,6 @@ final class GridAuditTests: XCTestCase {
                 audit("estudo-aprender")
                 app.tabBars.buttons.element(boundBy: 0).tap(); sleep(1)
             }
-            if mode != "estudo" {
-                // HP 2026-12-06: Updates and History tabs, as other readers have them
-                for (tabName, names) in [("novidades", ["Updates", "Novidades", "Atualizações", "Novedades"]), ("historico", ["History", "Histórico", "Historial"])] {
-                    let t = app.tabBars.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
-                    if t.exists { t.tap(); sleep(3); shot("10-\(mode)-\(tabName)"); audit("\(mode)-\(tabName)") }
-                    else { faults.append("mode \(mode): no \(tabName) tab") }
-                }
-                app.tabBars.buttons.element(boundBy: 0).tap(); sleep(1)
-            }
             if mode != "estudo" && ext.exists {
                 ext.tap(); sleep(3)
                 shot("09-\(mode)-fontes")

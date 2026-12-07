@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Posters in a grid of three columns between the margins (115 pt each on an iPhone 14 Pro).
 struct PosterGrid: View {
@@ -63,6 +64,8 @@ struct SearchScreen: View {
         switch core.mode {
         case "images": SourceSearchScreen(shelf: .manga).id("images")
         case "text": SourceSearchScreen(shelf: .novel).id("text")
+        // Study: the decks and the cards (HP 2026-12-06: not films and series)
+        case "study": StudySearchScreen().id("study")
         default: VideoSearchScreen()
         }
     }
@@ -142,25 +145,15 @@ struct GenreScreen: View {
 /// More: the modes (Video, Images, Text, Study) and the app's settings, as Apple's own list.
 struct MoreScreen: View {
     private var core: Core { Core.shared }
+    static let modes = [("video", "Video", "play.rectangle.fill"), ("images", "Images", "photo.on.rectangle.angled"),
+                        ("text", "Text", "text.book.closed.fill"), ("study", "Study", "graduationcap.fill")]
 
     var body: some View {
+        // HP 2026-12-06: the settings at the top, in clear groups; the modes at the bottom, in thumb reach
         NavigationStack {
+            // the list ends above the modes (nothing scrolls under them)
+            VStack(spacing: 0) {
             List {
-                Section(T("Mode")) {
-                    ForEach([("video", "Video", "play.rectangle"), ("images", "Images", "photo.on.rectangle"),
-                             ("text", "Text", "text.book.closed"), ("study", "Study", "graduationcap")], id: \.0) { m in
-                        Button {
-                            core.cmd(["cmd": "set_mode", "mode": m.0]) { _ in Core.shared.homeTick += 1 }
-                        } label: {
-                            HStack {
-                                Label(T(m.1), systemImage: m.2)
-                                Spacer()
-                                if core.mode == m.0 { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                }
                 Section {
                     NavigationLink { ProfilesScreen() } label: {
                         let me = core.profiles["list"].arr.first(where: { $0["active"].bool })
@@ -170,19 +163,58 @@ struct MoreScreen: View {
                         }
                     }
                 }
-                .task { core.refresh(["profiles"]) }
+                .task { core.refresh(["profiles", "prefs"]) }
+                PreferenceLinks()
                 Section {
-                    NavigationLink { PreferencesScreen() } label: { Label(T("Preferences"), systemImage: "gearshape") }
-                    NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }
                     NavigationLink { AboutScreen() } label: { Label(T("About"), systemImage: "info.circle") }
                 }
             }
+            modeBar
+            }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle(T("More"))
         }
+    }
+
+    /// The four modes, big, just above the tab bar.
+    private var modeBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(T("Mode")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ForEach(Self.modes, id: \.0) { m in
+                    let on = core.mode == m.0
+                    Button {
+                        core.cmd(["cmd": "set_mode", "mode": m.0]) { _ in
+                            Core.shared.homeTick += 1
+                            if m.0 == "images" { Core.shared.cmd(["cmd": "suwayomi_enter"]) }
+                        }
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: m.2).font(.system(size: 20, weight: .semibold))
+                            Text(T(m.1)).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .background(on ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(T(m.1))
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(6)
+            .glassRect(22)
+        }
+        .pageMargins()
+        .padding(.top, 8)
+        .padding(.bottom, 8)
     }
 }
 
 struct AboutScreen: View {
+    @State private var checking = false
+    @State private var report = ""
     var body: some View {
         List {
             Section {
@@ -207,6 +239,26 @@ struct AboutScreen: View {
                     ShareLink(item: URL(fileURLWithPath: f)) { Label(T("Send the diagnostic report"), systemImage: "ladybug") }
                 } else {
                     Text(T("No diagnostic report yet.")).font(.footnote).foregroundStyle(.secondary)
+                }
+                // HP 2026-12-06: what fails on the phone (covers, plugins, extensions), tried for real, in plain lines
+                Button {
+                    checking = true
+                    Task {
+                        var lines = await Core.shared.diagnose()
+                        lines += "\n" + (await ImageLoader.shared.diagnose(Core.shared.manga["library"].arr.first?["cover"].url))
+                        report = lines
+                        checking = false
+                    }
+                } label: {
+                    HStack { Label(T("Check the connection"), systemImage: "stethoscope"); Spacer(); if checking { ProgressView() } }
+                        .frame(minHeight: Grid.touch)
+                }
+                .disabled(checking)
+                .accessibilityIdentifier("diagnose")
+                if !report.isEmpty {
+                    Text(report).font(.caption2.monospaced()).textSelection(.enabled)
+                    Button { UIPasteboard.general.string = report } label: { Label(T("Copy"), systemImage: "doc.on.doc") }
+                    ShareLink(item: report) { Label(T("Share"), systemImage: "square.and.arrow.up") }
                 }
             } header: { Text(T("Diagnostics")) }
         }

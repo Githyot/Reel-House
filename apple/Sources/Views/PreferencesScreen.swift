@@ -6,24 +6,33 @@ import UniformTypeIdentifiers
 /// (`set_setting {path, value}` writes one value and saves; the page reads them back from the "prefs" state).
 struct PreferencesScreen: View {
     var body: some View {
-        List {
-            Section {
-                NavigationLink { AppearancePrefs() } label: { Label(T("Appearance"), systemImage: "paintbrush") }
-                NavigationLink { PlaybackPrefs() } label: { Label(T("Playback"), systemImage: "play.rectangle") }
-                NavigationLink { ReadingPrefs() } label: { Label(T("Reading"), systemImage: "book") }
-                NavigationLink { StudyPrefs() } label: { Label(T("Study"), systemImage: "graduationcap") }
-                NavigationLink { SubtitlePrefs() } label: { Label(T("Subtitles and translation"), systemImage: "captions.bubble") }
-                NavigationLink { NoticePrefs() } label: { Label(T("Reminders"), systemImage: "bell.badge") }
-            }
-            Section {
-                NavigationLink { AddonsPrefs() } label: { Label(T("Addons"), systemImage: "puzzlepiece.extension") }
-                NavigationLink { AccountsPrefs() } label: { Label(T("Accounts and keys"), systemImage: "person.badge.key") }
-                NavigationLink { NetworkPrefs() } label: { Label(T("Connection & privacy"), systemImage: "network") }
-                NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }
-            }
+        List { PreferenceLinks() }
+            .navigationTitle(T("Preferences"))
+            .task { Core.shared.refresh(["prefs"]) }
+    }
+}
+
+/// The pages of the settings in clear groups (the More tab shows them at the top, HP 2026-12-06).
+struct PreferenceLinks: View {
+    var body: some View {
+        Section(T("Look and use")) {
+            NavigationLink { AppearancePrefs() } label: { Label(T("Appearance"), systemImage: "paintbrush") }
+            NavigationLink { PlaybackPrefs() } label: { Label(T("Playback"), systemImage: "play.rectangle") }
+            NavigationLink { ReadingPrefs() } label: { Label(T("Reading"), systemImage: "book") }
+            NavigationLink { SubtitlePrefs() } label: { Label(T("Subtitles and translation"), systemImage: "captions.bubble") }
         }
-        .navigationTitle(T("Preferences"))
-        .task { Core.shared.refresh(["prefs"]) }
+        Section(T("Study")) {
+            NavigationLink { StudyPrefs() } label: { Label(T("Study"), systemImage: "graduationcap") }
+            NavigationLink { NoticePrefs() } label: { Label(T("Reminders"), systemImage: "bell.badge") }
+        }
+        Section(T("Sources and accounts")) {
+            NavigationLink { AddonsPrefs() } label: { Label(T("Addons"), systemImage: "puzzlepiece.extension") }
+            NavigationLink { AccountsPrefs() } label: { Label(T("Accounts and keys"), systemImage: "person.badge.key") }
+            NavigationLink { NetworkPrefs() } label: { Label(T("Connection & privacy"), systemImage: "network") }
+        }
+        Section(T("Your data")) {
+            NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }
+        }
     }
 }
 

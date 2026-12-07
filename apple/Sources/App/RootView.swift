@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum AppTab: Hashable { case discover, library, updates, history, more, search }
+enum AppTab: Hashable { case discover, library, more, search }
 
 /// The app's frame: Apple's own tab bar (Liquid Glass on iOS 26), the player over everything while it plays, the
 /// toasts, and the layout grid when asked for.
@@ -33,23 +33,13 @@ struct RootView: View {
                 default: LibraryScreen()
                 }
             }
-            // Images and Text (HP 2026-12-06, as other readers): Updates and History are tabs; their search is
-            // Explore's, which asks every source (five tabs is what the bar holds without a "More" overflow)
-            if core.mode == "images" || core.mode == "text" {
-                Tab(T("Updates"), systemImage: "bell.badge.fill", value: AppTab.updates) {
-                    if core.mode == "text" { MangaUpdatesTab(shelf: .novel).id("text-updates") } else { MangaUpdatesTab() }
-                }
-                Tab(T("History"), systemImage: "clock.arrow.circlepath", value: AppTab.history) {
-                    if core.mode == "text" { MangaHistoryTab(shelf: .novel).id("text-history") } else { MangaHistoryTab() }
-                }
-            }
+            // the same four tabs in every mode, in the same places (HP 2026-12-06: muscle memory); Updates and History
+            // of Images and Text are in the Library's ⋯ menu; the search tab searches the mode in use
             Tab(T("More"), systemImage: "ellipsis.circle.fill", value: AppTab.more) {
                 MoreScreen()
             }
-            if core.mode != "images" && core.mode != "text" {
-                Tab(value: AppTab.search, role: .search) {
-                    SearchScreen()
-                }
+            Tab(value: AppTab.search, role: .search) {
+                SearchScreen()
             }
         }
         .modifier(MinimizingTabBar())

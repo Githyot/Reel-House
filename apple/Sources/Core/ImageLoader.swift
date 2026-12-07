@@ -10,6 +10,7 @@ final class ImageLoader: @unchecked Sendable {
     static let shared = ImageLoader()
     private let memory = NSCache<NSString, UIImage>()
     private var session: URLSession
+    private let direct = ImageLoader.makeSession(port: 0)
     private var port = 0
     private let lock = NSLock()
 
@@ -51,7 +52,10 @@ final class ImageLoader: @unchecked Sendable {
         if url.isFileURL {
             data = try? Data(contentsOf: url)
         } else {
-            lock.lock(); let s = session; lock.unlock()
+            // the app's own servers (the extension host's covers on 127.0.0.1) never go through IP protection's
+            // gateway: it does not carry them, and the covers of the Images mode stayed grey
+            let local = ["127.0.0.1", "localhost", "::1"].contains(url.host ?? "")
+            lock.lock(); let s = local ? direct : session; lock.unlock()
             var req = URLRequest(url: url)
             req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", forHTTPHeaderField: "User-Agent")
             req.setValue("image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8", forHTTPHeaderField: "Accept")
@@ -80,6 +84,36 @@ final class ImageLoader: @unchecked Sendable {
         guard let img else { return nil }
         memory.setObject(img, forKey: key, cost: Int(img.size.width * img.size.height * img.scale * img.scale * 4))
         return img
+    }
+
+    /// For "Check the connection": one cover fetched the three ways the app can (the proxy session, straight, the
+    /// core), with what each answered.
+    func diagnose(_ url: URL?) async -> String {
+        guard let url else { return "cover check: no cover in the library" }
+        var out = ["cover check: \(url.absoluteString)"]
+        lock.lock(); let viaProxy = session; let p = port; lock.unlock()
+        for (name, s) in [("app session (gateway port \(p))", viaProxy), ("straight", direct)] {
+            var req = URLRequest(url: url, timeoutInterval: 15)
+            req.setValue("image/*", forHTTPHeaderField: "Accept")
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            do {
+                let (d, r) = try await s.data(for: req)
+                let code = (r as? HTTPURLResponse)?.statusCode ?? 0
+                out.append("  \(name): HTTP \(code), \(d.count) bytes, picture: \(ImageLoader.decode(d, px: 64) != nil)")
+            } catch {
+                out.append("  \(name): FAILED \(error.localizedDescription)")
+            }
+        }
+        let core: Int = await withCheckedContinuation { cont in
+            DispatchQueue.global().async {
+                var len = 0
+                guard let ptr = url.absoluteString.withCString({ rh_fetch_picture($0, &len) }) else { cont.resume(returning: -1); return }
+                rh_free_pixels(ptr, len)
+                cont.resume(returning: len)
+            }
+        }
+        out.append(core >= 0 ? "  core: \(core) bytes" : "  core: FAILED")
+        return out.joined(separator: "\n")
     }
 
     static func decode(_ data: Data, px: Int, byWidth: Bool = false) -> UIImage? {

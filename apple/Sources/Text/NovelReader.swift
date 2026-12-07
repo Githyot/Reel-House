@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The novel reader on the iPhone, with the same rules as the manga reader: only the text shows; two Liquid Glass
 /// pills stay fixed (back at the top left, the percentage at the top right); a double tap shows the controls at the
@@ -25,6 +26,9 @@ struct NovelReaderScreen: View {
     @State private var quizClosed: Set<Int> = []
     @State private var editing = false
     @State private var draft = ""
+    @State private var marks: [JSON] = []
+    @State private var selecting: SelectedPara?
+    @State private var cardText: [String]?
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["novels"]["reader"] }
     private var paras: [JSON] { r["paras"].arr }
@@ -92,6 +96,17 @@ struct NovelReaderScreen: View {
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(["black", "night", "gray"].contains(paper) ? .dark : (["sepia", "green"].contains(paper) ? .light : nil))
         .onAppear { askTranslation() }
+        .task { await loadMarks() }
+        .sheet(item: $selecting) { sel in
+            SelectTextSheet(para: sel) { part in highlight(sel.index, part) } card: { part in
+                selecting = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { cardText = [part, ""] }
+            }
+            .glassSheet([.medium, .large])
+        }
+        .sheet(isPresented: Binding(get: { cardText != nil }, set: { if !$0 { cardText = nil } })) {
+            AddNoteSheet(deck: nil, prefill: cardText ?? [])
+        }
         // editing the chapter's text (Qt: Edit chapter); saved over the original, which can come back
         .sheet(isPresented: $editing) {
             NavigationStack {
@@ -133,6 +148,7 @@ struct NovelReaderScreen: View {
                     }
                 }
                 ForEach(Array(paras.enumerated()), id: \.offset) { i, p in
+                    Group {
                     if let img = p["image"].url {
                         RemoteImage(url: img, contentMode: .fit, placeholder: .clear)
                             .aspectRatio(0.7, contentMode: .fit)
@@ -143,13 +159,31 @@ struct NovelReaderScreen: View {
                             .padding(.top, size * 0.5)
                     } else {
                         let tr = trTexts.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
-                        Text(tr != nil && !showOriginal.contains(i) ? tr! : p["text"].str)
+                        let shown = tr != nil && !showOriginal.contains(i) ? tr! : p["text"].str
+                        let mark = marks.first { $0["chapterId"].str == r["chapterId"].str && $0["place"].int == i }
+                        Text(shown)
                             .font(.system(size: size, weight: bold ? .semibold : .regular, design: design))
                             .lineSpacing(size * max(0, line - 1))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .opacity(tr != nil && showOriginal.contains(i) ? 0.75 : 1)
+                            // a highlighted passage (HP 2026-12-06) keeps its colour
+                            .background(mark != nil ? Color.yellow.opacity(0.32) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                            .contentShape(Rectangle())
                             .onTapGesture { if tr != nil { if showOriginal.contains(i) { showOriginal.remove(i) } else { showOriginal.insert(i) } } }
+                            // hold a paragraph: copy, select part of it, highlight, make a card
+                            .contextMenu {
+                                Button { UIPasteboard.general.string = shown } label: { Label(T("Copy"), systemImage: "doc.on.doc") }
+                                Button { selecting = SelectedPara(index: i, text: p["text"].str, translation: tr) } label: { Label(T("Select text…"), systemImage: "selection.pin.in.out") }
+                                if let mark {
+                                    Button(role: .destructive) { unmark(mark) } label: { Label(T("Remove the highlight"), systemImage: "highlighter") }
+                                } else {
+                                    Button { highlight(i, p["text"].str) } label: { Label(T("Highlight"), systemImage: "highlighter") }
+                                }
+                                Button { cardText = [p["text"].str, tr ?? ""] } label: { Label(T("Make a card"), systemImage: "rectangle.stack.badge.plus") }
+                            }
                     }
+                    }
+                    .id(i)
                     // study while reading (Preferences > Study): a quiz card after a sentence made only of known words
                     if studyOn && core.g["study_quiz_cards"].bool, !quizClosed.contains(i),
                        let q = r["study"]["quiz"].arr.first(where: { $0["para"].int == i }) {
@@ -159,7 +193,7 @@ struct NovelReaderScreen: View {
                 .foregroundStyle(ink)
                 endButtons
             }
-            .textSelection(.enabled)
+            .scrollTargetLayout()
             .padding(.horizontal, Grid.margin + margin)
             .padding(.top, Grid.safeTop + Grid.touch + 16)
             .padding(.bottom, Grid.safeBottom + 96)
@@ -217,9 +251,30 @@ struct NovelReaderScreen: View {
         let id = r["chapterId"].str
         guard restoredFor != id, contentHeight > viewHeight, !paras.isEmpty else { return }
         restoredFor = id
+        // a highlight opened from Library ⋯ > Highlights: straight to its paragraph
+        if AutoRead.place >= 0 {
+            let i = AutoRead.place
+            AutoRead.place = -1
+            position.scrollTo(id: i, anchor: .top)
+            return
+        }
         let pm = r["resume"].int
         guard pm > 0 else { return }
         position.scrollTo(y: CGFloat(pm) / 1000 * (contentHeight - viewHeight))
+    }
+
+    private func loadMarks() async { marks = await core.state("marks").arr }
+
+    private func highlight(_ i: Int, _ text: String) {
+        let view = core.manga["novels"]["view"]["series"]
+        let label = r["chapterTitle"].text ?? (T("Chapter") + " " + r["chapter"].str)
+        core.cmd(["cmd": "marks_add", "kind": "novel",
+                  "series": ["id": r["seriesId"].str, "title": r["title"].str, "cover": view["id"].str == r["seriesId"].str ? view["cover"].str : ""],
+                  "chapterId": r["chapterId"].str, "chapterLabel": label, "place": i, "text": text]) { _ in Task { await loadMarks() } }
+    }
+
+    private func unmark(_ m: JSON) {
+        core.cmd(["cmd": "marks_remove", "id": m["id"].str]) { _ in Task { await loadMarks() } }
     }
 
     private func toggleControls() { withAnimation(.spring(duration: 0.3)) { controls.toggle() } }
@@ -234,7 +289,7 @@ struct NovelReaderScreen: View {
 
     private var pills: some View {
         HStack {
-            Button { core.cmd(["cmd": "novel_close_reader"]) } label: {
+            Button { core.cmd(["cmd": "novel_close_reader"]) { _ in Core.shared.refresh(["manga"]) } } label: {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
                     .frame(width: Grid.touch, height: Grid.touch)
             }
@@ -242,6 +297,19 @@ struct NovelReaderScreen: View {
             .glassCircle()
             .accessibilityLabel(T("Back"))
             Spacer()
+            // translate the chapter, always in sight (HP 2026-12-06: "não consigo ver")
+            Menu {
+                Picker(T("Translate the chapter into"), selection: Binding(get: { core.g["novel_translate"].str }, set: { core.set("general.novel_translate", $0) })) {
+                    Text(T("Off")).tag("")
+                    ForEach(PageText.targets, id: \.0) { code, name in Text(T(name)).tag(code) }
+                }
+            } label: {
+                Image(systemName: "translate").font(.system(size: 17, weight: .semibold))
+                    .frame(width: Grid.touch, height: Grid.touch)
+            }
+            .foregroundStyle(trTarget.isEmpty ? ink : Color.accentColor)
+            .glassCircle()
+            .accessibilityLabel(T("Translate the chapter"))
             Text("\(permille / 10)%")
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(ink)
@@ -377,5 +445,77 @@ private struct ReaderQuizCard: View {
         core.cmd(["cmd": "reader_study_answer", "text": text, "lang": lang, "correct": ok])
         answered = true
         Task { try? await Task.sleep(for: .seconds(2.5)); close() }
+    }
+}
+
+struct SelectedPara: Identifiable {
+    let index: Int
+    let text: String
+    let translation: String?
+    var id: Int { index }
+}
+
+/// Part of a paragraph chosen with Apple's own selection (handles, Copy, Look Up, Share), then highlighted or made
+/// into a card (HP 2026-12-06: select, copy and paste, mark the interesting parts).
+struct SelectTextSheet: View {
+    let para: SelectedPara
+    let highlight: (String) -> Void
+    let card: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var picked = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                SelectableText(text: para.text, picked: $picked)
+                if let t = para.translation, !t.isEmpty {
+                    Text(t).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).pageMargins()
+                }
+            }
+            .navigationTitle(T("Select text…"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(T("Close")) { dismiss() } }
+                ToolbarItem(placement: .bottomBar) {
+                    Button { UIPasteboard.general.string = picked.isEmpty ? para.text : picked } label: { Label(T("Copy"), systemImage: "doc.on.doc") }
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Button { highlight(picked.isEmpty ? para.text : picked); dismiss() } label: { Label(T("Highlight the selection"), systemImage: "highlighter") }
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    Button { card(picked.isEmpty ? para.text : picked) } label: { Label(T("Make a card"), systemImage: "rectangle.stack.badge.plus") }
+                }
+            }
+        }
+    }
+}
+
+/// A read-only UITextView: SwiftUI's Text copies only whole texts; this one selects any part.
+struct SelectableText: UIViewRepresentable {
+    let text: String
+    @Binding var picked: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView()
+        v.isEditable = false
+        v.isSelectable = true
+        v.font = .preferredFont(forTextStyle: .title3)
+        v.adjustsFontForContentSizeCategory = true
+        v.backgroundColor = .clear
+        v.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+        v.delegate = context.coordinator
+        v.text = text
+        return v
+    }
+    func updateUIView(_ v: UITextView, context: Context) { if v.text != text { v.text = text } }
+    func makeCoordinator() -> Coordinator { Coordinator(picked: $picked) }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var picked: Binding<String>
+        init(picked: Binding<String>) { self.picked = picked }
+        func textViewDidChangeSelection(_ v: UITextView) {
+            let r = v.selectedRange
+            picked.wrappedValue = r.length > 0 ? (v.text as NSString).substring(with: r) : ""
+        }
     }
 }

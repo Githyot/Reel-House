@@ -826,6 +826,8 @@ impl Core {
         }
         self.novel_gen += 1;
         self.reader_changed();
+        // the window that shows the reader learns it is closed (the iPhone app closes its reader on this)
+        self.events.push(Event::NovelText);
     }
 
     /// The reader is at `permille` (0..=1000) of the chapter.
@@ -974,5 +976,72 @@ fn browse_name(what: &Browse) -> String {
         Browse::Popular => "popular".to_string(),
         Browse::Latest => "latest".to_string(),
         Browse::Search(q) => format!("search:{}", q.trim().to_lowercase()),
+    }
+}
+
+impl Core {
+    /// "Check the connection" of Preferences > About (iPhone, HP 2026-12-06): what the app sees, then each kind of
+    /// request tried for real (the internet, IP protection, the extension host and a source, a novel plugin, a cover),
+    /// with the raw answers. Read under the lock; the returned job does the slow part without it. Each line also
+    /// goes to the diagnostic report.
+    pub fn diag_job(&self) -> impl FnOnce() -> String + Send + 'static {
+        let http = self.http.clone();
+        let srv = self.suwayomi_server();
+        let ready = self.suwayomi_ready();
+        let (dir, plugin) = (self.plugins_dir(), self.settings.general.novel_source.clone());
+        let manga_source = self.settings.general.manga_source.clone();
+        let first_source = self.manga_sources.first().map(|s| s.id.clone()).unwrap_or_default();
+        let cover = self.manga.library.iter().map(|s| s.cover.clone()).find(|c| !c.is_empty()).unwrap_or_default();
+        let mut head = vec![
+            format!("mode: {}", self.mode()),
+            format!("internet: online={} network={} offline_mode={}", crate::connectivity::online(), crate::connectivity::network(), crate::connectivity::forced()),
+            format!("IP protection: {}", crate::privacy::state_json().dump()),
+            format!("gateway port for pictures: {}", crate::privacy::qt_port()),
+            format!("extension host port: {:?} managed={} ready={}", self.ext_host_port, self.su_managed(), ready),
+            format!("extensions status: {}", self.suwayomi_status),
+            format!("sources known: {} (Explore uses \"{}\")", self.manga_sources.len(), manga_source),
+            format!("extensions installed: {} of {} offered", self.suwayomi_exts.iter().filter(|e| e.installed).count(), self.suwayomi_exts.len()),
+            format!("novel plugins installed: {} (Explore uses \"{}\")", self.novel_installed.len(), plugin),
+        ];
+        let plugin_ok = !plugin.is_empty() && self.novel_is_installed(&plugin).is_some();
+        move || {
+            let mut out = std::mem::take(&mut head);
+            let t = |http: &HttpRef, url: &str| match http.send(&crate::http::Request::get(url).timeout(15)) {
+                Ok(r) => format!("HTTP {} ({} bytes)", r.status, r.body.len()),
+                Err(e) => format!("FAILED: {}", e),
+            };
+            out.push(format!("GET https://www.google.com/generate_204 -> {}", t(&http, "https://www.google.com/generate_204")));
+            out.push(format!("GET https://raw.githubusercontent.com/ -> {}", t(&http, "https://raw.githubusercontent.com/")));
+            if ready && !first_source.is_empty() {
+                out.push(match crate::suwayomi::sources(&*http, &srv) {
+                    Ok(l) => format!("extension host sources -> {} sources", l.len()),
+                    Err(e) => format!("extension host sources -> FAILED: {}", e),
+                });
+                let src = if manga_source.is_empty() || manga_source == "mangadex" { first_source.clone() } else { manga_source.clone() };
+                out.push(match crate::suwayomi::browse(&*http, &srv, &src, crate::suwayomi::Kind::Popular, 1, "") {
+                    Ok((l, _)) => format!("source {} popular -> {} titles, first cover: {}", src, l.len(), l.first().map(|s| s.cover.as_str()).unwrap_or("-")),
+                    Err(e) => format!("source {} popular -> FAILED: {}", src, e),
+                });
+            } else {
+                out.push("extension host: not asked (no host or no source)".to_string());
+            }
+            if !cover.is_empty() {
+                let u = cover.clone();
+                out.push(format!("library cover {} -> {}", u, t(&http, &u)));
+            }
+            if plugin_ok {
+                let page = Json::obj(vec![("showLatestNovels", false.into()), ("filters", "__default".into())]);
+                out.push(match novel_call(&http, &dir, &plugin, "popularNovels", vec![1.0.into(), page]) {
+                    Ok(j) => format!("plugin {} popular -> {} novels", plugin, novels::parse_list(&plugin, &j).len()),
+                    Err(e) => format!("plugin {} popular -> FAILED: {}", plugin, e),
+                });
+            } else {
+                out.push("novel plugin: none chosen in Explore".to_string());
+            }
+            for l in &out {
+                crate::debug::log("diagnose", l);
+            }
+            out.join("\n")
+        }
     }
 }
