@@ -12,7 +12,7 @@ enum NightFilter {
         if window == nil {
             guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
             let w = PassThroughWindow(windowScene: scene)
-            w.windowLevel = .alert + 1
+            w.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
             w.isUserInteractionEnabled = false
             w.accessibilityElementsHidden = true
             let vc = UIViewController()

@@ -1297,6 +1297,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Word field", "Campo da palavra", "Campo de la palabra"),
     ("Yellow", "Amarelo", "Amarillo"),
     ("Your translation", "Sua tradução", "Tu traducción"),
+    ("Start from here", "Começar daqui", "Empezar desde aquí"),
     ("Hold a paragraph in the reader to highlight it.", "Segure um parágrafo no leitor para marcá-lo.", "Mantén pulsado un párrafo en el lector para marcarlo."),
     ("Retention", "Retenção", "Retención"),
     ("All reviews", "Todas as revisões", "Todos los repasos"),

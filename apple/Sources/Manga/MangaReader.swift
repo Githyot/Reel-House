@@ -56,7 +56,7 @@ struct MangaReaderScreen: View {
         let fixes = core.manga["pagedb"]["pages"].arr
         return source.enumerated().map { pi, u in
             var out: [Bubble] = []
-            let own = fixes.first { $0["page"].int == pi + 1 }?["bubbles"].arr ?? []
+            let own = fixes.first(where: { $0["page"].int == pi + 1 })?["bubbles"].arr ?? []
             if trOn, let id = trIds[u.absoluteString], let texts = PageText.translations(id) {
                 out = PageText.blocks(u).enumerated().compactMap { i, b in
                     guard i < texts.count, !texts[i].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -186,7 +186,7 @@ struct MangaReaderScreen: View {
         core.cmd(["cmd": "translate_texts", "kind": "manga", "use": "bubbles", "id": id, "texts": [b.text],
                   "target": target.isEmpty ? core.uiLang : target])
         let blockIndex = PageText.blocks(source[i]).firstIndex(where: { $0.contains(pt) }) ?? -1
-        let fixes = core.manga["pagedb"]["pages"].arr.first { $0["page"].int == i + 1 }?["bubbles"].arr ?? []
+        let fixes = core.manga["pagedb"]["pages"].arr.first(where: { $0["page"].int == i + 1 })?["bubbles"].arr ?? []
         let fix = fixes.firstIndex { $0["ocr"].int == blockIndex && !$0["ocr"].isNull }
         sheet = BubbleSheet(id: id, text: b.text, page: i, ocr: blockIndex, rect: CGRect(x: b.x, y: b.y, width: b.w, height: b.h),
                             url: source[i], fix: fix, fixText: fix.map { PageText.plain(fixes[$0]["html"].str) } ?? "",

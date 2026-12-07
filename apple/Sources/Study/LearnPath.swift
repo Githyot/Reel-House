@@ -323,6 +323,14 @@ private struct UnitPath: View {
                 HStack(spacing: 10) {
                     if st == "current" && Self.offsets[i % 8] > 0 { Arara(mood: "happy", size: 56) }
                     LessonNode(state: st, n: l["n"].int, color: color) { pick(l) }
+                        // already know this part? jump ahead, as a level test (Qt: learn_start_from)
+                        .contextMenu {
+                            if st == "locked" {
+                                Button { core.cmd(["cmd": "learn_start_from", "lesson": l["id"].str]) { _ in Core.shared.refresh(["learn"]) } } label: {
+                                    Label(T("Start from here"), systemImage: "forward.fill")
+                                }
+                            }
+                        }
                     if st == "current" && Self.offsets[i % 8] <= 0 { Arara(mood: "happy", size: 56) }
                 }
                 .offset(x: Self.offsets[i % 8])
