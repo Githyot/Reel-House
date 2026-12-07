@@ -151,6 +151,9 @@ final class TapAuditTests: XCTestCase {
             XCTAssertFalse(app.keyboards.firstMatch.exists, "keyboard closed (\(close))")
             tab(2)
             let about = app.buttons.matching(named(["About", "Sobre", "Acerca de"])).firstMatch
+            // About is the last row of More's list: scroll it into view (a list builds rows only when they show)
+            for _ in 0..<6 where !(about.exists && about.isHittable) { app.tables.firstMatch.exists ? app.tables.firstMatch.swipeUp() : app.collectionViews.firstMatch.swipeUp(); sleep(1) }
+            if !about.exists { print("TAP DEBUG more buttons: \(app.buttons.allElementsBoundByIndex.map(\.label))") }
             XCTAssertTrue(about.waitForExistence(timeout: 5), "About in More")
             about.tap(); sleep(2)
             let diag = app.buttons["diagnose"]
@@ -177,12 +180,19 @@ final class TapAuditTests: XCTestCase {
         write.tap(); sleep(2)
         let field = app.alerts.firstMatch.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "book title field")
-        field.typeText("Livro teste")
+        field.tap(); field.typeText("Livro teste")
         app.alerts.firstMatch.buttons.matching(named(["Create", "Criar", "Crear"])).firstMatch.tap()
         sleep(3)
-        let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Livro teste")).firstMatch
-        XCTAssertTrue(book.waitForExistence(timeout: 10), "the new book in the library")
-        book.tap(); sleep(3)
+        // the core opens the new book's page by itself; if it did not, the book is a tile of the library
+        if !app.otherElements["series-actions"].waitForExistence(timeout: 5) {
+            let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Livro teste")).firstMatch
+            if !book.waitForExistence(timeout: 10) {
+                print("TAP DEBUG library buttons: \(app.buttons.allElementsBoundByIndex.map(\.label))")
+                print("TAP DEBUG library texts: \(app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label))")
+            }
+            XCTAssertTrue(book.exists, "the new book in the library")
+            book.tap(); sleep(3)
+        }
         let read = app.otherElements["series-actions"].buttons.firstMatch
         XCTAssertTrue(read.waitForExistence(timeout: 10), "Read button of the book")
         read.tap(); sleep(3)
