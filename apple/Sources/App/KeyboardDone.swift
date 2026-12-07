@@ -76,13 +76,19 @@ enum KeyboardDone {
         @objc func close() {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
-        @objc func tapped(_ g: UITapGestureRecognizer) { close() }
+        // the keyboard goes away a moment after the tap: closing it at once moves the page (the safe area grows) while
+        // the finger is still on a button, and the button (or an alert's Create) then drops the tap
+        @objc func tapped(_ g: UITapGestureRecognizer) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { MainActor.assumeIsolated { self.close() } }
+        }
         // a tap inside a text box (to move the cursor) keeps the keyboard
         nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             MainActor.assumeIsolated {
                 var v = touch.view
                 while let x = v {
                     if x is UITextField || x is UITextView { return false }
+                    // an alert's own buttons close it, and its keyboard with it
+                    if NSStringFromClass(type(of: x)).contains("Alert") { return false }
                     v = x.superview
                 }
                 return true

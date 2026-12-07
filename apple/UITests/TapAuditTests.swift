@@ -155,8 +155,12 @@ final class TapAuditTests: XCTestCase {
             for _ in 0..<6 where !(about.exists && about.isHittable) { app.tables.firstMatch.exists ? app.tables.firstMatch.swipeUp() : app.collectionViews.firstMatch.swipeUp(); sleep(1) }
             if !about.exists { print("TAP DEBUG more buttons: \(app.buttons.allElementsBoundByIndex.map(\.label))") }
             XCTAssertTrue(about.waitForExistence(timeout: 5), "About in More")
+            sleep(2)  // let the list stop moving: a tap on a list that still glides only stops it
             about.tap(); sleep(2)
             let diag = app.buttons["diagnose"]
+            if !diag.waitForExistence(timeout: 3) {
+                print("TAP DEBUG after About: bars \(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) buttons \(app.buttons.allElementsBoundByIndex.map(\.label)) keyboard \(app.keyboards.firstMatch.exists)")
+            }
             XCTAssertTrue(diag.waitForExistence(timeout: 5), "TAP FLOW: after the keyboard (\(close)) a button did not open its page")
             print("TAP FLOW: buttons work after the keyboard (\(close)): \(diag.exists)")
             // and a second, plain button on that page answers too
@@ -183,6 +187,7 @@ final class TapAuditTests: XCTestCase {
         field.tap(); field.typeText("Livro teste")
         app.alerts.firstMatch.buttons.matching(named(["Create", "Criar", "Crear"])).firstMatch.tap()
         sleep(3)
+        XCTAssertFalse(app.alerts.firstMatch.exists, "TAP FLOW: the alert's Create button did not close the alert")
         // the core opens the new book's page by itself; if it did not, the book is a tile of the library
         if !app.otherElements["series-actions"].waitForExistence(timeout: 5) {
             let book = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Livro teste")).firstMatch
