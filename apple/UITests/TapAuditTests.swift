@@ -158,7 +158,8 @@ final class TapAuditTests: XCTestCase {
             sleep(2)  // let the list stop moving: a tap on a list that still glides only stops it
             about.tap(); sleep(2)
             // the About page is open when its title is (the connection check sits further down its list)
-            let diag = app.navigationBars.matching(named(["About", "Sobre", "Acerca de"])).firstMatch
+            let titles = ["About", "Sobre", "Acerca de"]
+            let diag = app.navigationBars.matching(NSPredicate(format: "identifier IN %@ OR label IN %@", titles, titles)).firstMatch
             if !diag.waitForExistence(timeout: 3) {
                 print("TAP DEBUG after About: bars \(app.navigationBars.allElementsBoundByIndex.map(\.identifier)) buttons \(app.buttons.allElementsBoundByIndex.map(\.label)) keyboard \(app.keyboards.firstMatch.exists)")
             }
