@@ -106,6 +106,9 @@ ApplicationWindow {
     function needStudy() { if (studyHost.status !== Loader.Ready) { studyHost.asynchronous = false; studyHost.active = true } return studyHost.item }
     property string platform: ""         // Catalog > Platforms ("" = everything)
     property real nightFilter: Core.settings.nightFilter !== undefined ? Core.settings.nightFilter : 0
+    // a highlight opened from Library > History > Highlights: the chapter and paragraph the Text reader goes to
+    property string markChapter: ""
+    property int markPlace: -1
 
     // ---- pages above the start page (GTK NavigationView): "genre", "detail", "info" ----
     property var stack: []

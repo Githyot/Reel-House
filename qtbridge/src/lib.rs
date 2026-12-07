@@ -2760,6 +2760,10 @@ pub unsafe extern "C" fn rh_state(b: *mut Bridge, name: *const c_char) -> *mut c
         if name == "marks" {
             return Json::Arr(reelhouse::marks::load(&guard.0.profile_dir));
         }
+        // the same as an object ({list}), for the Qt app's QVariantMap states
+        if name == "marks:map" {
+            return Json::obj(vec![("list", Json::Arr(reelhouse::marks::load(&guard.0.profile_dir)))]);
+        }
         // "updates:manga" / "updates:novel": the new chapters of the library (the Apple app's Updates tab)
         if let Some(which) = name.strip_prefix("updates:") {
             let c = &guard.0;

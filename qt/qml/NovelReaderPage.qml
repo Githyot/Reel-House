@@ -146,7 +146,42 @@ Rectangle {
         Core.cmd({cmd: "translate_texts", kind: "novel", id: trId, source: "auto", target: trTarget, texts: paras.map(function(p) { return p.image ? "" : p.text })})
     }
     onTrTargetChanged: { trKey = ""; trId = 0; Qt.callLater(askTranslation) }
-    onParasChanged: Qt.callLater(askTranslation)
+    onParasChanged: { Qt.callLater(askTranslation); loadMarks() }
+
+    // ---- highlights (the same marks.json as the iPhone; Library > History > Highlights opens one at its paragraph) ----
+    property var marks: []
+    function loadMarks() { marks = (Core.state("marks:map").list || []) }
+    function markAt(i) {
+        for (let k = 0; k < marks.length; ++k) if (marks[k].chapterId === rp.r.chapterId && marks[k].place === i) return marks[k]
+        return null
+    }
+    function highlight(i, text) {
+        const v = (Core.manga.novels || {}).view || {}
+        const s = v.series || {}
+        Core.cmd({cmd: "marks_add", kind: "novel", series: {id: rp.r.seriesId || "", title: rp.r.title || "", cover: s.id === rp.r.seriesId ? (s.cover || "") : ""},
+                  chapterId: rp.r.chapterId || "", chapterLabel: rp.r.chapterTitle || (tr("Chapter") + " " + (rp.r.chapter || "")), place: i, text: text})
+        loadMarks()
+    }
+    function unmark(m) { Core.cmd({cmd: "marks_remove", id: m.id}); loadMarks() }
+    function copy(t) { clipEdit.text = t; clipEdit.selectAll(); clipEdit.copy(); clipEdit.text = "" }
+    // a paragraph as a study card: first deck and first plain note type (the card can be edited in Study)
+    function makeCard(text, translation) {
+        const st = Core.study || {}
+        const decks = st.decks || [], models = (st.models || []).filter(function(m) { return !m.cloze })
+        if (decks.length === 0 || models.length === 0) { Core.cmd({cmd: "study_add_note", did: 0, mid: 0, fields: [text]}); return }
+        Core.cmd({cmd: "study_add_note", did: decks[0].id, mid: models[0].id, fields: [text, translation || ""]})
+    }
+    TextEdit { id: clipEdit; visible: false }
+    // a highlight opened from the list: go to its paragraph once the text is laid out
+    function goToMark() {
+        if (win.markPlace < 0 || paras.length === 0 || win.markChapter !== (rp.r.chapterId || "")) return
+        const it = paraRep.itemAt(win.markPlace)
+        if (!it) return
+        rp.restored = true
+        flick.contentY = Math.max(0, Math.min(Math.max(0, flick.contentHeight - flick.height), body.y + it.y - 40))
+        win.markPlace = -1
+        win.markChapter = ""
+    }
 
     function atEnd() {
         return flick.contentHeight > flick.height && flick.contentY >= flick.contentHeight - flick.height - 4
@@ -250,7 +285,7 @@ Rectangle {
                 rp.cheer()
             }
         }
-        onContentHeightChanged: rp.restore()
+        onContentHeightChanged: { rp.goToMark(); rp.restore() }
         // a tap on the page gives the keys back to the reader (after a header button or a popover)
         TapHandler {
             onTapped: function(ev) {
@@ -287,6 +322,7 @@ Rectangle {
             width: rp.colW
             spacing: g.text_para_gap !== undefined ? g.text_para_gap : 14
             Repeater {
+                id: paraRep
                 model: rp.paras.length
                 delegate: Item {
                     id: paraItem
@@ -297,6 +333,35 @@ Rectangle {
                     // the learned words mixed in (only over the original text, never over a translation)
                     readonly property var pieces: !translatedNow && !p.heading && !p.image ? (rp.mix[index] || []) : []
                     readonly property var quizHere: !p.image && !rp.quizClosed[index] ? rp.quizAt(index) : null
+                    readonly property var mark: rp.marks.length >= 0 ? rp.markAt(index) : null
+                    // a highlighted paragraph keeps its colour
+                    Rectangle {
+                        visible: !!paraItem.mark && !p.image
+                        x: -4; y: -2
+                        width: parent.width + 8
+                        height: txt.implicitHeight + 4
+                        radius: 4
+                        color: Qt.rgba(1, 0.85, 0, 0.32)
+                    }
+                    // right click (or hold on a touch screen): copy, highlight, make a card
+                    MouseArea {
+                        anchors.fill: txt
+                        enabled: !p.image
+                        acceptedButtons: Qt.RightButton
+                        onClicked: paraMenu.popup()
+                    }
+                    TapHandler {
+                        enabled: !p.image
+                        acceptedDevices: PointerDevice.TouchScreen
+                        onLongPressed: paraMenu.popup()
+                    }
+                    AppMenu {
+                        id: paraMenu
+                        AppMenuItem { text: rp.tr("Copy"); onTriggered: rp.copy(paraItem.shown) }
+                        AppMenuItem { visible: !paraItem.mark; height: visible ? implicitHeight : 0; text: rp.tr("Highlight"); onTriggered: rp.highlight(paraItem.index, paraItem.p.text || "") }
+                        AppMenuItem { visible: !!paraItem.mark; height: visible ? implicitHeight : 0; text: rp.tr("Remove the highlight"); onTriggered: rp.unmark(paraItem.mark) }
+                        AppMenuItem { text: rp.tr("Make a card"); onTriggered: rp.makeCard(paraItem.p.text || "", paraItem.translatedNow ? paraItem.shown : "") }
+                    }
                     width: body.width
                     height: (p.image ? pic.height : txt.implicitHeight) + (card.visible ? card.height + 14 : 0)
                     PosterImage {

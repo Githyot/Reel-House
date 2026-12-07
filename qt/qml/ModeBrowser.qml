@@ -126,6 +126,16 @@ Item {
         return out
     }
 
+    // ---- highlights (marks.json, shared with the iPhone): shown on top of the History tab ----
+    property var marks: []
+    function loadMarks() { marks = (Core.state("marks:map").list || []).filter(function(m) { return (m.kind || "novel") === root.kind }) }
+    onVisibleChanged: if (visible && tab === "history") loadMarks()
+    function openMark(m) {
+        if (!root.isManga) { win.markChapter = m.chapterId || ""; win.markPlace = m.place !== undefined ? m.place : -1 }
+        root.autoRead = m.chapterId || ""
+        root.openSeries({id: m.seriesId, title: m.title, cover: m.cover})
+    }
+
     // ---- the chapter of the play button opens as soon as the list is here ----
     readonly property var view: st.view
     onViewChanged: {
@@ -136,6 +146,7 @@ Item {
     }
     // a header tab closes the series page and the reader
     onTabChanged: {
+        if (tab === "history") loadMarks()
         if (inReader) Core.cmd({cmd: cmdName("close_reader")})
         if (inView) Core.cmd({cmd: cmdName("close")})
     }
@@ -619,6 +630,51 @@ Item {
             y: 16
             width: Math.min(640, hisFlick.width - 32)
             spacing: 8
+            // the passages you highlighted: a click opens the chapter at that paragraph
+            Lbl { visible: root.marks.length > 0; text: root.tr("Highlights"); bold: true; size: 15; leftPadding: 4 }
+            Rectangle {
+                visible: root.marks.length > 0
+                width: parent.width
+                height: mrows.height
+                radius: Theme.shape.card
+                color: Theme.c.card
+                border.width: 1
+                border.color: Theme.c.border
+                clip: true
+                Column {
+                    id: mrows
+                    width: parent.width
+                    Repeater {
+                        model: root.marks.length
+                        delegate: Item {
+                            required property int index
+                            readonly property var m: root.marks[index] || ({})
+                            width: mrows.width
+                            height: Math.max(64, mtext.implicitHeight + mlabel.implicitHeight + 24)
+                            Rectangle { anchors.fill: parent; color: mm.containsMouse ? Theme.c.hover : "transparent" }
+                            Rectangle { visible: index > 0; anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.c.divider }
+                            MouseArea { id: mm; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openMark(m) }
+                            Rectangle { x: 14; width: 4; radius: 2; anchors { top: parent.top; bottom: parent.bottom; topMargin: 12; bottomMargin: 12 } color: Qt.rgba(1, 0.8, 0, 0.9) }
+                            Column {
+                                anchors { left: parent.left; leftMargin: 30; right: mdel.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                spacing: 4
+                                Lbl { id: mtext; width: parent.width; text: m.text || ""; size: 15; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight }
+                                Lbl { id: mlabel; width: parent.width; elide: Text.ElideRight; text: (m.title || "") + "  ·  " + (m.chapterLabel || ""); dim: true; size: 13 }
+                            }
+                            FlatButton {
+                                id: mdel
+                                anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                kind: "plain"
+                                implicitWidth: 36; implicitHeight: 36
+                                glyph: "trash"
+                                ToolTip.visible: hovered
+                                ToolTip.text: root.tr("Remove the highlight")
+                                onClicked: { Core.cmd({cmd: "marks_remove", id: m.id}); root.loadMarks() }
+                            }
+                        }
+                    }
+                }
+            }
             Repeater {
                 model: root.historyDays.length
                 delegate: Column {
@@ -675,7 +731,7 @@ Item {
         }
     }
     StatusPage {
-        visible: root.tab === "history" && (root.st.history || []).length === 0
+        visible: root.tab === "history" && (root.st.history || []).length === 0 && root.marks.length === 0
         anchors.centerIn: parent
         icon: "history"
         mood: "sleep"
