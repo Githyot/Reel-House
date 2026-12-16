@@ -17,7 +17,8 @@ Item {
     readonly property bool inReader: !!st.reader
     readonly property var library: st.library || []
     readonly property var categories: st.categories || []
-    readonly property var pins: isManga ? (st.pins || []) : []
+    readonly property var pins: st.pins || []
+    readonly property string defaultSource: st.defaultSource || ""
     readonly property var langs: st.langs || []
     property bool browsing: false
     property string what: "popular"
@@ -84,7 +85,9 @@ Item {
         names.forEach(function(k) { out.push({title: k, items: by[k]}) })
         return out
     }
-    function setPins(list) { Core.cmd({cmd: "set_setting", path: "general.manga_pins", value: list}) }
+    function setPins(list) { Core.cmd({cmd: "set_setting", path: isManga ? "general.manga_pins" : "general.novel_pins", value: list}) }
+    // the source Explore opens on when the app starts (HP 2026-12-16; empty = the last one used)
+    function toggleDefault(id) { Core.cmd({cmd: "set_setting", path: isManga ? "general.manga_default" : "general.novel_default", value: defaultSource === id ? "" : id}) }
     function togglePin(id) {
         const cur = pins.slice()
         const at = cur.indexOf(id)
@@ -477,14 +480,24 @@ Item {
                                         Rectangle { visible: index > 0; anchors { left: parent.left; right: parent.right; top: parent.top } height: 1; color: Theme.c.divider }
                                         SourceIcon { id: sic; x: 14; anchors.verticalCenter: parent.verticalCenter; size: 40; url: src.icon || ""; name: src.name || "" }
                                         Column {
-                                            anchors { left: sic.right; leftMargin: 14; right: pinBtn.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                                            anchors { left: sic.right; leftMargin: 14; right: homeBtn.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
                                             Lbl { width: parent.width; elide: Text.ElideRight; text: src.name || ""; bold: true; size: 15 }
                                             Lbl { width: parent.width; elide: Text.ElideRight; text: src.lang ? (src.langName || src.lang) : root.tr("Built in"); dim: true; size: 13 }
                                         }
                                         MouseArea { id: ra; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.openSource(src) }
                                         FlatButton {
+                                            id: homeBtn
+                                            anchors { right: pinBtn.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                                            kind: "flatround"
+                                            checkable: true
+                                            checked: root.defaultSource === src.id
+                                            glyph: "star"
+                                            ToolTip.visible: hovered
+                                            ToolTip.text: checked ? root.tr("Stop opening on this source") : root.tr("Open on this source")
+                                            onClicked: root.toggleDefault(src.id)
+                                        }
+                                        FlatButton {
                                             id: pinBtn
-                                            visible: root.isManga
                                             anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                                             kind: "flatround"
                                             checkable: true

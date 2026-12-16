@@ -197,25 +197,59 @@ struct MangaExploreScreen: View {
     }
 }
 
-/// The source of Explore (the user's extensions; none come with the app).
+/// The source of Explore (the user's extensions; none come with the app). Favourite sources sit at the top (HP
+/// 2026-12-16), and one can be the default: Explore opens on it when the app starts (Qt's pins, *_default).
 struct SourceMenu: View {
     let shelf: Shelf
     private var core: Core { Core.shared }
+    private var pinsKey: String { shelf == .manga ? "general.manga_pins" : "general.novel_pins" }
+    private var defaultKey: String { shelf == .manga ? "general.manga_default" : "general.novel_default" }
+
+    @ViewBuilder private func row(_ s: JSON, cur: String, def: String) -> some View {
+        Button { core.cmd(["cmd": shelf.cmd("set_source"), "id": s["id"].str]) } label: {
+            let name = s["name"].str + (s["code"].text.map { " (\($0.uppercased()))" } ?? "") + (s["id"].str == def ? " · " + T("default") : "")
+            if s["id"].str == cur { Label(name, systemImage: "checkmark") } else { Text(name) }
+        }
+    }
+
     var body: some View {
         let sources = shelf.root["sources"].arr
         let cur = shelf.root["source"].str
+        let pins = shelf.root["pins"].arr.map(\.str)
+        let def = shelf.root["defaultSource"].str
+        let favs = pins.compactMap { p in sources.first { $0["id"].str == p } }
         Menu {
-            ForEach(sources, id: \.self) { s in
-                Button { core.cmd(["cmd": shelf.cmd("set_source"), "id": s["id"].str]) } label: {
-                    let name = s["name"].str + (s["code"].text.map { " (\($0.uppercased()))" } ?? "")
-                    if s["id"].str == cur { Label(name, systemImage: "checkmark") } else { Text(name) }
+            // the source on screen: favourite it, make it the default
+            if !cur.isEmpty {
+                Section {
+                    Button {
+                        let next = pins.contains(cur) ? pins.filter { $0 != cur } : pins + [cur]
+                        core.set(pinsKey, next)
+                    } label: {
+                        pins.contains(cur) ? Label(T("Remove from favourites"), systemImage: "star.slash") : Label(T("Add to favourites"), systemImage: "star")
+                    }
+                    Button {
+                        core.set(defaultKey, def == cur ? "" : cur)
+                    } label: {
+                        def == cur ? Label(T("Stop opening on this source"), systemImage: "house.slash") : Label(T("Open on this source"), systemImage: "house")
+                    }
                 }
+            }
+            if !favs.isEmpty {
+                Section(T("Favourites")) {
+                    ForEach(favs, id: \.self) { s in row(s, cur: cur, def: def) }
+                }
+            }
+            Section(favs.isEmpty ? "" : T("All sources")) {
+                ForEach(sources.filter { !pins.contains($0["id"].str) }, id: \.self) { s in row(s, cur: cur, def: def) }
             }
         } label: {
             Label(sources.first { $0["id"].str == cur }?["name"].text ?? T("Source"), systemImage: "chevron.down")
                 .labelStyle(TitleTrailingIcon())
                 .font(.headline)
         }
+        .onChange(of: core.g[shelf == .manga ? "manga_pins" : "novel_pins"]) { _, _ in core.refresh(["manga"]) }
+        .onChange(of: core.g[shelf == .manga ? "manga_default" : "novel_default"]) { _, _ in core.refresh(["manga"]) }
     }
 }
 
