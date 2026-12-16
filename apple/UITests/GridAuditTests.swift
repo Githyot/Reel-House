@@ -171,8 +171,11 @@ final class GridAuditTests: XCTestCase {
             if kind == "button" && f.width > 0 && f.height > 0 && f.intersects(screen) {
                 if f.intersects(home) { faults.append("ON THE HOME INDICATOR \(name)") }
                 // Apple's own bars give their buttons the 44 pt hit area themselves, whatever the glass drawn
-                if e.isHittable && (f.width < 40 || f.height < 40) && !isIn(app.tabBars, e) && !isIn(app.navigationBars, e) { faults.append("SMALL TOUCH TARGET \(name)") }
-                if e.isHittable { buttons.append((name, f, isIn(app.tabBars, e) ? 1 : (isIn(app.navigationBars, e) ? 2 : 0))) }
+                // the hero's Watch buttons sit in a paging scroll that may still be settling: asking them for a hit
+                // point then fails the whole test ("activation point invalid"); their frame on the screen is enough
+                let hit = ["Watch", "Assistir", "Ver"].contains(e.label) ? true : e.isHittable
+                if hit && (f.width < 40 || f.height < 40) && !isIn(app.tabBars, e) && !isIn(app.navigationBars, e) { faults.append("SMALL TOUCH TARGET \(name)") }
+                if hit { buttons.append((name, f, isIn(app.tabBars, e) ? 1 : (isIn(app.navigationBars, e) ? 2 : 0))) }
             }
         }
         for i in 0..<buttons.count {
