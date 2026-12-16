@@ -45,6 +45,8 @@ struct MangaReaderScreen: View {
     @State private var carry: [URL] = []
     @State private var breaks: [Int: String] = [:]
     @State private var nextAsked = ""
+    /// page by page: the chapter came from the end of the one before, so it opens on a transition page
+    @State private var lead: String?
     /// the strip as it will be once the next chapter comes (asked at the last page)
     @State private var pendingCarry: [URL] = []
     private var core: Core { Core.shared }
@@ -131,10 +133,11 @@ struct MangaReaderScreen: View {
                     .ignoresSafeArea()
             } else {
                 PagedReader(pages: pages, band: band, rtl: mode == "rtl", page: $page, bubbles: bubbles, fit: fit,
+                            lead: lead, tail: r["hasNext"].bool ? T("Chapter finished!") + "\n" + chapterName : nil,
                             onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) })
                     .ignoresSafeArea()
                     .onChange(of: page) { _, p in pageChanged(p) }
-                    .onAppear { page = min(r["resume"].int, max(0, pages.count - 1)) }
+                    .onAppear { page = lead != nil ? -1 : min(r["resume"].int, max(0, pages.count - 1)) }
             }
         }
         // the pills sit under the status bar / Dynamic Island, measured from the window (HP 2026-12-16: they were over
@@ -179,7 +182,13 @@ struct MangaReaderScreen: View {
             } else {
                 carry = []; breaks = [:]; pendingCarry = []
             }
+            let continued = !nextAsked.isEmpty && nextAsked == old
             nextAsked = ""
+            lead = continued && mode != "webtoon" && !spread ? chapterName : nil
+            if lead != nil {
+                page = -1
+                return
+            }
             // another chapter always opens on its first page (HP 2026-12-16: it opened on the last one, the page of
             // the chapter left), or where it was left when it was read before
             page = min(r["resume"].int, max(0, pages.count - 1))
@@ -254,7 +263,7 @@ struct MangaReaderScreen: View {
     }
 
     private var atPagedEnd: Bool {
-        mode != "webtoon" && !pages.isEmpty && page >= pages.count - 1 && r["hasNext"].bool
+        spread && !pages.isEmpty && page >= pages.count - 1 && r["hasNext"].bool
     }
 
     private var band: String {
@@ -267,6 +276,17 @@ struct MangaReaderScreen: View {
 
     private func pageChanged(_ p: Int) {
         page = p
+        // the transition pages of the page by page modes (Tachimanga-style): the one after the last page opens the
+        // next chapter, which starts on its own transition page, so the swipe goes on with nothing in between
+        if p < 0 { return }
+        if p >= pages.count {
+            let cid = r["chapter"]["id"].str
+            if r["hasNext"].bool, nextAsked != cid {
+                nextAsked = cid
+                core.cmd(["cmd": "manga_next", "delta": 1])
+            }
+            return
+        }
         askUpscale(p)
         wantText(p)
         guard p != lastSent else { return }
@@ -304,7 +324,7 @@ struct MangaReaderScreen: View {
             Spacer()
             // translate the bubbles, always in sight (HP 2026-12-06: it only showed after a double tap)
             translateMenu
-            Text("\(min(page + 1, max(1, pages.count))) / \(pages.count)")
+            Text("\(max(1, min(page + 1, pages.count))) / \(pages.count)")
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
@@ -751,21 +771,47 @@ struct PagedReader: View {
     @Binding var page: Int
     var bubbles: [[Bubble]] = []
     var fit = "screen"
+    /// transition pages: before the first page (the chapter came from the one before) and after the last
+    var lead: String? = nil
+    var tail: String? = nil
     let onDoubleTap: () -> Void
     var onTap: (Int, CGPoint) -> Void = { _, _ in }
 
     var body: some View {
         TabView(selection: $page) {
+            if let lead { transition(lead, ahead: false).tag(-1) }
             ForEach(Array(pages.enumerated()), id: \.offset) { i, u in
                 ZoomablePage(url: u, band: i == 0 ? band : nil, bubbles: i < bubbles.count ? bubbles[i] : [], fit: fit,
                              onDoubleTap: onDoubleTap, onTap: { pt in onTap(i, pt) })
                     .tag(i)
                     .ignoresSafeArea()
             }
+            if let tail { transition(tail, ahead: true).tag(pages.count) }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
         .background(.black)
+    }
+
+    /// A page between two chapters: only the chapter's number and name, and where to swipe.
+    private func transition(_ text: String, ahead: Bool) -> some View {
+        VStack(spacing: 16) {
+            Text(text)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white)
+            if ahead {
+                Label(T("Next chapter"), systemImage: rtl ? "arrow.left" : "arrow.right")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { onDoubleTap() }
+        .ignoresSafeArea()
     }
 }
 
