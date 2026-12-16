@@ -254,4 +254,18 @@ final class TapAuditTests: XCTestCase {
         }
         _ = setMode(["Video", "Vídeo"])
     }
+
+    /// HP 2026-12-06 "a auto rotação não funciona": the phone lies down and the app turns with it, then stands up again.
+    func testTheAppTurnsWithThePhone() {
+        _ = app.tabBars.firstMatch.waitForExistence(timeout: 120)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        let w = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(w.width, w.height, "TAP FLOW: the app did not turn with the phone lying down")
+        print("TAP FLOW: lying down the window is \(w.width) x \(w.height)")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        let p = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(p.height, p.width, "TAP FLOW: the app did not turn back")
+    }
 }
