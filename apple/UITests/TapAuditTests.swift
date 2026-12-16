@@ -63,8 +63,19 @@ final class TapAuditTests: XCTestCase {
 
     private func setMode(_ names: [String]) -> Bool {
         tab(2)
-        let b = app.buttons.matching(named(names)).firstMatch
-        guard b.waitForExistence(timeout: 5) else { return false }
+        // the mode cards close the More list (it opens at its end)
+        let ids = ["Video": "video", "Vídeo": "video", "Images": "images", "Imagens": "images", "Imágenes": "images",
+                   "Text": "text", "Texto": "text", "Study": "study", "Estudo": "study", "Estudio": "study"]
+        let id = names.compactMap { ids[$0] }.first ?? ""
+        var b = app.buttons["mode-" + id]
+        if !b.waitForExistence(timeout: 5) {
+            app.swipeUp(); app.swipeUp()
+            b = app.buttons["mode-" + id].exists ? app.buttons["mode-" + id] : app.buttons.matching(named(names)).firstMatch
+        }
+        guard b.waitForExistence(timeout: 5) else {
+            print("TAP DEBUG More buttons: \(app.buttons.allElementsBoundByIndex.map { $0.identifier + "/" + $0.label })")
+            return false
+        }
         b.tap(); sleep(3)
         return true
     }

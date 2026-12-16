@@ -209,9 +209,12 @@ struct MoreScreen: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(T(m.1))
+                .accessibilityIdentifier("mode-" + m.0)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        // each card is its own button (a list row would merge them into one element)
+        .accessibilityElement(children: .contain)
     }
 }
 
