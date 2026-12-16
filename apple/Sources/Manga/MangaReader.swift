@@ -40,6 +40,13 @@ struct MangaReaderScreen: View {
     @State private var sheet: BubbleSheet?
     @State private var showOriginal = false
     @State private var cheer = false
+    // the chapters read before, kept above in the long strip (HP 2026-12-16: the next chapter follows at the end,
+    // after a band with its number); `carry` are their pages, `breaks` the bands by place in the strip
+    @State private var carry: [URL] = []
+    @State private var breaks: [Int: String] = [:]
+    @State private var nextAsked = ""
+    /// the strip as it will be once the next chapter comes (asked at the last page)
+    @State private var pendingCarry: [URL] = []
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["reader"] }
     private var source: [URL] { r["pages"].arr.compactMap { $0.url } }
@@ -77,10 +84,30 @@ struct MangaReaderScreen: View {
         }
     }
 
+    /// The long strip: the chapters kept above, then this one.
+    /// The chapters above this one. Between the moment the next chapter arrives and the change below, the pending
+    /// strip already counts, so the strip never shows the new pages alone (which would lose the place).
+    private var above: [URL] {
+        !nextAsked.isEmpty && r["chapter"]["id"].str != nextAsked ? pendingCarry : carry
+    }
+    private var strip: [URL] { above + pages }
+    private var stripBubbles: [[Bubble]] { above.map { _ in [] } + bubbles }
+    private var stripBreaks: [Int: String] {
+        var b = breaks
+        if !nextAsked.isEmpty && r["chapter"]["id"].str != nextAsked { b[pendingCarry.count] = chapterName }
+        return b
+    }
+    /// "Chapter 12 · Title", for the band between chapters
+    private var chapterName: String {
+        let ch = r["chapter"]
+        let label = ch["label"].text ?? (T("Chapter") + " " + ch["number"].str)
+        return label + (ch["title"].text.map { "\n" + $0 } ?? "")
+    }
+
     var body: some View {
         ZStack {
             bgColor.ignoresSafeArea()
-            if pages.isEmpty {
+            if pages.isEmpty && !(mode == "webtoon" && !above.isEmpty) {
                 VStack(spacing: 12) {
                     if let e = r["error"].text {
                         Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
@@ -98,8 +125,8 @@ struct MangaReaderScreen: View {
                     .onChange(of: page) { _, p in pageChanged(p) }
                     .onAppear { page = min(r["resume"].int, max(0, pages.count - 1)) }
             } else if mode == "webtoon" {
-                WebtoonView(pages: pages, band: band, start: r["resume"].int, jump: $jump, bubbles: bubbles,
-                            onPage: { p in pageChanged(p) }, onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) },
+                WebtoonView(pages: strip, band: band, start: r["resume"].int, jump: $jump, bubbles: stripBubbles, breaks: stripBreaks,
+                            onPage: { p in let n = above.count; if p >= n { pageChanged(p - n) } }, onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) },
                             gap: gap, bg: bgUI, autoScroll: autoSpeed)
                     .ignoresSafeArea()
             } else {
@@ -116,9 +143,10 @@ struct MangaReaderScreen: View {
             pills.padding(.top, ReaderTop.inset).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea(edges: .top)
         }
         .overlay(alignment: .bottomTrailing) {
-            if cheer && !controls {
+            // the page by page modes can't run on into the next chapter: at the last page the next one is one tap away
+            if (cheer || atPagedEnd) && !controls {
                 VStack(alignment: .trailing, spacing: 8) {
-                    AraraSays(mood: "cheer", moment: "chapter_done", size: 64)
+                    if cheer { AraraSays(mood: "cheer", moment: "chapter_done", size: 64) }
                     // "Chapter finished!": straight to the next one (Qt's end card)
                     if r["hasNext"].bool {
                         Button { core.cmd(["cmd": "manga_next", "delta": 1]) } label: {
@@ -141,6 +169,21 @@ struct MangaReaderScreen: View {
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
         .onChange(of: upscale) { _, on in if on { askUpscale(page) } }
+        // a chapter that follows the one read in the strip: the pages read stay above it, a band between
+        // (pictures far from the screen are let go by the strip itself, so the kept chapters cost little memory)
+        .onChange(of: r["chapter"]["id"].str) { old, _ in
+            lastSent = -1
+            if mode == "webtoon", !nextAsked.isEmpty, nextAsked == old {
+                breaks[pendingCarry.count] = chapterName
+                carry = pendingCarry
+            } else {
+                carry = []; breaks = [:]; pendingCarry = []
+            }
+            nextAsked = ""
+            // another chapter always opens on its first page (HP 2026-12-16: it opened on the last one, the page of
+            // the chapter left), or where it was left when it was read before
+            page = min(r["resume"].int, max(0, pages.count - 1))
+        }
         .onChange(of: source) { _, _ in
             if upscale { askUpscale(page) }
             asked = []; trIds = [:]
@@ -210,6 +253,10 @@ struct MangaReaderScreen: View {
         }
     }
 
+    private var atPagedEnd: Bool {
+        mode != "webtoon" && !pages.isEmpty && page >= pages.count - 1 && r["hasNext"].bool
+    }
+
     private var band: String {
         let ch = r["chapter"]
         let label = ch["label"].text ?? (T("Chapter") + " " + ch["number"].str)
@@ -227,6 +274,13 @@ struct MangaReaderScreen: View {
         core.cmd(["cmd": "manga_page", "page": p])
         if p == pages.count - 1 {
             core.cmd(["cmd": "manga_finished"])
+            // the long strip goes on into the next chapter: it is asked now, its pages come under a band
+            let cid = r["chapter"]["id"].str
+            if mode == "webtoon", r["hasNext"].bool, nextAsked != cid {
+                nextAsked = cid
+                pendingCarry = carry + pages
+                core.cmd(["cmd": "manga_next", "delta": 1])
+            }
             // Arara cheers at the end of a chapter (with its study cues on, as in the computer app)
             if core.g["study_mascot_cues"].bool {
                 withAnimation(.spring(duration: 0.4)) { cheer = true }
@@ -264,7 +318,7 @@ struct MangaReaderScreen: View {
         VStack(spacing: 12) {
             if pages.count > 1 {
                 Slider(value: Binding(get: { Double(page) }, set: { v in
-                    let p = Int(v.rounded()); page = p; jump = p
+                    let p = Int(v.rounded()); page = p; jump = p + (mode == "webtoon" ? above.count : 0)
                 }), in: 0...Double(pages.count - 1), step: 1)
                 .tint(.white)
             }
@@ -361,6 +415,8 @@ struct WebtoonView: UIViewRepresentable {
     let start: Int
     @Binding var jump: Int?
     var bubbles: [[Bubble]] = []
+    /// bands between chapters: the place in the strip where a chapter starts, and its name
+    var breaks: [Int: String] = [:]
     let onPage: (Int) -> Void
     let onDoubleTap: () -> Void
     var onTap: (Int, CGPoint) -> Void = { _, _ in }
@@ -399,7 +455,7 @@ struct WebtoonView: UIViewRepresentable {
         sv.backgroundColor = bg
         context.coordinator.setAuto(autoScroll)
         if gapChanged { context.coordinator.layout() }
-        context.coordinator.update(pages: pages, band: band)
+        context.coordinator.update(pages: pages, band: band, breaks: breaks)
         context.coordinator.setBubbles(bubbles)
         if let j = jump {
             context.coordinator.scroll(to: j)
@@ -462,9 +518,48 @@ struct WebtoonView: UIViewRepresentable {
             content.addSubview(bandLabel)
         }
 
-        func update(pages: [URL], band: String) {
-            bandLabel.text = band
+        var breakLabels: [Int: UILabel] = [:]
+
+        func update(pages: [URL], band: String, breaks: [Int: String] = [:]) {
+            if breaks.isEmpty { bandLabel.text = band }
+            // the bands between chapters
+            for (k, l) in breakLabels where breaks[k] == nil { l.removeFromSuperview(); breakLabels[k] = nil }
+            for (k, t) in breaks {
+                let l = breakLabels[k] ?? {
+                    let l = UILabel()
+                    l.numberOfLines = 2
+                    l.textAlignment = .center
+                    l.textColor = .white
+                    l.font = .preferredFont(forTextStyle: .headline)
+                    l.backgroundColor = UIColor(white: 0.12, alpha: 1)
+                    l.layer.cornerRadius = 16
+                    l.clipsToBounds = true
+                    content.addSubview(l)
+                    breakLabels[k] = l
+                    return l
+                }()
+                l.text = t
+            }
             guard pages != urls else { layout(); return }
+            // the next chapter came under the one read: add its pages, keep the place
+            if !urls.isEmpty, pages.count > urls.count, Array(pages.prefix(urls.count)) == urls {
+                for u in pages.dropFirst(urls.count) {
+                    let v = UIImageView()
+                    v.contentMode = .scaleAspectFit
+                    v.backgroundColor = UIColor(white: 0.1, alpha: 1)
+                    v.clipsToBounds = true
+                    content.addSubview(v)
+                    views.append(v)
+                    let l = BubbleLayer(frame: v.bounds)
+                    l.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                    v.addSubview(l)
+                    layers.append(l)
+                    ratios.append(1.45)
+                    urls.append(u)
+                }
+                layout()
+                return
+            }
             let up = { (u: URL) in u.isFileURL && u.path.contains("/upscaled/") }
             if pages.count == urls.count, pages.indices.allSatisfy({ pages[$0] == urls[$0] || up(pages[$0]) || up(urls[$0]) }) {
                 // same chapter, some pages now point at their upscaled file (or back): reload those, keep the place
@@ -495,6 +590,8 @@ struct WebtoonView: UIViewRepresentable {
             ratios = Array(repeating: 1.45, count: pages.count)
             loading.removeAll()
             started = false
+            // another chapter starts at its top, not where the last one was left
+            sv?.setContentOffset(.zero, animated: false)
             layout()
         }
 
@@ -508,6 +605,11 @@ struct WebtoonView: UIViewRepresentable {
             bandLabel.frame = CGRect(x: Grid.margin, y: top + Grid.touch + 16, width: w - 2 * Grid.margin, height: 72)
             var y = top + Grid.touch + 16 + 72 + 24
             for (i, v) in views.enumerated() {
+                if let l = breakLabels[i] {
+                    y += 24
+                    l.frame = CGRect(x: Grid.margin, y: y, width: w - 2 * Grid.margin, height: 72)
+                    y += 72 + 24
+                }
                 let h = (w * ratios[i]).rounded()
                 v.frame = CGRect(x: 0, y: y, width: w, height: h)
                 y += h + (i < views.count - 1 ? parent.gap : 0)
@@ -555,8 +657,10 @@ struct WebtoonView: UIViewRepresentable {
             for (i, v) in views.enumerated() {
                 let f = v.frame
                 if f.minY <= mid { cur = i }
-                // load what is on screen and two screens ahead / one behind
+                // load what is on screen and two screens ahead / one behind; pages far away let their picture go
+                // (the strip can hold several chapters), their height stays
                 if f.maxY > top - sv.bounds.height && f.minY < bottom + 2 * sv.bounds.height { load(i) }
+                else if v.image != nil, (f.maxY < top - 8 * sv.bounds.height || f.minY > bottom + 8 * sv.bounds.height) { v.image = nil }
             }
             if cur != current, !views.isEmpty {
                 current = cur

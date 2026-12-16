@@ -44,6 +44,14 @@ struct NovelReaderScreen: View {
     @State private var marks: [JSON] = []
     @State private var selecting: SelectedPara?
     @State private var cardText: [String]?
+    /// Chapters read before, kept above in the same scroll (HP 2026-12-16: at the end of a chapter the next one
+    /// follows under a band with its number). Plain lines, drawn lazily, no gestures: they cost little.
+    @State private var carry: [CarryLine] = []
+    @State private var pendingCarry: [CarryLine] = []
+    @State private var nextAsked = ""
+    @State private var streamRoot = ""
+    private var continuing: Bool { !nextAsked.isEmpty && r["chapterId"].str != nextAsked }
+    private var above: [CarryLine] { continuing ? pendingCarry : carry }
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["novels"]["reader"] }
     private var paras: [JSON] { r["paras"].arr }
@@ -92,7 +100,7 @@ struct NovelReaderScreen: View {
     var body: some View {
         ZStack {
             background.ignoresSafeArea()
-            if paras.isEmpty {
+            if paras.isEmpty && above.isEmpty {
                 VStack(spacing: 12) {
                     if let e = r["error"].text {
                         Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
@@ -164,6 +172,18 @@ struct NovelReaderScreen: View {
             }
         }
         .onChange(of: r["title"].str + "|\(paras.count)") { _, _ in askTranslation() }
+        .onChange(of: r["chapterId"].str) { old, new in
+            showOriginal = []; quizClosed = []
+            geo.lastSent = 0
+            if !nextAsked.isEmpty, nextAsked == old {
+                // the chapter that follows came under the one read: the place stays, nothing to bring back
+                carry = pendingCarry
+                restoredFor = new
+            } else {
+                carry = []; pendingCarry = []
+            }
+            nextAsked = ""
+        }
         .onChange(of: trTarget) { _, _ in askTranslation() }
     }
 
@@ -179,7 +199,12 @@ struct NovelReaderScreen: View {
         ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: paraGap) {
+                // the chapters read before, then a band with this chapter's number
+                ForEach(above) { c in carryView(c) }
                 band
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { y in
+                        geo.carryTop = above.isEmpty ? 0 : max(0, y + geo.offset)
+                    }
                 if trId > 0 && trTexts == nil {
                     if trError.isEmpty {
                         HStack(spacing: 8) { ProgressView(); Text(T("Translating the chapter…")).font(.footnote) }
@@ -249,22 +274,77 @@ struct NovelReaderScreen: View {
         .onScrollGeometryChange(for: [CGFloat].self) { g in
             [g.contentOffset.y, g.contentSize.height, g.containerSize.height]
         } action: { _, v in
-            geo.contentHeight = v[1]; geo.viewHeight = v[2]
-            let span = max(1, v[1] - v[2])
-            let pm = Int(min(1000, max(0, v[0] / span * 1000)))
+            geo.contentHeight = v[1]; geo.viewHeight = v[2]; geo.offset = v[0]
+            // the progress of this chapter only: the chapters kept above don't count
+            let top = above.isEmpty ? 0 : geo.carryTop
+            let span = max(1, v[1] - v[2] - top)
+            let pm = Int(min(1000, max(0, (v[0] - top) / span * 1000)))
             progressChanged(pm)
             restoreIfNeeded(proxy)
         }
         .onTapGesture(count: 2) { toggleControls() }
         }
-        .id(r["chapterId"].str)
+        // a new scroll for another chapter, the same one while the chapters run on
+        .id(above.isEmpty ? r["chapterId"].str : streamRoot)
     }
 
-    private var band: some View {
+    @ViewBuilder private func carryView(_ c: CarryLine) -> some View {
+        switch c.kind {
+        case .band:
+            bandView(c.text, c.sub)
+        case .heading:
+            Text(c.text)
+                .font(.system(size: size * headScale, weight: .bold, design: design))
+                .multilineTextAlignment(headCenter ? .center : .leading)
+                .frame(maxWidth: .infinity, alignment: headCenter ? .center : .leading)
+                .padding(.top, size * 0.5)
+                .foregroundStyle(ink)
+        case .image:
+            RemoteImage(url: URL(string: c.text), contentMode: .fit, placeholder: .clear)
+                .aspectRatio(0.7, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+        case .para:
+            Text(c.text)
+                .font(.system(size: size, weight: bold ? .semibold : .regular, design: design))
+                .tracking(letter)
+                .lineSpacing(size * max(0, line - 1.2))
+                .padding(.leading, indent / 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(ink)
+        }
+    }
+
+    /// At the end of a chapter the next one is asked; what was read stays above it, as it was shown.
+    private func continueToNext() {
+        let id = r["chapterId"].str
+        guard r["hasNext"].bool, nextAsked != id, !paras.isEmpty else { return }
+        var kept = carry
+        // the band of the chapter read (the first one's band was the screen's own)
+        kept.append(CarryLine(kind: .band, text: chapterLabel, sub: r["title"].text))
+        let trs = trTexts
+        for (i, p) in paras.enumerated() {
+            if let img = p["image"].url { kept.append(CarryLine(kind: .image, text: img.absoluteString)) }
+            else if p["heading"].bool { kept.append(CarryLine(kind: .heading, text: p["text"].str)) }
+            else {
+                let tr = trs.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
+                kept.append(CarryLine(kind: .para, text: tr != nil && !showOriginal.contains(i) ? tr! : p["text"].str))
+            }
+        }
+        if carry.isEmpty { streamRoot = id }
+        pendingCarry = kept
+        nextAsked = id
+        core.cmd(["cmd": "novel_next", "delta": 1])
+    }
+
+    private var band: some View { bandView(T("Current") + ": " + chapterLabel, r["title"].text) }
+
+    /// The band that opens a chapter: the same for the one being read and for those kept above it, so keeping one
+    /// above moves nothing.
+    private func bandView(_ head: String, _ sub: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(T("Current") + ": " + chapterLabel)
+            Text(head)
                 .font(.subheadline.weight(.semibold))
-            if let t = r["title"].text { Text(t).font(.footnote).foregroundStyle(ink.opacity(0.7)) }
+            if let t = sub { Text(t).font(.footnote).foregroundStyle(ink.opacity(0.7)) }
         }
         .foregroundStyle(ink)
         .padding(.vertical, 12).padding(.horizontal, 16)
@@ -284,7 +364,7 @@ struct NovelReaderScreen: View {
         HStack(spacing: Grid.gutter) {
             if r["hasNext"].bool {
                 PrimaryButton(title: T("Next chapter"), systemImage: "forward.end.fill") {
-                    core.cmd(["cmd": "novel_next", "delta": 1])
+                    continueToNext()
                 }
             }
         }
@@ -330,7 +410,10 @@ struct NovelReaderScreen: View {
         guard restoredFor == r["chapterId"].str, abs(pm - geo.lastSent) >= 10 || (pm >= 995 && geo.lastSent < 995) else { return }
         geo.lastSent = pm
         core.cmd(["cmd": "novel_progress", "permille": pm])
-        if pm >= 995 { core.cmd(["cmd": "novel_finished"]) }
+        if pm >= 995 {
+            core.cmd(["cmd": "novel_finished"])
+            continueToNext()
+        }
     }
 
     private var pills: some View {
@@ -612,4 +695,16 @@ final class ReaderGeo {
     var contentHeight: CGFloat = 0
     var viewHeight: CGFloat = 0
     var lastSent = -1
+    var offset: CGFloat = 0
+    /// where this chapter starts when chapters read before are kept above it
+    var carryTop: CGFloat = 0
+}
+
+/// A line of a chapter kept above the one being read.
+struct CarryLine: Identifiable {
+    enum Kind { case band, heading, para, image }
+    let id = UUID()
+    let kind: Kind
+    let text: String
+    var sub: String? = nil
 }

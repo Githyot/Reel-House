@@ -658,10 +658,38 @@ impl Core {
             Err(e) => rd.error = e,
         }
         let study = self.novel_study();
-        if let Some(rd) = self.novel_reader.as_mut() {
+        let ok = if let Some(rd) = self.novel_reader.as_mut() {
             rd.study = study;
-        }
+            rd.error.is_empty()
+        } else {
+            false
+        };
         self.events.push(Event::NovelText);
+        if ok {
+            self.prefetch_next_text();
+        }
+    }
+
+    /// The text of the next chapter is read ahead into the cache while this one is read, so going on is instant.
+    fn prefetch_next_text(&mut self) {
+        let Some(next) = self.novel_neighbour(1) else { return };
+        let Some((plugin, path)) = novels::split_id(&next.id).map(|(p, x)| (p.to_string(), x.to_string())) else { return };
+        if plugin == epub::PLUGIN || !crate::connectivity::online() {
+            return;
+        }
+        let key = format!("chapter|{}", next.id);
+        let store = self.text_cache();
+        if store.get(&key).map(|h| readcache::fresh(h.age, readcache::TEXT_TTL) && !h.data.str().trim().is_empty()).unwrap_or(false) {
+            return;
+        }
+        let dir = self.plugins_dir();
+        self.spawn(move |_tx, http| {
+            if let Ok(html) = novel_call(&http, &dir, &plugin, "parseChapter", vec![path.into()]).map(|j| j.str()) {
+                if !html.trim().is_empty() {
+                    store.put(&key, html.as_str().into());
+                }
+            }
+        });
     }
 
     /// The language a novel is written in (3-letter code): its plugin's, else told from its text; "" when unknown.
