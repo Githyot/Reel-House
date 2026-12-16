@@ -107,9 +107,13 @@ struct NovelReaderScreen: View {
                 text
             }
         }
-        .overlay(alignment: .top) { pills }
+        // the pills sit under the status bar / Dynamic Island, measured from the window (HP 2026-12-16: they were over
+        // the clock); the status bar stays hidden in the readers
+        .overlay(alignment: .top) {
+            pills.padding(.top, ReaderTop.inset).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea(edges: .top)
+        }
         .overlay(alignment: .bottom) { if controls { bottomControls.transition(.move(edge: .bottom).combined(with: .opacity)) } }
-        .statusBarHidden(!controls)
+        .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         // the night light (Qt's red_light): warm orange over the text, taps go through
         .overlay { Color(red: 1, green: 0.416, blue: 0).opacity(nightLight).ignoresSafeArea().allowsHitTesting(false) }
@@ -360,7 +364,6 @@ struct NovelReaderScreen: View {
                 .glassCapsule()
         }
         .pageMargins()
-        .padding(.top, 4)
     }
 
     private var bottomControls: some View {
@@ -395,7 +398,8 @@ struct NovelReaderScreen: View {
                     }
                 } label: {
                     Label(T("Page"), systemImage: "paintpalette").font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16).frame(minHeight: Grid.touch)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 14).frame(height: Grid.touch)
                 }
                 .glassCapsule()
                 Spacer()

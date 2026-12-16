@@ -110,7 +110,11 @@ struct MangaReaderScreen: View {
                     .onAppear { page = min(r["resume"].int, max(0, pages.count - 1)) }
             }
         }
-        .overlay(alignment: .top) { pills }
+        // the pills sit under the status bar / Dynamic Island, measured from the window (HP 2026-12-16: they were over
+        // the clock); the status bar stays hidden in the readers
+        .overlay(alignment: .top) {
+            pills.padding(.top, ReaderTop.inset).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea(edges: .top)
+        }
         .overlay(alignment: .bottomTrailing) {
             if cheer && !controls {
                 VStack(alignment: .trailing, spacing: 8) {
@@ -133,7 +137,7 @@ struct MangaReaderScreen: View {
             }
         }
         .overlay(alignment: .bottom) { if controls { bottomControls.transition(.move(edge: .bottom).combined(with: .opacity)) } }
-        .statusBarHidden(!controls)
+        .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
         .onChange(of: upscale) { _, on in if on { askUpscale(page) } }
@@ -254,7 +258,6 @@ struct MangaReaderScreen: View {
                 .glassCapsule()
         }
         .pageMargins()
-        .padding(.top, 4)
     }
 
     private var bottomControls: some View {
@@ -294,8 +297,10 @@ struct MangaReaderScreen: View {
                         }
                     }
                 } label: {
+                    // one line, never wrapped letter by letter when the row is full (HP 2026-12-16)
                     Label(T("Reading"), systemImage: "book.pages").font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16).frame(minHeight: Grid.touch)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 14).frame(height: Grid.touch)
                 }
                 .glassCapsule()
                 RoundButton(systemImage: upscale ? "sparkles.rectangle.stack.fill" : "sparkles.rectangle.stack",
@@ -778,5 +783,13 @@ final class SizedScrollView: UIScrollView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if bounds.size != last { last = bounds.size; onResize?() }
+    }
+}
+
+/// Where the readers' top pills go: below the status bar and the Dynamic Island of the window (none lying down).
+enum ReaderTop {
+    @MainActor static var inset: CGFloat {
+        let w = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return max(w?.safeAreaInsets.top ?? Grid.safeTop, 12) + 4
     }
 }
