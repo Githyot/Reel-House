@@ -150,11 +150,13 @@ struct ToastView: View {
         .animation(.spring(duration: 0.35), value: shown)
         .onChange(of: core.toast) { _, t in
             guard let t else { return }
-            shown = friendly(t)
+            // the message shown is the friendly one: compare with it, or a message whose text changed stayed forever
+            let f = friendly(t)
+            shown = f
             core.toast = nil
             Task {
                 try? await Task.sleep(for: .seconds(3))
-                if shown == t { shown = nil }
+                if shown == f { shown = nil }
             }
         }
     }

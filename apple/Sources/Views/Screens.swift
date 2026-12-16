@@ -149,10 +149,10 @@ struct MoreScreen: View {
                         ("text", "Text", "text.book.closed.fill"), ("study", "Study", "graduationcap.fill")]
 
     var body: some View {
-        // HP 2026-12-06: the settings at the top, in clear groups; the modes at the bottom, in thumb reach
+        // HP 2026-12-06: the settings at the top, in clear groups; the modes at the bottom, in thumb reach.
+        // HP 2026-12-16: the modes are part of the list (cards, not a second tab bar); the list opens at its end, so
+        // they sit right above the tab bar under the thumb, with the settings above them.
         NavigationStack {
-            // the list ends above the modes (nothing scrolls under them)
-            VStack(spacing: 0) {
             List {
                 Section {
                     NavigationLink { ProfilesScreen() } label: {
@@ -168,47 +168,50 @@ struct MoreScreen: View {
                 Section {
                     NavigationLink { AboutScreen() } label: { Label(T("About"), systemImage: "info.circle") }
                 }
+                Section {
+                    modeCards
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                } header: {
+                    Text(T("Mode"))
+                }
             }
-            modeBar
-            }
-            .background(Color(.systemGroupedBackground))
+            .defaultScrollAnchor(.bottom)
             .navigationTitle(T("More"))
         }
     }
 
-    /// The four modes, big, just above the tab bar.
-    private var modeBar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(T("Mode")).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                ForEach(Self.modes, id: \.0) { m in
-                    let on = core.mode == m.0
-                    Button {
-                        core.cmd(["cmd": "set_mode", "mode": m.0]) { _ in
-                            Core.shared.homeTick += 1
-                            if m.0 == "images" { Core.shared.cmd(["cmd": "suwayomi_enter"]) }
-                        }
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: m.2).font(.system(size: 20, weight: .semibold))
-                            Text(T(m.1)).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 60)
-                        .foregroundStyle(on ? Color.white : Color.primary)
-                        .background(on ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    /// The four modes as cards in a 2 × 2 grid: the one in use is filled with the accent colour and ticked.
+    private var modeCards: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            ForEach(Self.modes, id: \.0) { m in
+                let on = core.mode == m.0
+                Button {
+                    core.cmd(["cmd": "set_mode", "mode": m.0]) { _ in
+                        Core.shared.homeTick += 1
+                        if m.0 == "images" { Core.shared.cmd(["cmd": "suwayomi_enter"]) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(T(m.1))
-                    .accessibilityAddTraits(on ? .isSelected : [])
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: m.2)
+                            .font(.system(size: 18, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                            .background(on ? Color.white.opacity(0.22) : Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Text(T(m.1)).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                        if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 18)) }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .foregroundStyle(on ? Color.white : Color.primary)
+                    .background(on ? Color.accentColor : Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(T(m.1))
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            .padding(6)
-            .glassRect(22)
         }
-        .pageMargins()
-        .padding(.top, 8)
-        .padding(.bottom, 8)
     }
 }
 
