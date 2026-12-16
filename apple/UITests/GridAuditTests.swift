@@ -68,6 +68,8 @@ final class GridAuditTests: XCTestCase {
             guard more.exists else { break }
             more.tap(); sleep(1)
             let id = ["imagens": "mode-images", "texto": "mode-text", "estudo": "mode-study"][mode] ?? ""
+            // the mode cards close the More list (it opens at its end; a list still settling is swiped to its end)
+            if !app.buttons[id].waitForExistence(timeout: 5) { app.swipeUp(); app.swipeUp() }
             let b = app.buttons[id].exists ? app.buttons[id] : app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
             guard b.waitForExistence(timeout: 5) else { faults.append("mode \(mode): its button is missing in More"); continue }
             b.tap(); sleep(3)
