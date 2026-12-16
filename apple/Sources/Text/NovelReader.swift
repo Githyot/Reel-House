@@ -24,12 +24,15 @@ struct NovelReaderScreen: View {
     @AppStorage("novelMargin") private var margin = 4.0
     @State private var looking = false
     @State private var controls = false
-    @State private var permille = 0
-    @State private var lastSent = -1
+    /// What the pill shows, in whole percent: the screen is drawn again only when it changes (HP 2026-12-16: the
+    /// per-mille changed on every frame of a scroll and the whole chapter was laid out again each time)
+    @State private var percent = 0
+    /// Scroll numbers that must not redraw the screen (a reference, not state)
+    @State private var geo = ReaderGeo()
+    /// The paragraph held: its actions (copy, select, highlight, card)
+    @State private var held: Int?
     @State private var position = ScrollPosition(edge: .top)
     @State private var restoredFor = ""
-    @State private var contentHeight: CGFloat = 0
-    @State private var viewHeight: CGFloat = 0
     // the chapter translated into another language (Qt's novel_translate), the original a tap away
     @State private var trId = 0
     @State private var trKey = ""
@@ -41,6 +44,14 @@ struct NovelReaderScreen: View {
     @State private var marks: [JSON] = []
     @State private var selecting: SelectedPara?
     @State private var cardText: [String]?
+    /// Chapters read before, kept above in the same scroll (HP 2026-12-16: at the end of a chapter the next one
+    /// follows under a band with its number). Plain lines, drawn lazily, no gestures: they cost little.
+    @State private var carry: [CarryLine] = []
+    @State private var pendingCarry: [CarryLine] = []
+    @State private var nextAsked = ""
+    @State private var streamRoot = ""
+    private var continuing: Bool { !nextAsked.isEmpty && r["chapterId"].str != nextAsked }
+    private var above: [CarryLine] { continuing ? pendingCarry : carry }
     private var core: Core { Core.shared }
     private var r: JSON { core.manga["novels"]["reader"] }
     private var paras: [JSON] { r["paras"].arr }
@@ -89,7 +100,7 @@ struct NovelReaderScreen: View {
     var body: some View {
         ZStack {
             background.ignoresSafeArea()
-            if paras.isEmpty {
+            if paras.isEmpty && above.isEmpty {
                 VStack(spacing: 12) {
                     if let e = r["error"].text {
                         Image(systemName: "exclamationmark.triangle.fill").font(.largeTitle).foregroundStyle(.yellow)
@@ -104,9 +115,13 @@ struct NovelReaderScreen: View {
                 text
             }
         }
-        .overlay(alignment: .top) { pills }
+        // the pills sit under the status bar / Dynamic Island, measured from the window (HP 2026-12-16: they were over
+        // the clock); the status bar stays hidden in the readers
+        .overlay(alignment: .top) {
+            pills.padding(.top, ReaderTop.inset).frame(maxHeight: .infinity, alignment: .top).ignoresSafeArea(edges: .top)
+        }
         .overlay(alignment: .bottom) { if controls { bottomControls.transition(.move(edge: .bottom).combined(with: .opacity)) } }
-        .statusBarHidden(!controls)
+        .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         // the night light (Qt's red_light): warm orange over the text, taps go through
         .overlay { Color(red: 1, green: 0.416, blue: 0).opacity(nightLight).ignoresSafeArea().allowsHitTesting(false) }
@@ -114,6 +129,22 @@ struct NovelReaderScreen: View {
         .sheet(isPresented: $looking) { TextLookSheet().glassSheet([.medium, .large]) }
         .onAppear { askTranslation() }
         .task { await loadMarks() }
+        .confirmationDialog(T("Paragraph"), isPresented: Binding(get: { held != nil }, set: { if !$0 { held = nil } }), titleVisibility: .hidden) {
+            if let i = held, paras.indices.contains(i) {
+                let p = paras[i]
+                let tr = trTexts.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
+                let shown = tr != nil && !showOriginal.contains(i) ? tr! : p["text"].str
+                let mark = marks.first { $0["chapterId"].str == r["chapterId"].str && $0["place"].int == i }
+                Button(T("Copy")) { UIPasteboard.general.string = shown }
+                Button(T("Select text…")) { selecting = SelectedPara(index: i, text: p["text"].str, translation: tr) }
+                if let mark {
+                    Button(T("Remove the highlight"), role: .destructive) { unmark(mark) }
+                } else {
+                    Button(T("Highlight")) { highlight(i, p["text"].str) }
+                }
+                Button(T("Make a card")) { cardText = [p["text"].str, tr ?? ""] }
+            }
+        }
         .sheet(item: $selecting) { sel in
             SelectTextSheet(para: sel) { part in highlight(sel.index, part) } card: { part in
                 selecting = nil
@@ -141,6 +172,18 @@ struct NovelReaderScreen: View {
             }
         }
         .onChange(of: r["title"].str + "|\(paras.count)") { _, _ in askTranslation() }
+        .onChange(of: r["chapterId"].str) { old, new in
+            showOriginal = []; quizClosed = []
+            geo.lastSent = 0
+            if !nextAsked.isEmpty, nextAsked == old {
+                // the chapter that follows came under the one read: the place stays, nothing to bring back
+                carry = pendingCarry
+                restoredFor = new
+            } else {
+                carry = []; pendingCarry = []
+            }
+            nextAsked = ""
+        }
         .onChange(of: trTarget) { _, _ in askTranslation() }
     }
 
@@ -153,9 +196,15 @@ struct NovelReaderScreen: View {
     }
 
     private var text: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: paraGap) {
+                // the chapters read before, then a band with this chapter's number
+                ForEach(above) { c in carryView(c) }
                 band
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { y in
+                        geo.carryTop = above.isEmpty ? 0 : max(0, y + geo.offset)
+                    }
                 if trId > 0 && trTexts == nil {
                     if trError.isEmpty {
                         HStack(spacing: 8) { ProgressView(); Text(T("Translating the chapter…")).font(.footnote) }
@@ -163,6 +212,11 @@ struct NovelReaderScreen: View {
                         Text(trError).font(.footnote).foregroundStyle(.red)
                     }
                 }
+                // worked out once per drawing, not once per paragraph
+                let chapterId = r["chapterId"].str
+                let markAt = Dictionary(marks.filter { $0["chapterId"].str == chapterId }.map { ($0["place"].int, $0) }, uniquingKeysWith: { a, _ in a })
+                let (sz, ln, bd, lt, ind, ds) = (size, line, bold, letter, indent, design)
+                let trs = trTexts
                 ForEach(Array(paras.enumerated()), id: \.offset) { i, p in
                     Group {
                     if let img = p["image"].url {
@@ -176,31 +230,28 @@ struct NovelReaderScreen: View {
                             .frame(maxWidth: .infinity, alignment: headCenter ? .center : .leading)
                             .padding(.top, size * 0.5)
                     } else {
-                        let tr = trTexts.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
+                        let tr = trs.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
                         let shown = tr != nil && !showOriginal.contains(i) ? tr! : p["text"].str
-                        let mark = marks.first { $0["chapterId"].str == r["chapterId"].str && $0["place"].int == i }
                         Text(shown)
-                            .font(.system(size: size, weight: bold ? .semibold : .regular, design: design))
-                            .tracking(letter)
-                            .lineSpacing(size * max(0, line - 1.2))
-                            .padding(.leading, indent / 2)
+                            .font(.system(size: sz, weight: bd ? .semibold : .regular, design: ds))
+                            .tracking(lt)
+                            .lineSpacing(sz * max(0, ln - 1.2))
+                            .padding(.leading, ind / 2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .opacity(tr != nil && showOriginal.contains(i) ? 0.75 : 1)
                             // a highlighted passage (HP 2026-12-06) keeps its colour
-                            .background(mark != nil ? Color.yellow.opacity(0.32) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                            .background(markAt[i] != nil ? Color.yellow.opacity(0.32) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
                             .contentShape(Rectangle())
-                            .onTapGesture { if tr != nil { if showOriginal.contains(i) { showOriginal.remove(i) } else { showOriginal.insert(i) } } }
-                            // hold a paragraph: copy, select part of it, highlight, make a card
-                            .contextMenu {
-                                Button { UIPasteboard.general.string = shown } label: { Label(T("Copy"), systemImage: "doc.on.doc") }
-                                Button { selecting = SelectedPara(index: i, text: p["text"].str, translation: tr) } label: { Label(T("Select text…"), systemImage: "selection.pin.in.out") }
-                                if let mark {
-                                    Button(role: .destructive) { unmark(mark) } label: { Label(T("Remove the highlight"), systemImage: "highlighter") }
-                                } else {
-                                    Button { highlight(i, p["text"].str) } label: { Label(T("Highlight"), systemImage: "highlighter") }
-                                }
-                                Button { cardText = [p["text"].str, tr ?? ""] } label: { Label(T("Make a card"), systemImage: "rectangle.stack.badge.plus") }
-                            }
+                            // gestures that never hold the scroll (a context menu's lift of a long paragraph made the
+                            // scroll stop and jump back): a tap shows the original of a translated paragraph, a hold
+                            // opens its actions
+                            .simultaneousGesture(TapGesture().onEnded {
+                                if tr != nil { if showOriginal.contains(i) { showOriginal.remove(i) } else { showOriginal.insert(i) } }
+                            })
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 8).onEnded { _ in
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                held = i
+                            })
                     }
                     }
                     .id(i)
@@ -213,7 +264,6 @@ struct NovelReaderScreen: View {
                 .foregroundStyle(ink)
                 endButtons
             }
-            .scrollTargetLayout()
             .padding(.horizontal, Grid.margin + margin)
             .padding(.top, Grid.safeTop + Grid.touch + 16)
             .padding(.bottom, Grid.safeBottom + 96)
@@ -224,21 +274,77 @@ struct NovelReaderScreen: View {
         .onScrollGeometryChange(for: [CGFloat].self) { g in
             [g.contentOffset.y, g.contentSize.height, g.containerSize.height]
         } action: { _, v in
-            contentHeight = v[1]; viewHeight = v[2]
-            let span = max(1, v[1] - v[2])
-            let pm = Int(min(1000, max(0, v[0] / span * 1000)))
+            geo.contentHeight = v[1]; geo.viewHeight = v[2]; geo.offset = v[0]
+            // the progress of this chapter only: the chapters kept above don't count
+            let top = above.isEmpty ? 0 : geo.carryTop
+            let span = max(1, v[1] - v[2] - top)
+            let pm = Int(min(1000, max(0, (v[0] - top) / span * 1000)))
             progressChanged(pm)
-            restoreIfNeeded()
+            restoreIfNeeded(proxy)
         }
         .onTapGesture(count: 2) { toggleControls() }
-        .id(r["chapterId"].str)
+        }
+        // a new scroll for another chapter, the same one while the chapters run on
+        .id(above.isEmpty ? r["chapterId"].str : streamRoot)
     }
 
-    private var band: some View {
+    @ViewBuilder private func carryView(_ c: CarryLine) -> some View {
+        switch c.kind {
+        case .band:
+            bandView(c.text, c.sub)
+        case .heading:
+            Text(c.text)
+                .font(.system(size: size * headScale, weight: .bold, design: design))
+                .multilineTextAlignment(headCenter ? .center : .leading)
+                .frame(maxWidth: .infinity, alignment: headCenter ? .center : .leading)
+                .padding(.top, size * 0.5)
+                .foregroundStyle(ink)
+        case .image:
+            RemoteImage(url: URL(string: c.text), contentMode: .fit, placeholder: .clear)
+                .aspectRatio(0.7, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+        case .para:
+            Text(c.text)
+                .font(.system(size: size, weight: bold ? .semibold : .regular, design: design))
+                .tracking(letter)
+                .lineSpacing(size * max(0, line - 1.2))
+                .padding(.leading, indent / 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(ink)
+        }
+    }
+
+    /// At the end of a chapter the next one is asked; what was read stays above it, as it was shown.
+    private func continueToNext() {
+        let id = r["chapterId"].str
+        guard r["hasNext"].bool, nextAsked != id, !paras.isEmpty else { return }
+        var kept = carry
+        // the band of the chapter read (the first one's band was the screen's own)
+        kept.append(CarryLine(kind: .band, text: chapterLabel, sub: r["title"].text))
+        let trs = trTexts
+        for (i, p) in paras.enumerated() {
+            if let img = p["image"].url { kept.append(CarryLine(kind: .image, text: img.absoluteString)) }
+            else if p["heading"].bool { kept.append(CarryLine(kind: .heading, text: p["text"].str)) }
+            else {
+                let tr = trs.flatMap { i < $0.count && !$0[i].isEmpty ? $0[i] : nil }
+                kept.append(CarryLine(kind: .para, text: tr != nil && !showOriginal.contains(i) ? tr! : p["text"].str))
+            }
+        }
+        if carry.isEmpty { streamRoot = id }
+        pendingCarry = kept
+        nextAsked = id
+        core.cmd(["cmd": "novel_next", "delta": 1])
+    }
+
+    private var band: some View { bandView(T("Current") + ": " + chapterLabel, r["title"].text) }
+
+    /// The band that opens a chapter: the same for the one being read and for those kept above it, so keeping one
+    /// above moves nothing.
+    private func bandView(_ head: String, _ sub: String?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(T("Current") + ": " + chapterLabel)
+            Text(head)
                 .font(.subheadline.weight(.semibold))
-            if let t = r["title"].text { Text(t).font(.footnote).foregroundStyle(ink.opacity(0.7)) }
+            if let t = sub { Text(t).font(.footnote).foregroundStyle(ink.opacity(0.7)) }
         }
         .foregroundStyle(ink)
         .padding(.vertical, 12).padding(.horizontal, 16)
@@ -258,7 +364,7 @@ struct NovelReaderScreen: View {
         HStack(spacing: Grid.gutter) {
             if r["hasNext"].bool {
                 PrimaryButton(title: T("Next chapter"), systemImage: "forward.end.fill") {
-                    core.cmd(["cmd": "novel_next", "delta": 1])
+                    continueToNext()
                 }
             }
         }
@@ -267,20 +373,20 @@ struct NovelReaderScreen: View {
 
     /// The core keeps where the chapter was left as per-mille of its height; the scroll goes back there once the
     /// text has its height.
-    private func restoreIfNeeded() {
+    private func restoreIfNeeded(_ proxy: ScrollViewProxy) {
         let id = r["chapterId"].str
-        guard restoredFor != id, contentHeight > viewHeight, !paras.isEmpty else { return }
+        guard restoredFor != id, geo.contentHeight > geo.viewHeight, !paras.isEmpty else { return }
         restoredFor = id
         // a highlight opened from Library ⋯ > Highlights: straight to its paragraph
         if AutoRead.place >= 0 {
             let i = AutoRead.place
             AutoRead.place = -1
-            position.scrollTo(id: i, anchor: .top)
+            proxy.scrollTo(i, anchor: .top)
             return
         }
         let pm = r["resume"].int
         guard pm > 0 else { return }
-        position.scrollTo(y: CGFloat(pm) / 1000 * (contentHeight - viewHeight))
+        position.scrollTo(y: CGFloat(pm) / 1000 * (geo.contentHeight - geo.viewHeight))
     }
 
     private func loadMarks() async { marks = await core.state("marks").arr }
@@ -300,11 +406,14 @@ struct NovelReaderScreen: View {
     private func toggleControls() { withAnimation(.spring(duration: 0.3)) { controls.toggle() } }
 
     private func progressChanged(_ pm: Int) {
-        permille = pm
-        guard restoredFor == r["chapterId"].str, abs(pm - lastSent) >= 10 || (pm >= 995 && lastSent < 995) else { return }
-        lastSent = pm
+        if pm / 10 != percent { percent = pm / 10 }
+        guard restoredFor == r["chapterId"].str, abs(pm - geo.lastSent) >= 10 || (pm >= 995 && geo.lastSent < 995) else { return }
+        geo.lastSent = pm
         core.cmd(["cmd": "novel_progress", "permille": pm])
-        if pm >= 995 { core.cmd(["cmd": "novel_finished"]) }
+        if pm >= 995 {
+            core.cmd(["cmd": "novel_finished"])
+            continueToNext()
+        }
     }
 
     private var pills: some View {
@@ -330,7 +439,7 @@ struct NovelReaderScreen: View {
             .foregroundStyle(trTarget.isEmpty ? ink : Color.accentColor)
             .glassCircle()
             .accessibilityLabel(T("Translate the chapter"))
-            Text("\(permille / 10)%")
+            Text("\(percent)%")
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(ink)
                 .padding(.horizontal, 16)
@@ -338,7 +447,6 @@ struct NovelReaderScreen: View {
                 .glassCapsule()
         }
         .pageMargins()
-        .padding(.top, 4)
     }
 
     private var bottomControls: some View {
@@ -373,7 +481,8 @@ struct NovelReaderScreen: View {
                     }
                 } label: {
                     Label(T("Page"), systemImage: "paintpalette").font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16).frame(minHeight: Grid.touch)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 14).frame(height: Grid.touch)
                 }
                 .glassCapsule()
                 Spacer()
@@ -579,4 +688,23 @@ struct TextLookSheet: View {
             .navigationBarTitleDisplayMode(.inline)
         }
     }
+}
+
+/// Numbers of the reader's scroll kept outside SwiftUI's state, so changing them does not draw the screen again.
+final class ReaderGeo {
+    var contentHeight: CGFloat = 0
+    var viewHeight: CGFloat = 0
+    var lastSent = -1
+    var offset: CGFloat = 0
+    /// where this chapter starts when chapters read before are kept above it
+    var carryTop: CGFloat = 0
+}
+
+/// A line of a chapter kept above the one being read.
+struct CarryLine: Identifiable {
+    enum Kind { case band, heading, para, image }
+    let id = UUID()
+    let kind: Kind
+    let text: String
+    var sub: String? = nil
 }

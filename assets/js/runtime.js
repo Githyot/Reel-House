@@ -1063,8 +1063,19 @@
     htmlparser2: htmlparser2Lib,
     dayjs,
   };
+  // @libs/pluginError: newer plugins throw a PluginError (the LNReader app shows its message)
+  class PluginError extends Error { constructor(message, opts) { super(String(message || '')); this.name = 'PluginError'; if (opts) Object.assign(this, opts); } }
+  libs['@libs/pluginError'] = { PluginError, default: PluginError, __esModule: true };
+  // another helper of the LNReader app this runtime does not have yet: its functions do nothing (a missing
+  // helper should not stop the whole plugin); its name goes to the log
+  function stub(name) {
+    __log('plugin asked for ' + name + ', given an empty stand-in');
+    const fn = function () { return undefined; };
+    return new Proxy({ __esModule: true }, { get: (t, k) => (k in t ? t[k] : fn) });
+  }
   function req(name) {
     if (Object.prototype.hasOwnProperty.call(libs, name)) return libs[name];
+    if (name.startsWith('@libs/')) return stub(name);
     if (name.startsWith('dayjs/')) return dayjs;
     throw new Error('The plugin needs "' + name + '", which this app does not provide');
   }

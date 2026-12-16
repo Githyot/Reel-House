@@ -67,7 +67,10 @@ final class GridAuditTests: XCTestCase {
             let more = moreTab()
             guard more.exists else { break }
             more.tap(); sleep(1)
-            let b = app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+            let id = ["imagens": "mode-images", "texto": "mode-text", "estudo": "mode-study"][mode] ?? ""
+            // the mode cards close the More list (it opens at its end; a list still settling is swiped to its end)
+            if !app.buttons[id].waitForExistence(timeout: 5) { app.swipeUp(); app.swipeUp() }
+            let b = app.buttons[id].exists ? app.buttons[id] : app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
             guard b.waitForExistence(timeout: 5) else { faults.append("mode \(mode): its button is missing in More"); continue }
             b.tap(); sleep(3)
             app.tabBars.buttons.element(boundBy: 0).tap(); sleep(3)
@@ -92,7 +95,7 @@ final class GridAuditTests: XCTestCase {
         // back to Video for whoever runs next
         let more = moreTab()
         if more.exists { more.tap(); sleep(1) }
-        let video = app.buttons.matching(NSPredicate(format: "label IN %@", ["Video", "Vídeo"])).firstMatch
+        let video = app.buttons["mode-video"].exists ? app.buttons["mode-video"] : app.buttons.matching(NSPredicate(format: "label IN %@", ["Video", "Vídeo"])).firstMatch
         if video.exists { video.tap(); sleep(2) }
 
         let search = app.tabBars.buttons.element(boundBy: 3)
@@ -164,11 +167,15 @@ final class GridAuditTests: XCTestCase {
                 if !isIn(app.tabBars, e) { faults.append("OUT OF MARGIN \(name)") }
             }
             if f.intersects(island) { faults.append("UNDER THE DYNAMIC ISLAND \(name)") }
-            if kind == "button" {
+            // a button off the screen (the hero's other pages) has no hit point: isHittable would fail the test
+            if kind == "button" && f.width > 0 && f.height > 0 && f.intersects(screen) {
                 if f.intersects(home) { faults.append("ON THE HOME INDICATOR \(name)") }
                 // Apple's own bars give their buttons the 44 pt hit area themselves, whatever the glass drawn
-                if e.isHittable && (f.width < 40 || f.height < 40) && !isIn(app.tabBars, e) && !isIn(app.navigationBars, e) { faults.append("SMALL TOUCH TARGET \(name)") }
-                if e.isHittable { buttons.append((name, f, isIn(app.tabBars, e) ? 1 : (isIn(app.navigationBars, e) ? 2 : 0))) }
+                // the hero's Watch buttons sit in a paging scroll that may still be settling: asking them for a hit
+                // point then fails the whole test ("activation point invalid"); their frame on the screen is enough
+                let hit = ["Watch", "Assistir", "Ver"].contains(e.label) ? true : e.isHittable
+                if hit && (f.width < 40 || f.height < 40) && !isIn(app.tabBars, e) && !isIn(app.navigationBars, e) { faults.append("SMALL TOUCH TARGET \(name)") }
+                if hit { buttons.append((name, f, isIn(app.tabBars, e) ? 1 : (isIn(app.navigationBars, e) ? 2 : 0))) }
             }
         }
         for i in 0..<buttons.count {

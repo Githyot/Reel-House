@@ -621,6 +621,7 @@ fn state_manga(c: &Core) -> Json {
         ("source", s(&c.settings.general.manga_source)),
         ("sources", Json::Arr(c.manga_sources.iter().map(|x| Json::obj(vec![("id", s(&x.id)), ("name", s(&x.name)), ("lang", s(&x.lang)), ("code", s(&reelhouse::manga::lang_code(&x.lang))), ("langName", s(&reelhouse::util::lang_name(&x.lang))), ("icon", s(&x.icon))])).collect())),
         ("pins", Json::Arr(c.settings.general.manga_pins.iter().map(|x| s(x)).collect())),
+        ("defaultSource", s(&c.settings.general.manga_default)),
         ("langs", Json::Arr(c.settings.general.manga_langs.iter().map(|x| s(x)).collect())),
         ("status", s(&c.suwayomi_status)),
     ];
@@ -807,6 +808,8 @@ fn state_novels(c: &Core) -> Json {
     let mut top = vec![
         ("langs", Json::Arr(c.settings.general.novel_langs.iter().map(|x| s(x)).collect())),
         ("source", s(&c.settings.general.novel_source)),
+        ("pins", Json::Arr(c.settings.general.novel_pins.iter().map(|x| s(x)).collect())),
+        ("defaultSource", s(&c.settings.general.novel_default)),
         (
             "sources",
             Json::Arr(c.novel_installed.iter().map(|p| Json::obj(vec![("id", s(&p.id)), ("name", s(&p.name)), ("lang", s(&p.lang)), ("code", s(&reelhouse::manga::lang_code(&p.lang))), ("langName", s(&reelhouse::util::lang_name(&p.lang))), ("icon", s(&p.icon))])).collect()),

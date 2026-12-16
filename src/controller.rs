@@ -1634,6 +1634,13 @@ impl Core {
         let _ = std::fs::create_dir_all(&pdir);
         let novels_loaded = Core::load_novels(&data_dir2, &pdir);
         let mut settings = Settings::load(&data_dir);
+        // the source chosen as default opens in Explore when the app starts (HP 2026-12-16)
+        if !settings.general.manga_default.is_empty() {
+            settings.general.manga_source = settings.general.manga_default.clone();
+        }
+        if !settings.general.novel_default.is_empty() {
+            settings.general.novel_source = settings.general.novel_default.clone();
+        }
         crate::debug::init(&data_dir);
         // the interface sounds: empty slots take <data>/sounds/nav.*, select.*, music.* (crate::uisounds)
         let adopted = crate::uisounds::adopt(&mut settings.general, &data_dir);

@@ -174,6 +174,22 @@ mod tests {
         assert_eq!(run(http, "demo", "throw new Error('bad script')", "x", &Json::Arr(vec![])).unwrap_err(), "bad script");
     }
 
+    /// Newer plugins throw a PluginError from "@libs/pluginError"; other unknown @libs get an empty stand-in.
+    #[cfg(feature = "js")]
+    #[test]
+    fn plugin_error_lib_is_provided() {
+        let http: HttpRef = std::sync::Arc::new(Fake::new());
+        let code = r#"
+            const { PluginError } = require("@libs/pluginError");
+            const other = require("@libs/somethingNew");
+            exports.default = { id: "pe", name: "PE", site: "https://pe.test", version: "1",
+                async boom() { other.anything(); throw new PluginError("blocked"); },
+                async ok() { return new PluginError("x") instanceof Error; } };
+        "#;
+        assert_eq!(run(http.clone(), "pe", code, "boom", &Json::Arr(vec![])).unwrap_err(), "blocked");
+        assert_eq!(run(http, "pe", code, "ok", &Json::Arr(vec![])).unwrap(), Json::Bool(true));
+    }
+
     /// The readnovelfull plugins ask the htmlparser2 Parser whether a tag is void while copying a chapter.
     #[cfg(feature = "js")]
     #[test]

@@ -63,8 +63,19 @@ final class TapAuditTests: XCTestCase {
 
     private func setMode(_ names: [String]) -> Bool {
         tab(2)
-        let b = app.buttons.matching(named(names)).firstMatch
-        guard b.waitForExistence(timeout: 5) else { return false }
+        // the mode cards close the More list (it opens at its end)
+        let ids = ["Video": "video", "Vídeo": "video", "Images": "images", "Imagens": "images", "Imágenes": "images",
+                   "Text": "text", "Texto": "text", "Study": "study", "Estudo": "study", "Estudio": "study"]
+        let id = names.compactMap { ids[$0] }.first ?? ""
+        var b = app.buttons["mode-" + id]
+        if !b.waitForExistence(timeout: 5) {
+            app.swipeUp(); app.swipeUp()
+            b = app.buttons["mode-" + id].exists ? app.buttons["mode-" + id] : app.buttons.matching(named(names)).firstMatch
+        }
+        guard b.waitForExistence(timeout: 5) else {
+            print("TAP DEBUG More buttons: \(app.buttons.allElementsBoundByIndex.map { $0.identifier + "/" + $0.label })")
+            return false
+        }
         b.tap(); sleep(3)
         return true
     }
@@ -208,6 +219,7 @@ final class TapAuditTests: XCTestCase {
         read.tap(); sleep(3)
         let back = app.buttons.matching(named(["Back", "Voltar"])).firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: 10), "the reader's back button")
+        readerLayoutCheck()
         back.tap(); sleep(3)
         XCTAssertTrue(app.otherElements["series-actions"].waitForExistence(timeout: 5), "TAP FLOW: the Text reader's back button did not close the reader")
         print("TAP FLOW: text reader back closes: \(app.otherElements["series-actions"].exists)")
@@ -253,5 +265,40 @@ final class TapAuditTests: XCTestCase {
             if app.keyboards.firstMatch.exists, app.buttons["keyboard-ok"].exists { app.buttons["keyboard-ok"].tap() }
         }
         _ = setMode(["Video", "Vídeo"])
+    }
+
+    /// HP 2026-12-06 "a auto rotação não funciona": the phone lies down and the app turns with it, then stands up again.
+    func testTheAppTurnsWithThePhone() {
+        _ = app.tabBars.firstMatch.waitForExistence(timeout: 120)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        let w = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(w.width, w.height, "TAP FLOW: the app did not turn with the phone lying down")
+        print("TAP FLOW: lying down the window is \(w.width) x \(w.height)")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        let p = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(p.height, p.width, "TAP FLOW: the app did not turn back")
+    }
+
+    /// The reader's layout (HP 2026-12-16): the top pills stay below the status bar / Dynamic Island, and the
+    /// controls a double tap shows keep one line each (a label wrapped letter by letter made a tall, thin button).
+    private func readerLayoutCheck() {
+        let top: CGFloat = 54
+        let w = app.windows.firstMatch.frame
+        for b in app.buttons.allElementsBoundByIndex where b.exists && b.frame.width > 1 && b.frame.maxY < 200 {
+            XCTAssertGreaterThanOrEqual(b.frame.minY, top, "GRID READER: '\(b.label)' sits over the status bar at \(b.frame)")
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        sleep(2)
+        var n = 0
+        for b in app.buttons.allElementsBoundByIndex where b.exists && b.frame.width > 1 && b.frame.minY > w.height - 260 {
+            n += 1
+            XCTAssertLessThanOrEqual(b.frame.height, 64, "GRID READER: '\(b.label)' is \(b.frame.height) pt tall (wrapped text?)")
+            XCTAssertGreaterThanOrEqual(b.frame.width, 40, "GRID READER: '\(b.label)' is only \(b.frame.width) pt wide")
+        }
+        print("GRID READER: \(n) control buttons checked")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleTap()
+        sleep(1)
     }
 }
