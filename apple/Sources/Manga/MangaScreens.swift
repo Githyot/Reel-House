@@ -100,6 +100,7 @@ struct MangaExploreScreen: View {
     @State private var query = ""
     @State private var what = "popular"
     @State private var global = false
+    @State private var passSite: URL?
     private var core: Core { Core.shared }
 
     var body: some View {
@@ -130,6 +131,14 @@ struct MangaExploreScreen: View {
                             Text(err).font(.caption2.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                                 .multilineTextAlignment(.center).pageMargins()
                         }
+                        // a bot check (403 / Cloudflare): pass it in the browser, then the list is asked again
+                        if shelf == .novel, let err, SitePass.needed(err),
+                           let site = shelf.root["sources"].arr.first(where: { $0["id"].str == shelf.root["source"].str })?["site"].url {
+                            Button { passSite = site } label: {
+                                Label(T("Open the site to pass its check"), systemImage: "safari").frame(minHeight: Grid.touch).padding(.horizontal, 16)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                         Button {
                             if shelf == .manga { core.cmd(["cmd": "suwayomi_enter"]) }
                             core.cmd(["cmd": shelf.cmd("browse"), "what": what])
@@ -146,6 +155,9 @@ struct MangaExploreScreen: View {
             }
             }
             .navigationTitle(T("Explore"))
+            .sheet(item: $passSite) { site in
+                SitePassSheet(site: site) { core.cmd(["cmd": shelf.cmd("browse"), "what": what]) }
+            }
             .searchable(text: $query, prompt: shelf == .manga ? T("Search every extension") : T("Search every plugin"))
             .onSubmit(of: .search) {
                 let q = query.trimmingCharacters(in: .whitespaces)

@@ -1300,6 +1300,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Start from here", "Começar daqui", "Empezar desde aquí"),
     ("Two pages with the phone lying down", "Duas páginas com o celular deitado", "Dos páginas con el móvil en horizontal"),
     ("Whole page", "Página inteira", "Página entera"),
+    ("Open the site to pass its check", "Abrir o site para passar a verificação", "Abrir el sitio para pasar su verificación"),
+    ("Pass the site's check (wait for the page or tap the box), then tap Done.", "Passe a verificação do site (espere a página ou toque na caixa) e toque em Concluir.", "Pasa la verificación del sitio (espera la página o toca la casilla) y toca Listo."),
     ("Hold a paragraph in the reader to highlight it.", "Segure um parágrafo no leitor para marcá-lo.", "Mantén pulsado un párrafo en el lector para marcarlo."),
     ("Retention", "Retenção", "Retención"),
     ("All reviews", "Todas as revisões", "Todos los repasos"),
