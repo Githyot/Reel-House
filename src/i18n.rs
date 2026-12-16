@@ -1298,6 +1298,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Yellow", "Amarelo", "Amarillo"),
     ("Your translation", "Sua tradução", "Tu traducción"),
     ("Start from here", "Começar daqui", "Empezar desde aquí"),
+    ("Two pages with the phone lying down", "Duas páginas com o celular deitado", "Dos páginas con el móvil en horizontal"),
+    ("Whole page", "Página inteira", "Página entera"),
     ("Hold a paragraph in the reader to highlight it.", "Segure um parágrafo no leitor para marcá-lo.", "Mantén pulsado un párrafo en el lector para marcarlo."),
     ("Retention", "Retenção", "Retención"),
     ("All reviews", "Todas as revisões", "Todos los repasos"),

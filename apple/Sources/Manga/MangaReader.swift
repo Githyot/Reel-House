@@ -12,7 +12,11 @@ struct MangaReaderScreen: View {
     // settings (Qt's reader_bg, reader_gap, reader_spread): the backup and the computer keep them
     private var bgName: String { core.g["reader_bg"].text ?? "dark" }
     private var gap: Double { Double(core.g["reader_gap"].int) }
-    private var spread: Bool { core.g["reader_spread"].bool && mode != "webtoon" }
+    /// Two pages side by side is for the phone lying down (HP 2026-12-16): standing up it stays one page at a time.
+    @Environment(\.verticalSizeClass) private var vClass
+    private var spread: Bool { core.g["reader_spread"].bool && mode != "webtoon" && vClass == .compact }
+    /// How a page fits the screen (Qt's reader_fit): the whole page, the width (scroll down it) or the height.
+    private var fit: String { core.g["reader_fit"].text ?? "screen" }
     private var bgUI: UIColor {
         switch bgName {
         case "white": return .white
@@ -99,7 +103,7 @@ struct MangaReaderScreen: View {
                             gap: gap, bg: bgUI, autoScroll: autoSpeed)
                     .ignoresSafeArea()
             } else {
-                PagedReader(pages: pages, band: band, rtl: mode == "rtl", page: $page, bubbles: bubbles,
+                PagedReader(pages: pages, band: band, rtl: mode == "rtl", page: $page, bubbles: bubbles, fit: fit,
                             onDoubleTap: { toggleControls() }, onTap: { i, pt in tapped(i, pt) })
                     .ignoresSafeArea()
                     .onChange(of: page) { _, p in pageChanged(p) }
@@ -276,7 +280,10 @@ struct MangaReaderScreen: View {
                         Text(T("Paper")).tag("paper"); Text(T("White")).tag("white")
                     }
                     if mode != "webtoon" {
-                        Toggle(T("Two pages side by side"), isOn: Binding(get: { core.g["reader_spread"].bool }, set: { core.set("general.reader_spread", $0) }))
+                        Toggle(T("Two pages with the phone lying down"), isOn: Binding(get: { core.g["reader_spread"].bool }, set: { core.set("general.reader_spread", $0) }))
+                        Picker(T("Fit the page"), selection: Binding(get: { fit }, set: { core.set("general.reader_fit", $0) })) {
+                            Text(T("Whole page")).tag("screen"); Text(T("Width")).tag("width"); Text(T("Height")).tag("height")
+                        }
                     }
                     if mode == "webtoon" {
                         Picker(T("Space between pages"), selection: Binding(get: { Int(gap) }, set: { core.set("general.reader_gap", $0) })) {
@@ -634,13 +641,14 @@ struct PagedReader: View {
     let rtl: Bool
     @Binding var page: Int
     var bubbles: [[Bubble]] = []
+    var fit = "screen"
     let onDoubleTap: () -> Void
     var onTap: (Int, CGPoint) -> Void = { _, _ in }
 
     var body: some View {
         TabView(selection: $page) {
             ForEach(Array(pages.enumerated()), id: \.offset) { i, u in
-                ZoomablePage(url: u, band: i == 0 ? band : nil, bubbles: i < bubbles.count ? bubbles[i] : [],
+                ZoomablePage(url: u, band: i == 0 ? band : nil, bubbles: i < bubbles.count ? bubbles[i] : [], fit: fit,
                              onDoubleTap: onDoubleTap, onTap: { pt in onTap(i, pt) })
                     .tag(i)
                     .ignoresSafeArea()
@@ -657,6 +665,7 @@ struct ZoomablePage: UIViewRepresentable {
     let url: URL
     let band: String?
     var bubbles: [Bubble] = []
+    var fit = "screen"
     let onDoubleTap: () -> Void
     var onTap: (CGPoint) -> Void = { _ in }
 
@@ -701,6 +710,7 @@ struct ZoomablePage: UIViewRepresentable {
         c.band.isHidden = band == nil
         c.onTap = onTap
         c.layer.bubbles = bubbles
+        if c.fit != fit { c.fit = fit; sv.zoomScale = 1 }
         c.layout()
         guard c.url != url else { return }
         c.url = url
@@ -718,6 +728,7 @@ struct ZoomablePage: UIViewRepresentable {
         var onTap: (CGPoint) -> Void = { _ in }
         weak var sv: UIScrollView?
         var url: URL?
+        var fit = "screen"
         let onDoubleTap: () -> Void
         init(_ d: @escaping () -> Void) { onDoubleTap = d }
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
@@ -739,7 +750,20 @@ struct ZoomablePage: UIViewRepresentable {
         }
         func layout() {
             guard let sv else { return }
-            if sv.zoomScale == 1 { image.frame = sv.bounds }
+            if sv.zoomScale == 1 {
+                // the page fills the width (scroll down it) or the height (scroll across), else it fits whole
+                let b = sv.bounds
+                var f = CGRect(origin: .zero, size: b.size)
+                if let s = image.image?.size, s.width > 0, s.height > 0, b.width > 0, b.height > 0 {
+                    if fit == "width" { f.size.height = max(b.height, (b.width * s.height / s.width).rounded()) }
+                    if fit == "height" { f.size.width = max(b.width, (b.height * s.width / s.height).rounded()) }
+                }
+                if image.frame.size != f.size {
+                    image.frame = f
+                    sv.contentSize = f.size
+                    sv.contentOffset = .zero
+                }
+            }
             layer.frame = fitted
             let top = sv.window?.safeAreaInsets.top ?? 59
             band.frame = CGRect(x: Grid.margin, y: top + Grid.touch + 16, width: max(0, sv.bounds.width - 2 * Grid.margin), height: 72)
