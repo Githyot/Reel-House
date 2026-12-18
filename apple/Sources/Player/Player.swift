@@ -292,6 +292,7 @@ struct PlayerScreen: View {
             // top: close and the title
             HStack(spacing: Grid.gutter) {
                 RoundButton(systemImage: "xmark", label: T("Close")) { core.cmd(["cmd": "close_player"]) }
+                    .accessibilityIdentifier("player-close")
                 Text(p["title"].str).font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !p["studySwaps"].arr.isEmpty {
@@ -323,6 +324,7 @@ struct PlayerScreen: View {
                     xray = true
                     if core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
                 }
+                .accessibilityIdentifier("player-xray")
                 TrackMenu(clip: $clip, addingAudio: $addingAudio)
             }
             .pageMargins()
@@ -333,12 +335,16 @@ struct PlayerScreen: View {
                 Button { core.cmd(["cmd": "seek_relative", "secs": -10]); armHide() } label: {
                     Image(systemName: "gobackward.10").font(.system(size: 26, weight: .semibold)).frame(width: 56, height: 56)
                 }.glassCircle()
+                .accessibilityIdentifier("player-back10")
                 Button { core.cmd(["cmd": "pause"]); armHide() } label: {
                     Image(systemName: p["paused"].bool ? "play.fill" : "pause.fill").font(.system(size: 34, weight: .bold)).frame(width: 80, height: 80)
                 }.glassCircle()
+                .accessibilityLabel(p["paused"].bool ? T("Play") : T("Pause"))
+                .accessibilityIdentifier("player-playpause")
                 Button { core.cmd(["cmd": "seek_relative", "secs": 10]); armHide() } label: {
                     Image(systemName: "goforward.10").font(.system(size: 26, weight: .semibold)).frame(width: 56, height: 56)
                 }.glassCircle()
+                .accessibilityIdentifier("player-fwd10")
             }
             .foregroundStyle(.white)
             Spacer()
@@ -381,7 +387,7 @@ struct PlayerScreen: View {
                 // the study questions and the parts without subtitles, on the track (the thumb's radius in from each end)
                 .background { StudyMarks(marks: p["studyMarks"].arr, dur: dur).padding(.horizontal, 14) }
                 HStack {
-                    Text(clock(pos)).font(.caption.monospacedDigit())
+                    Text(clock(pos)).font(.caption.monospacedDigit()).accessibilityIdentifier("player-pos")
                     Spacer()
                     HStack(spacing: 8) {
                         if p["isSeries"].bool {
@@ -540,5 +546,6 @@ struct TrackMenu: View {
         .glassCircle()
         .foregroundStyle(.white)
         .accessibilityLabel(T("Audio and subtitles"))
+        .accessibilityIdentifier("player-tracks")
     }
 }

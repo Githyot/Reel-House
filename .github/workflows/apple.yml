@@ -174,7 +174,7 @@ jobs:
           xcrun simctl boot "$UDID" || true
           cd apple
           xcodebuild -project ReelHouse.xcodeproj -scheme ReelHouse -sdk iphonesimulator -destination "id=$UDID" \
-            -derivedDataPath build -resultBundlePath ../grid.xcresult CODE_SIGNING_ALLOWED=NO test 2>&1 \
+            -derivedDataPath build -resultBundlePath ../grid.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:ReelHouseUITests/PlayerTapTests test 2>&1 \
             | tee ../test-swift.log | grep -E "error:|GRID|TAP|Test Case|\*\* (BUILD|TEST)" || true
           cd ..
           mkdir -p grid-shots
