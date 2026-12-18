@@ -33,4 +33,6 @@ enum TestEnv {
     static let grid = env["REELHOUSE_GRID"] == "1"
     /// start on this tab (discover, library, more, search)
     static let tab = env["REELHOUSE_TAB"] ?? ""
+    /// the player's controls stay on screen (the player test taps them without racing their 3 s hiding)
+    static let keepControls = env["REELHOUSE_KEEP_CONTROLS"] == "1"
 }

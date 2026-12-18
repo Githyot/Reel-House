@@ -232,6 +232,7 @@ struct PlayerScreen: View {
 
     private func armHide() {
         hideTask?.cancel()
+        if TestEnv.keepControls { return }
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled, !p["paused"].bool, scrub == nil { withAnimation(.easeOut(duration: 0.3)) { shown = false } }

@@ -14,6 +14,8 @@ final class PlayerTapTests: XCTestCase {
         let cmds: [[String: Any]] = [["cmd": "play_url", "url": video, "title": "Player test"]]
         let data = try! JSONSerialization.data(withJSONObject: cmds)
         app.launchEnvironment["REELHOUSE_TEST_CMDS"] = String(data: data, encoding: .utf8)
+        // the controls stay up: each tap below is about its button, not about the 3 s hiding
+        app.launchEnvironment["REELHOUSE_KEEP_CONTROLS"] = "1"
         app.launch()
     }
 
