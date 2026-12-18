@@ -369,6 +369,8 @@ Popup {
                     visible: dlg.cur === "backup"
                     width: parent.width
                     spacing: 26
+                    // sync between devices through the person's Supabase project (PrefsSync.qml)
+                    PrefsSync {}
                     PrefGroup {
                         id: oneFileGrp
                         readonly property var b: dlg.sec("backup")

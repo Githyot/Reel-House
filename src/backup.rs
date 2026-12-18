@@ -466,6 +466,8 @@ const SKIP_DIRS: &[&str] = &[
     "debug", "autocards", "suwayomi", "learn", "cache", "logs", "tmp", "temp",
     // IP protection: Tor's directory cache and state (src/privacy.rs)
     "tor", "vpn",
+    // sync between devices: the account's tokens and what was last synced (src/sync.rs), per device
+    "sync",
 ];
 /// Folders skipped wherever they are (a web browser profile keeps its caches in these).
 const SKIP_ANYWHERE: &[&str] = &["cache", "caches", "code cache", "gpucache", "dawncache", "grshadercache", "shadercache", "service worker", "blob_storage", "thumbs", "thumbnails", "tmp", "temp"];
