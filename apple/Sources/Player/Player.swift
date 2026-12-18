@@ -444,7 +444,7 @@ struct TrackMenu: View {
     @Binding var addingAudio: Bool
     private var core: Core { Core.shared }
     var body: some View {
-        let p = core.player
+        let p = core.playerSlow
         Menu {
             Section(T("Audio")) {
                 ForEach(p["audio"].arr, id: \.self) { a in

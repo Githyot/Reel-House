@@ -46,7 +46,7 @@ struct EpisodesSheet: View {
     private var core: Core { Core.shared }
 
     var body: some View {
-        let p = core.player
+        let p = core.playerSlow
         NavigationStack {
             ScrollViewReader { proxy in
                 List(p["episodes"].arr, id: \.self) { e in
@@ -109,7 +109,7 @@ struct XRaySheet: View {
     private var items: [JSON] { x["data"]["items"].arr }
 
     private func now(_ kind: String) -> [JSON] {
-        let pos = x["pos"].num
+        let pos = core.xrayPos
         return items.filter { $0["type"].str == kind && pos >= $0["start_time"].num && pos < $0["end_time"].num
             && !(kind == "music" && $0["end_time"].num >= 1e8) }
     }
@@ -373,7 +373,7 @@ struct PlayerSourcesSheet: View {
     @Environment(\.dismiss) private var dismiss
     private var core: Core { Core.shared }
     var body: some View {
-        let p = core.player
+        let p = core.playerSlow
         NavigationStack {
             List(Array(p["streams"].arr.enumerated()), id: \.offset) { i, s in
                 Button {

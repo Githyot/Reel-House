@@ -110,6 +110,25 @@ final class PlayerTapTests: XCTestCase {
         tapAt(pp)
         XCTAssertTrue(wait("play did not resume (\(pausedLabel))") { pp.exists && pp.label != pausedLabel }, "resume")
 
+        // a long list scrolls while the video plays and stays where it was left (HP 2026-12-18: the lists in the
+        // player jumped back like the readers' did): the track menu, scrolled to its end, still shows its end after
+        // a few seconds of the clock moving
+        showControls()
+        tapAt(app.buttons["player-tracks"])
+        let last = app.buttons["2×"]
+        let inMenu = app.buttons.matching(NSPredicate(format: "label IN %@", ["Mute", "Silenciar"])).firstMatch
+        if inMenu.waitForExistence(timeout: 4) {
+            for _ in 0..<4 where !last.isHittable { (inMenu.isHittable ? inMenu : app.buttons["1×"]).swipeUp(velocity: .slow); usleep(500_000) }
+            XCTAssertTrue(last.isHittable, "the track menu did not scroll to its end")
+            sleep(3)
+            XCTAssertTrue(last.exists && last.isHittable, "the track menu jumped back while the video played")
+            print("PLAYER TAP: menu end still shown after 3 s: \(last.exists && last.isHittable)")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.05)).tap()
+            sleep(1)
+        } else {
+            XCTFail("the track menu did not open the second time")
+        }
+
         // close: the player goes away
         showControls()
         tapAt(app.buttons["player-close"])
