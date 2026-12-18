@@ -37,6 +37,8 @@ final class Core {
     var homeTick = 0
     var tasks: JSON = .null
     var profiles: JSON = .null
+    /// sync between devices (src/controller_sync.rs): server, account of the profile in use, last run
+    var sync: JSON = .null
     var calendar: JSON = .null
     var toast: String?
     var banner: JSON = .null
@@ -255,7 +257,8 @@ final class Core {
                 case "manga": want.insert("manga"); if Core.watchPrefs { want.insert("prefs") }
                 case "mode": want.formUnion(["manga", "prefs"])
                 case "study": want.insert("study"); if Core.watchLearn { want.insert("learn") }; if Core.watchShared { want.insert("shared") }
-                case "profiles": want.insert("profiles")
+                case "profiles": want.formUnion(["profiles", "sync"])
+                case "sync": want.insert("sync")
                 case "xray": if Core.watchXray { want.insert("xray") }
                 case "net": want.insert("net")
                 case "downloads": want.insert("detail")
@@ -298,6 +301,7 @@ final class Core {
             case "study": study = v
             case "learn": learn = v; Core.watchLearn = Core.watchLearn || !v["session"].isNull
             case "profiles": profiles = v
+            case "sync": sync = v
             case "shared": shared = v
             case "xray": xray = v
             case "net": net = v

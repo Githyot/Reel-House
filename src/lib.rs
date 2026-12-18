@@ -86,6 +86,8 @@ pub mod util;
 #[cfg(feature = "app")]
 pub mod controller;
 #[cfg(feature = "app")]
+pub mod sync;
+#[cfg(feature = "app")]
 pub mod mpv;
 #[cfg(feature = "app")]
 pub mod mkvsubs;

@@ -31,6 +31,7 @@ struct PreferenceLinks: View {
             NavigationLink { NetworkPrefs() } label: { Label(T("Connection & privacy"), systemImage: "network") }
         }
         Section(T("Your data")) {
+            NavigationLink { SyncScreen() } label: { Label(T("Sync between devices"), systemImage: "arrow.triangle.2.circlepath") }
             NavigationLink { BackupScreen() } label: { Label(T("Backup and iCloud"), systemImage: "icloud") }
         }
     }

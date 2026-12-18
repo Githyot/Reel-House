@@ -1,0 +1,53 @@
+# Sincronizar entre aparelhos (Supabase)
+
+O Reelhouse pode manter iguais, no PC (Windows/Linux), no Android e no iPhone:
+
+- biblioteca, favoritos, episódios assistidos e "continuar assistindo";
+- áudio e legenda escolhidos por série;
+- estantes de Imagens e Texto (biblioteca, capítulos lidos, histórico) e destaques;
+- coleção de estudo (baralhos, cartas, revisões), progresso do Aprender, tempo de estudo, Jlab e knowledge.md;
+- mídia das cartas (imagens, sons, clipes), se a opção estiver ligada.
+
+Ajustes, addons, extensões, logins e tudo de torrent ficam em cada aparelho. Nada disso vai para o servidor.
+
+O servidor é **o seu próprio projeto Supabase** (o plano grátis basta). O app não vem com servidor nenhum.
+
+## 1. Criar o projeto (uma vez)
+
+1. Entre em <https://supabase.com>, crie uma conta e um projeto (qualquer nome e região perto de você).
+2. No projeto, abra **SQL Editor > New query**, cole todo o conteúdo de [`sync-supabase.sql`](sync-supabase.sql) e clique em **Run**. Ele cria a tabela `rh_sync`, a função `rh_sync_commit` e o bucket privado `rh-sync`, cada um só acessível pela própria conta.
+3. (Recomendado) Em **Authentication > Sign In / Providers > Email**, desligue **Confirm email**. Assim a conta funciona na hora. Se deixar ligado, ao criar a conta abra o e-mail do Supabase e clique no link (a página que abre pode dar erro, mas a conta fica confirmada).
+4. Em **Project Settings > API** (ou **API Keys**), copie a **Project URL** (`https://xxxx.supabase.co`) e a chave **publishable** (`sb_publishable_…`; a antiga "anon" também serve). Nunca use a chave *secret* / *service_role* no app.
+
+## 2. Em cada aparelho
+
+- **PC e Android:** Preferências > Geral > Backup > **Sincronizar entre aparelhos**.
+- **iPhone:** Mais > Preferências > Seus dados > **Sincronizar entre aparelhos**.
+
+1. Cole a URL e a chave e toque em **Salvar servidor**.
+2. No primeiro aparelho toque em **Criar conta** (e-mail + senha de 6 ou mais caracteres). Nos outros, use **Entrar** com a mesma conta.
+3. Pronto: ao entrar, o app junta o que cada aparelho já tinha (nada é apagado na primeira vez). Depois sincroniza sozinho a cada poucos minutos com o app aberto e quando algo muda; o botão **Sincronizar agora** força na hora.
+
+Cada perfil local entra na sua própria conta (pessoas diferentes no mesmo PC não misturam dados).
+
+## Como os conflitos são resolvidos
+
+Cada aparelho guarda a última versão sincronizada de cada arquivo. Se o mesmo arquivo mudou em dois aparelhos, o app junta os dois:
+
+- o que foi adicionado em qualquer lado fica (séries, capítulos lidos, episódios assistidos, cartas novas);
+- o que foi apagado num lado e não mexido no outro sai;
+- se o mesmo item mudou nos dois, vence o mais recente (pela hora do próprio item, como o progresso de um vídeo); numa carta de estudo revisada nos dois, vence a que tem mais revisões.
+
+O que chega de outro aparelho é aplicado quando não há vídeo, leitor ou revisão aberta (para não atrapalhar); até lá a tela mostra que está esperando.
+
+## Limites do plano grátis
+
+- 500 MB de banco e 1 GB de arquivos: a coleção de estudo vai comprimida; a mídia de estudo é o que mais ocupa (dá para desligar "Mídia de estudo"). Arquivos de mídia acima de 45 MB não são enviados.
+- O Supabase pausa projetos grátis sem uso por uma semana. Se acontecer, reative no painel; nada se perde.
+
+## Onde fica cada coisa no código
+
+- `src/sync.rs`: login (Supabase Auth), envio/recebimento (REST + Storage), fusão de 3 vias, testes.
+- `src/controller_sync.rs`: conta por perfil, a cada minuto (`sync_tick`), aplicar o que chegou, estado `sync` e comandos `sync_*`.
+- Qt: `qt/qml/PrefsSync.qml`. iPhone: `apple/Sources/Views/SyncScreen.swift`.
+- No aparelho: `<dados>/sync/server.json` e `<dados>/sync/<perfil>/` (conta, estado e cópias-base). Essa pasta não entra nos backups (tem o token da conta).

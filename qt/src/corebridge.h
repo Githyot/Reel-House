@@ -38,6 +38,8 @@ class CoreBridge : public QObject {
     Q_PROPERTY(QVariantMap manga READ manga NOTIFY mangaChanged)
     // The people who use the app on this computer: {active, presets, max, list: [{id, name, preset, photo, main, active}]}.
     Q_PROPERTY(QVariantMap profiles READ profiles NOTIFY profilesChanged)
+    // sync between devices (src/controller_sync.rs): account of the profile in use, last run
+    Q_PROPERTY(QVariantMap sync READ sync NOTIFY syncChanged)
     // the connection: {online, network, forced} (src/connectivity.rs); offline, only what is on disk opens
     Q_PROPERTY(QVariantMap net READ net NOTIFY netChanged)
     // IP protection (src/privacy.rs): {mode, phase, message, exit_ip, progress, proxy_port, proxy_url, wg_name...}
@@ -67,6 +69,7 @@ public:
     QVariantMap settings() const { return m_settings; }
     QVariantMap notices() const { return m_notices; }
     QVariantMap profiles() const { return m_profiles; }
+    QVariantMap sync() const { return m_sync; }
     QVariantMap net() const { return m_net; }
     QVariantMap privacy() const { return m_privacy; }
     QVariantMap genre() const { return m_genre; }
@@ -185,6 +188,7 @@ signals:
     void torrentsChanged();
     void mangaChanged();
     void profilesChanged();
+    void syncChanged();
     void netChanged();
     void privacyChanged();
     void picReloadChanged();
@@ -219,6 +223,7 @@ private:
     bool m_inManga = false, m_mangaPending = false;
     QVariantMap m_home, m_search, m_library, m_detail, m_player, m_settings, m_notices, m_genre, m_calendar, m_prefs, m_infos, m_tasks, m_dlpick, m_torrents, m_manga, m_study, m_xray, m_playback;
     QVariantMap m_profiles;
+    QVariantMap m_sync;
     QVariantMap m_net{{"online", true}, {"network", true}, {"forced", false}};
     QVariantMap m_privacy;
     int m_privacyPort = -1;
