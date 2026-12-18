@@ -375,7 +375,7 @@ ApplicationWindow {
         h.push({button: "Start", text: t("Settings")})
         return h
     }
-    function showToast(text) { toastBox.msg = text; toastBox.opacity = 1; toastTimer.restart() }
+    function showToast(text) { toastBox.msg = text; toastBox.opacity = 1; toastTimer.interval = Math.max(5000, Math.min(20000, String(text).length * 70)); toastTimer.restart() }
     Connections {
         target: Core
         // A title page opened (from a card, a category, a notification…) goes on top; closing it takes it (and INFO) away.
@@ -726,7 +726,8 @@ ApplicationWindow {
     TaskPanel {
         anchors { left: parent.left; bottom: parent.bottom; margins: 14; bottomMargin: 14 + (win.bottomBar ? bottomNav.height : 0) }
         z: 8
-        visible: items.length > 0 && !win.inPlayer
+        // the fixed sidebar has the downloads docked in it (DownloadsDock in SidebarNav)
+        visible: items.length > 0 && !win.inPlayer && !sidebar.visible
     }
 
     PrefsDialog { id: prefs }
@@ -793,12 +794,13 @@ ApplicationWindow {
         parent: Overlay.overlay
         z: 1000
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 40 + (win.bottomBar && !win.inPlayer ? bottomNav.height : (win.safe.bottom || 0)) }
-        width: Math.min(parent.width - 60, toastText.implicitWidth + 72)
-        height: 46
-        radius: 23
+        // long messages (a fix to type, like the missing video codec) wrap onto up to 4 lines
+        width: Math.min(parent.width - 60, 760, toastText.implicitWidth + 72)
+        height: Math.max(46, toastText.height + 24)
+        radius: Math.min(23, height / 2)
         color: "#e6303034"
         border.color: Theme.c.border
-        Text { id: toastText; anchors.centerIn: parent; width: parent.width - 60; elide: Text.ElideRight; text: toastBox.msg; color: "#ffffff"; font.pixelSize: 15; font.family: Theme.type.family; horizontalAlignment: Text.AlignHCenter }
+        Text { id: toastText; anchors.centerIn: parent; width: parent.width - 60; wrapMode: Text.WordWrap; maximumLineCount: 4; elide: Text.ElideRight; text: toastBox.msg; color: "#ffffff"; font.pixelSize: 15; font.family: Theme.type.family; horizontalAlignment: Text.AlignHCenter }
         Behavior on opacity { NumberAnimation { duration: Theme.motion.normal } }
         Timer { id: toastTimer; interval: 5000; onTriggered: toastBox.opacity = 0 }
     }
