@@ -4,6 +4,13 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const TABLE: &[(&str, &str, &str)] = &[
+    // the iPhone player (Swift) laid out like the Qt player, 2026-12-18
+    ("Switch between total and remaining time", "Alternar entre tempo total e restante", "Alternar entre tiempo total y restante"),
+    ("Openings and endings are skipped by themselves", "Aberturas e encerramentos são pulados sozinhos", "Las aperturas y los cierres se saltan solos"),
+    ("Openings and endings are no longer skipped by themselves", "Aberturas e encerramentos não são mais pulados sozinhos", "Las aperturas y los cierres ya no se saltan solos"),
+    ("Previous episode", "Episódio anterior", "Episodio anterior"),
+    ("Fill the screen (crop)", "Preencher a tela (cortar)", "Llenar la pantalla (recortar)"),
+    ("Unmute", "Ativar som", "Activar sonido"),
     ("Episodes to download", "Episódios para baixar", "Episodios para descargar"),
     ("Only the next ones", "Só os próximos", "Solo los siguientes"),
     ("Starts after the last episode you watched and skips the ones marked watched", "Começa depois do último episódio que você assistiu e pula os marcados como assistidos", "Empieza después del último episodio que viste y salta los marcados como vistos"),
