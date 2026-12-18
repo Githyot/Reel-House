@@ -783,16 +783,16 @@ struct SpeedMenu: View {
             Section(T("Playback speed")) {
                 ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0], id: \.self) { v in
                     Button { core.cmd(["cmd": "speed", "value": v]) { _ in Core.shared.refresh(["player"]) } } label: {
-                        let t = String(format: "%.2g×", v)
+                        let t = String(format: "%g×", v)
                         if abs(sp - v) < 0.01 { Label(t, systemImage: "checkmark") } else { Text(t) }
                     }
                 }
             }
-        } label: { BarMenuLabel(icon: "gauge.with.dots.needle.67percent", text: abs(sp - 1) < 0.01 ? nil : String(format: "%.2g×", sp)) }
+        } label: { BarMenuLabel(icon: "gauge.with.dots.needle.67percent", text: abs(sp - 1) < 0.01 ? nil : String(format: "%g×", sp)) }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .accessibilityLabel(T("Playback speed"))
-        .accessibilityValue(String(format: "%.2g×", sp))
+        .accessibilityValue(String(format: "%g×", sp))
         .accessibilityIdentifier("player-speed")
     }
 }

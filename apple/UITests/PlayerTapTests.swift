@@ -154,7 +154,7 @@ final class PlayerTapTests: XCTestCase {
         let inMenu = app.buttons["1×"]
         if inMenu.waitForExistence(timeout: 4) {
             // swipe on whichever item of the menu is on screen (the ones scrolled off have no frame)
-            let items = ["0.25×", "0.5×", "0.75×", "1×", "1.2×", "1.5×", "1.8×", "2×", "3×"]
+            let items = ["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×", "3×"]
             for _ in 0..<4 where !last.isHittable {
                 guard let on = items.map({ app.buttons[$0] }).first(where: { $0.exists && $0.isHittable }) else { break }
                 on.swipeUp(velocity: .slow); usleep(500_000)
