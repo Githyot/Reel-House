@@ -89,6 +89,7 @@ CoreBridge::CoreBridge(QObject *parent) : QObject(parent) {
         // the Study state (every deck's numbers) just after start, not before the window shows
         QTimer::singleShot(0, this, [this] { m_study = fetch("study"); emit studyChanged(); });
         m_profiles = fetch("profiles");
+        m_sync = fetch("sync");
         cmd({{"cmd", "load_home"}});
 #ifdef Q_OS_ANDROID
         // The Images mode's extensions run inside the app on Android (docs/android-extensions.md): the Kotlin host
@@ -484,7 +485,8 @@ void CoreBridge::tick() {
         else if (n == "quit") QTimer::singleShot(300, QCoreApplication::instance(), &QCoreApplication::quit);
         else if (n == "lens_frame") { QVariantMap f = e; f.remove("e"); emit lensFrame(f); }
         else if (n == "restored") { home = library = detail = notices = prefs = true; }
-        else if (n == "profiles") { m_profiles = fetch("profiles"); emit profilesChanged(); }
+        else if (n == "profiles") { m_profiles = fetch("profiles"); emit profilesChanged(); m_sync = fetch("sync"); emit syncChanged(); }
+        else if (n == "sync") { m_sync = fetch("sync"); emit syncChanged(); }
         else if (n == "privacy") {
             QVariantMap m = e; m.remove("e");
             applyPrivacyProxy(m.value("proxy_port").toInt());

@@ -3037,6 +3037,12 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Could not tell which mode this link is for. Pick the kind above the box and add it again.", "Não deu para saber de qual modo é este link. Escolha o tipo acima da caixa e adicione de novo.", "No se pudo saber de qué modo es este enlace. Elige el tipo encima de la caja y añádelo otra vez."),
 ];
 
+/// The words of the sync between devices (src/sync.rs; that module only builds with the app).
+#[cfg(feature = "app")]
+const SYNC_I18N: &[(&str, &str, &str)] = crate::sync::I18N;
+#[cfg(not(feature = "app"))]
+const SYNC_I18N: &[(&str, &str, &str)] = &[];
+
 fn column(lang: &str) -> Option<usize> {
     match lang.split(['-', '_']).next().unwrap_or("") {
         "pt" => Some(1),
@@ -3062,7 +3068,7 @@ fn maps() -> &'static Maps {
     static M: OnceLock<Maps> = OnceLock::new();
     M.get_or_init(|| {
         let mut m = Maps { forward: [HashMap::new(), HashMap::new()], back: HashMap::new() };
-        for (en, pt, es) in TABLE.iter().chain(crate::jlab::I18N.iter()).copied() {
+        for (en, pt, es) in TABLE.iter().chain(crate::jlab::I18N.iter()).chain(SYNC_I18N.iter()).copied() {
             m.forward[0].entry(en).or_insert(pt);
             m.forward[1].entry(en).or_insert(es);
             if pt != en {

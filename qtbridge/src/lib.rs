@@ -1691,6 +1691,7 @@ fn event_json(e: Event) -> Option<Json> {
         Event::Genre => plain("genre"),
         Event::Restored => plain("restored"),
         Event::Profiles => plain("profiles"),
+        Event::Sync => plain("sync"),
         Event::OpenUrl(u) => Some(Json::obj(vec![("e", s("open_url")), ("url", Json::Str(u))])),
         Event::InstallApk(p) => Some(Json::obj(vec![("e", s("install_apk")), ("path", Json::Str(p))])),
         // a line for reelhouse-qt.log (the `[live]` lines of Gemini Live)
@@ -2519,6 +2520,13 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
                     msg = e;
                 }
             }
+            // sync between devices (src/controller_sync.rs)
+            other if other.starts_with("sync_") => {
+                if let Err(e) = c.sync_cmd(other, j) {
+                    ok = false;
+                    msg = e;
+                }
+            }
             // local profiles: profile_switch, profile_add, profile_rename, profile_avatar, profile_delete
             other if other.starts_with("profile_") => {
                 if let Err(e) = c.profile_cmd(other, j) {
@@ -2651,6 +2659,7 @@ fn periodic(b: &Bridge, c: &mut Core) {
     };
     if due && b.started.elapsed().as_secs() >= 5 {
         c.auto_backup_tick();
+        c.sync_tick();
         if video && b.first_check_done.load(Ordering::Relaxed) {
             c.notify_tick();
         }
@@ -2825,6 +2834,8 @@ pub unsafe extern "C" fn rh_state(b: *mut Bridge, name: *const c_char) -> *mut c
             "dlpick" => state_dlpick(c),
             // the people who use the app on this computer (src/controller_profiles.rs)
             "profiles" => c.profiles_json(),
+            // sync between devices: the account of the profile in use and the last run (src/controller_sync.rs)
+            "sync" => c.sync_json(),
             _ => Json::Null,
         }
     }));

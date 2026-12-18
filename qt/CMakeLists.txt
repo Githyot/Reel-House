@@ -242,6 +242,7 @@ qt_add_resources(reelhouse-qt "app" PREFIX "/" FILES
     qml/PrefsSubtitles.qml
     qml/PrefsTorrents.qml
     qml/PrefsPrivacy.qml
+    qml/PrefsSync.qml
     qml/PrefsTranslators.qml
     qml/ProfileAvatar.qml
     qml/ProfileButton.qml

@@ -104,6 +104,9 @@ mod controller_translators;
 // local profiles: each person's library, favourites, history and study (src/profiles.rs)
 #[path = "controller_profiles.rs"]
 mod controller_profiles;
+// sync between devices through the person's Supabase project (src/sync.rs)
+#[path = "controller_sync.rs"]
+pub mod controller_sync;
 #[path = "controller_tasks.rs"]
 mod controller_tasks;
 #[path = "controller_learn.rs"]
@@ -218,6 +221,8 @@ pub enum Event {
     Restored,
     /// The list of profiles changed (a name, a picture, the one in use).
     Profiles,
+    /// The sync between devices changed (signed in, a run started or ended).
+    Sync,
     /// The window should open this address in the browser.
     OpenUrl(String),
     /// Android: hand this downloaded APK to the system installer (an update of the app).
@@ -380,6 +385,10 @@ pub enum Msg {
     DubStatus(u64, u64, String),
     ForcedProgress(u8),
     BackupDone(Result<(String, usize, u64), String>, bool, u64),
+    /// Sync between devices: a sign-in (profile, e-mail, session or None when the e-mail must be confirmed first)
+    SyncAuth(String, String, Result<Option<crate::sync::Session>, String>),
+    /// and a run (profile, what it did).
+    SyncRun(String, Result<crate::sync::Outcome, String>),
     Restored(Result<usize, String>),
     Cloud(crate::cloud::Done),
     Update(UpdateDone),
@@ -584,6 +593,8 @@ pub struct Core {
     pub manga_search: controller_manga::SearchAll,
     pub novel_search: controller_manga::SearchAll,
     pub manga_view: Option<MangaView>,
+    /// Sync between devices (controller_sync.rs).
+    pub sync: controller_sync::SyncLive,
     pub manga_reader: Option<Reader>,
     manga_gen: u64,
     pub novels: crate::manga::State,
@@ -1718,6 +1729,7 @@ impl Core {
             manga_search: Default::default(),
             novel_search: Default::default(),
             manga_view: None,
+            sync: Default::default(),
             manga_reader: None,
             manga_gen: 0,
             novels: novels_loaded.0,
@@ -2762,6 +2774,8 @@ impl Core {
                 }
             }
             Msg::BackupDone(r, auto, now) => self.on_backup_done(r, auto, now),
+            Msg::SyncAuth(p, email, r) => self.on_sync_auth(p, email, r),
+            Msg::SyncRun(p, r) => self.on_sync_run(p, r),
             Msg::Restored(r) => self.on_restored(r),
             Msg::Cloud(d) => self.on_cloud(d),
             Msg::Update(d) => self.on_update(d),
