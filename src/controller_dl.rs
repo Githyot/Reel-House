@@ -17,6 +17,12 @@ fn added() -> &'static Mutex<HashMap<String, Vec<(usize, u64)>>> {
 
 /// Episodes cancelled one by one from the progress panel while their torrent goes on: torrent hash -> file indexes.
 /// The monitor of the torrent stops counting them.
+/// Kept torrents whose files on disk the engine is checking now (`dl_find_on_disk`): info hashes.
+fn checking() -> &'static Mutex<HashSet<String>> {
+    static C: std::sync::OnceLock<Mutex<HashSet<String>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
 fn dropped() -> &'static Mutex<HashMap<String, HashSet<usize>>> {
     static D: std::sync::OnceLock<Mutex<HashMap<String, HashSet<usize>>>> = std::sync::OnceLock::new();
     D.get_or_init(Default::default)
@@ -562,16 +568,8 @@ impl Core {
             Ok(d) => {
                 let title = d.title.clone();
                 match self.downloads.iter_mut().find(|x| x.hash == d.hash) {
-                    Some(old) => {
-                        let keep: Vec<(usize, bool)> = old.files.iter().map(|f| (f.idx, f.done)).collect();
-                        let mut new = d;
-                        for f in new.files.iter_mut() {
-                            if keep.iter().any(|(i, done)| *i == f.idx && *done) {
-                                f.done = true;
-                            }
-                        }
-                        *old = new;
-                    }
+                    // the same torrent kept again for another season: the episodes it already had stay listed
+                    Some(old) => *old = downloads::merge_records(old, d),
                     None => self.downloads.push(d),
                 }
                 downloads::save(&self.data_dir, &self.downloads);
@@ -610,7 +608,18 @@ impl Core {
 
     /// Continues the downloads that were not finished when the app closed.
     pub fn dl_resume_all(&mut self) {
-        let todo: Vec<Download> = self.downloads.iter().filter(|d| d.saved && !d.complete && !d.magnet.is_empty() && !self.dl_running.contains(&d.hash)).cloned().collect();
+        // A record whose episodes are all on disk is finished: resuming it with no file chosen would make the engine
+        // download the whole torrent (a full series pack).
+        let mut fixed = false;
+        for d in self.downloads.iter_mut().filter(|d| d.saved && !d.complete && !d.files.is_empty() && d.files.iter().all(|f| f.done)) {
+            d.complete = true;
+            fixed = true;
+        }
+        if fixed {
+            downloads::save(&self.data_dir, &self.downloads);
+        }
+        let todo: Vec<Download> = self.downloads.iter().filter(|d| d.saved && !d.complete && !d.magnet.is_empty() && !self.dl_running.contains(&d.hash) && d.files.iter().any(|f| !f.done)).cloned().collect();
+        self.dl_find_on_disk();
         for d in todo {
             self.dl_running.insert(d.hash.clone());
             let (engine, exe, rt_dir, dl_dir) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), self.torrents_dir());
@@ -632,6 +641,80 @@ impl Core {
                 }
             });
         }
+    }
+
+    /// Episodes of a kept torrent that are on disk but not in its record (an older version replaced the record of a
+    /// pack kept for S01 when S02 was asked, or the engine downloaded the whole pack): the engine checks the pieces
+    /// on disk, and every episode found complete is listed as saved, in its season (HP, 2026-11-30, Gintama).
+    pub(super) fn dl_find_on_disk(&mut self) {
+        let dl_dir = self.torrents_dir();
+        let todo: Vec<(Download, Option<MetaItem>)> = self
+            .downloads
+            .iter()
+            .filter(|d| d.saved && !d.magnet.is_empty() && !checking().lock().map(|c| c.contains(&d.hash)).unwrap_or(true) && !downloads::unlisted_videos(&dl_dir, d).is_empty())
+            .map(|d| (d.clone(), crate::settings::load_detail(&self.data_dir, &d.meta_id)))
+            .collect();
+        for (d, meta) in todo {
+            crate::debug::log("downloads", &format!("{}: episodes on disk not in the list, checking them", d.title));
+            if let Ok(mut c) = checking().lock() {
+                c.insert(d.hash.clone());
+            }
+            let (engine, exe, rt_dir, dl_dir) = (self.engine.clone(), self.rt.rqbit.clone(), self.rt.dir.clone(), dl_dir.clone());
+            self.spawn(move |tx, http| {
+                let found = (|| -> Result<Vec<DlFile>, String> {
+                    let base = ensure_engine(&*http, &engine, exe.as_deref(), &rt_dir, &dl_dir, &|_| {})?;
+                    let rq = Rqbit { http: &*http, base };
+                    // added paused: nothing is downloaded, the engine only checks what is on disk
+                    let (id, _, files) = rq.add_paused_within(&d.magnet, 150)?;
+                    let started = std::time::Instant::now();
+                    let st = loop {
+                        let st = rq.stats(id);
+                        let checking = st.as_ref().map(|s| s.state == "initializing" || s.file_progress.len() < files.len()).unwrap_or(true);
+                        if !checking {
+                            break st.unwrap_or_default();
+                        }
+                        // a whole series is hundreds of GB to check
+                        if started.elapsed().as_secs() > 40 * 60 {
+                            return Err("the engine took too long to check the files".to_string());
+                        }
+                        std::thread::sleep(Duration::from_secs(3));
+                    };
+                    // added here only for the check (not being downloaded): out of the engine again
+                    if st.state == "paused" {
+                        rq.forget(id);
+                    }
+                    let abs_of = |s: i64| {
+                        let m = meta.as_ref()?;
+                        let before: usize = m.seasons().into_iter().filter(|x| *x >= 1 && *x < s).map(|x| m.episodes(x).len()).sum();
+                        let len = m.episodes(s).len();
+                        (before > 0 && len > 0).then_some((len, before as i64))
+                    };
+                    Ok(downloads::plan_all(&files, &abs_of).into_iter().filter(|f| f.len > 0 && st.file_progress.get(f.idx).copied().unwrap_or(0) >= f.len).collect())
+                })();
+                if let Err(e) = &found {
+                    crate::debug::log("downloads", &format!("could not check the episodes on disk: {}", e));
+                }
+                send(tx, Msg::DlFound(d.hash.clone(), found.unwrap_or_default()));
+            });
+        }
+    }
+
+    pub(super) fn on_dl_found(&mut self, hash: String, found: Vec<DlFile>) {
+        if let Ok(mut c) = checking().lock() {
+            c.remove(&hash);
+        }
+        let Some(d) = self.downloads.iter_mut().find(|d| d.hash == hash) else { return };
+        let n = downloads::add_found(d, found);
+        crate::debug::log("downloads", &format!("{}: {} more episodes found on disk", d.title, n));
+        if n == 0 {
+            return;
+        }
+        d.complete = d.files.iter().all(|f| f.done);
+        let title = d.title.clone();
+        downloads::save(&self.data_dir, &self.downloads);
+        self.events.push(Event::Downloads);
+        self.events.push(Event::Detail);
+        self.toast(&format!("{}: {} more episodes found on disk.", title, n));
     }
 
     // ----- the Torrents page -----
