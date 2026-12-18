@@ -114,6 +114,9 @@ struct PlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView().ignoresSafeArea()
+            // the taps and swipes on the picture live on their own layer under the controls: on the whole screen they
+            // fought the buttons for every touch (HP 2026-12-18: "botões do player ainda não fazem nada")
+            touchSurface
             if p["stage"].str != "playing" { loading }
             if p["stage"].str == "playing" { study }
             if p["stage"].str == "playing" && p["studyQuiz"].isNull { PlayerExtras(raised: shown) }
@@ -128,27 +131,6 @@ struct PlayerScreen: View {
                     .allowsHitTesting(false)
             }
         }
-        .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onChanged { v in
-            guard p["stage"].str == "playing", p["studyQuiz"].isNull, abs(v.translation.height) > abs(v.translation.width) else { return }
-            let screen = UIScreen.main.bounds
-            if swipe == nil {
-                let left = v.startLocation.x < screen.width / 2
-                swipe = left ? ("light", Double(UIScreen.main.brightness), Double(UIScreen.main.brightness))
-                             : ("volume", min(1, p["volume"].num / 100), min(1, p["volume"].num / 100))
-            }
-            guard var sw = swipe else { return }
-            sw.level = min(1, max(0, sw.start - Double(v.translation.height / (screen.height * 0.6))))
-            swipe = sw
-            if sw.kind == "light" { UIScreen.main.brightness = CGFloat(sw.level) }
-            else { core.cmd(["cmd": "volume", "value": Int(sw.level * 100)]) }
-        }.onEnded { _ in withAnimation(.easeOut(duration: 0.3)) { swipe = nil } })
-        // a double tap on the left or right side goes back or ahead 10 s (like the Qt player on phones)
-        .gesture(SpatialTapGesture(count: 2).onEnded { v in
-            guard p["stage"].str == "playing" else { return }
-            let w = UIScreen.main.bounds.width
-            core.cmd(["cmd": "seek_relative", "secs": v.location.x < w / 2 ? -10 : 10])
-        }.exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide() }))
         .statusBarHidden(!shown)
         .persistentSystemOverlays(shown ? .automatic : .hidden)
         .onAppear { armHide(); Orientation.set(.landscape) }
@@ -174,6 +156,37 @@ struct PlayerScreen: View {
             } catch { core.toast = error.localizedDescription }
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// The picture's own touches, under the controls: a tap shows or hides the controls, a double tap on the left or
+    /// right half goes back or ahead 10 s (like the Qt player on phones), a swipe up / down on the left half sets the
+    /// brightness and on the right half the volume. Only while the video plays: the loading, consent and failed panels
+    /// own the screen then.
+    @ViewBuilder private var touchSurface: some View {
+        if p["stage"].str == "playing" && p["studyQuiz"].isNull {
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .gesture(DragGesture(minimumDistance: 24).onChanged { v in
+                    guard abs(v.translation.height) > abs(v.translation.width) else { return }
+                    let screen = UIScreen.main.bounds
+                    if swipe == nil {
+                        let left = v.startLocation.x < screen.width / 2
+                        swipe = left ? ("light", Double(UIScreen.main.brightness), Double(UIScreen.main.brightness))
+                                     : ("volume", min(1, p["volume"].num / 100), min(1, p["volume"].num / 100))
+                    }
+                    guard var sw = swipe else { return }
+                    sw.level = min(1, max(0, sw.start - Double(v.translation.height / (screen.height * 0.6))))
+                    swipe = sw
+                    if sw.kind == "light" { UIScreen.main.brightness = CGFloat(sw.level) }
+                    else { core.cmd(["cmd": "volume", "value": Int(sw.level * 100)]) }
+                }.onEnded { _ in withAnimation(.easeOut(duration: 0.3)) { swipe = nil } })
+                .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { v in
+                    let w = UIScreen.main.bounds.width
+                    core.cmd(["cmd": "seek_relative", "secs": v.location.x < w / 2 ? -10 : 10])
+                }.exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide() }))
+                .accessibilityIdentifier("player-surface")
+        }
     }
 
     /// Study while watching over the video (StudyOverlay.swift): the notice and Arara at the top, the word card, and
@@ -219,6 +232,7 @@ struct PlayerScreen: View {
 
     private func armHide() {
         hideTask?.cancel()
+        if TestEnv.keepControls { return }
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled, !p["paused"].bool, scrub == nil { withAnimation(.easeOut(duration: 0.3)) { shown = false } }
@@ -276,7 +290,7 @@ struct PlayerScreen: View {
                 Button { core.cmd(["cmd": "close_player"]) } label: {
                     Image(systemName: "xmark").font(.headline).frame(width: Grid.touch, height: Grid.touch)
                 }
-                .glassCircle()
+                .modifier(GlassRound())
                 .foregroundStyle(.white)
                 .accessibilityLabel(T("Close"))
                 .padding(.leading, Grid.margin)
@@ -292,6 +306,7 @@ struct PlayerScreen: View {
             // top: close and the title
             HStack(spacing: Grid.gutter) {
                 RoundButton(systemImage: "xmark", label: T("Close")) { core.cmd(["cmd": "close_player"]) }
+                    .accessibilityIdentifier("player-close")
                 Text(p["title"].str).font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !p["studySwaps"].arr.isEmpty {
@@ -303,14 +318,14 @@ struct PlayerScreen: View {
                                     .background(Capsule().fill(Color.accentColor))
                             }
                     }
-                    .glassCircle()
+                    .modifier(GlassRound())
                     .accessibilityLabel(T("Words Arara swapped"))
                 }
                 if !core.prefs["general"]["study_in_player"].bool || core.prefs["general"]["study_lang"].str.isEmpty {
                     Button { studyQuick = true } label: {
                         Arara(mood: "wave", size: 30).frame(width: Grid.touch, height: Grid.touch)
                     }
-                    .glassCircle()
+                    .modifier(GlassRound())
                     .accessibilityLabel(T("Study while watching"))
                 }
                 if p["streams"].arr.count > 1 {
@@ -323,6 +338,7 @@ struct PlayerScreen: View {
                     xray = true
                     if core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
                 }
+                .accessibilityIdentifier("player-xray")
                 TrackMenu(clip: $clip, addingAudio: $addingAudio)
             }
             .pageMargins()
@@ -332,13 +348,17 @@ struct PlayerScreen: View {
             HStack(spacing: compact ? 56 : 40) {
                 Button { core.cmd(["cmd": "seek_relative", "secs": -10]); armHide() } label: {
                     Image(systemName: "gobackward.10").font(.system(size: 26, weight: .semibold)).frame(width: 56, height: 56)
-                }.glassCircle()
+                }.modifier(GlassRound())
+                .accessibilityIdentifier("player-back10")
                 Button { core.cmd(["cmd": "pause"]); armHide() } label: {
                     Image(systemName: p["paused"].bool ? "play.fill" : "pause.fill").font(.system(size: 34, weight: .bold)).frame(width: 80, height: 80)
-                }.glassCircle()
+                }.modifier(GlassRound())
+                .accessibilityLabel(p["paused"].bool ? T("Play") : T("Pause"))
+                .accessibilityIdentifier("player-playpause")
                 Button { core.cmd(["cmd": "seek_relative", "secs": 10]); armHide() } label: {
                     Image(systemName: "goforward.10").font(.system(size: 26, weight: .semibold)).frame(width: 56, height: 56)
-                }.glassCircle()
+                }.modifier(GlassRound())
+                .accessibilityIdentifier("player-fwd10")
             }
             .foregroundStyle(.white)
             Spacer()
@@ -381,7 +401,7 @@ struct PlayerScreen: View {
                 // the study questions and the parts without subtitles, on the track (the thumb's radius in from each end)
                 .background { StudyMarks(marks: p["studyMarks"].arr, dur: dur).padding(.horizontal, 14) }
                 HStack {
-                    Text(clock(pos)).font(.caption.monospacedDigit())
+                    Text(clock(pos)).font(.caption.monospacedDigit()).accessibilityIdentifier("player-pos")
                     Spacer()
                     HStack(spacing: 8) {
                         if p["isSeries"].bool {
@@ -537,8 +557,22 @@ struct TrackMenu: View {
         } label: {
             Image(systemName: "captions.bubble").font(.system(size: 17, weight: .semibold)).frame(width: Grid.touch, height: Grid.touch)
         }
-        .glassCircle()
+        .menuStyle(.button)
+        .modifier(GlassRound())
         .foregroundStyle(.white)
         .accessibilityLabel(T("Audio and subtitles"))
+        .accessibilityIdentifier("player-tracks")
+    }
+}
+
+/// A round glass button: the system's glass button style (not a glass effect laid over the button, whose touch
+/// handling took the taps on iOS 26) in a circle; the thin material before iOS 26.
+struct GlassRound: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glass).buttonBorderShape(.circle)
+        } else {
+            content.buttonStyle(.bordered).buttonBorderShape(.circle)
+        }
     }
 }
