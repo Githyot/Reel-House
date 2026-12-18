@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import Reelhouse 1.0
 
 // Preferences > Torrents (GTK prefs2::torrents_page): the disk space taken, and what is stored, grouped by title with its
@@ -42,6 +43,37 @@ Column {
                 onClicked: Core.cmd({cmd: "clear_torrent_cache"})
             }
         }
+    }
+
+    // Where downloads are saved, e.g. an external drive (HP, 2026-11-29). Changing it moves what is there.
+    PrefGroup {
+        title: Core.tr(Core.uiLang, "Download folder")
+        description: Core.tr(Core.uiLang, "Where kept episodes and the streaming cache are saved, such as an external drive. What is already downloaded moves to the new folder.")
+        PrefRow {
+            title: tp.t.folder || ""
+            subtitle: tp.t.folderCustom === true ? Core.tr(Core.uiLang, "Chosen by you") : Core.tr(Core.uiLang, "Default folder")
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                FlatButton {
+                    visible: tp.t.folderCustom === true
+                    text: Core.tr(Core.uiLang, "Default")
+                    implicitHeight: 34
+                    onClicked: Core.cmd({cmd: "set_torrent_dir", path: ""})
+                }
+                FlatButton {
+                    kind: "suggested"
+                    text: Core.tr(Core.uiLang, "Choose…")
+                    implicitHeight: 34
+                    onClicked: dirDlg.open()
+                }
+            }
+        }
+    }
+    FolderDialog {
+        id: dirDlg
+        title: Core.tr(Core.uiLang, "Download folder")
+        onAccepted: Core.cmd({cmd: "set_torrent_dir", path: decodeURIComponent(selectedFolder.toString().replace(/^file:\/{2,3}/, Qt.platform.os === "windows" ? "" : "/"))})
     }
 
     // What stays on disk: episodes go once watched, and the folder never passes the chosen size.

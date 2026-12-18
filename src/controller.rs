@@ -403,6 +403,8 @@ pub enum Msg {
     DlMoved(String),
     /// More episodes (another season) added to a torrent being kept.
     DlExtended(String, Vec<downloads::DlFile>),
+    /// Episodes of a kept torrent found complete on disk (info hash, files).
+    DlFound(String, Vec<downloads::DlFile>),
     /// The cache limit freed this many bytes.
     DlEvicted(u64),
 }
@@ -2785,6 +2787,7 @@ impl Core {
             Msg::DlPurged(hash) => self.on_dl_purged(hash),
             Msg::DlMoved(text) => self.on_dl_moved(text),
             Msg::DlExtended(hash, files) => self.on_dl_extended(hash, files),
+            Msg::DlFound(hash, files) => self.on_dl_found(hash, files),
             Msg::DlEvicted(freed) => {
                 if freed > 0 {
                     self.toast(&format!("Cache limit: freed {}.", torrent::human_bytes(freed)));

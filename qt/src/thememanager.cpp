@@ -292,7 +292,9 @@ void ThemeManager::pickColors() {
         };
         fgOn("accent", "accentFg");
         fgOn("success", "greenFg");
-        fgOn("error", "errorFg");
+        // errorFg sits on the errorBg fills (destructive buttons, the notification badge): judge it against that
+        // fill. Against "error" (a light red in dark themes) it turned black on the deep red buttons (HP, 2026-11-29).
+        fgOn(m_colors.contains("errorBg") ? "errorBg" : "error", "errorFg");
         fgOn("warning", "warningFg");
         // successText / warningText / errorText: the status colour as words on the window, darkened (light schemes)
         // or lightened (dark ones) until it reads (4.5:1). The iOS orange on white was 2:1.

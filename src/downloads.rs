@@ -407,6 +407,97 @@ pub fn plan_for(files: &[(String, u64)], seasons: &[i64], reference: Option<(i64
     out
 }
 
+/// Every season a torrent holds, mapped like `plan_for` maps one chosen season: a pack of the whole series
+/// ("[Judas] Gintama 001-367" with a folder per season) gives the episodes of S01 to S10 at once. `abs_of(s)` is
+/// the `abs` of season `s` (see `plan_for`).
+pub fn plan_all(files: &[(String, u64)], abs_of: &dyn Fn(i64) -> Option<(usize, i64)>) -> Vec<DlFile> {
+    let mut seasons: Vec<i64> = Vec::new();
+    for (p, _) in files.iter().filter(|(p, _)| crate::torrent::is_video(p)) {
+        let (s, e) = parse_episode(p);
+        if e.is_none() {
+            continue;
+        }
+        let s = s.or_else(|| season_from_path(p)).unwrap_or(1);
+        if !seasons.contains(&s) {
+            seasons.push(s);
+        }
+    }
+    seasons.sort_unstable();
+    let mut out: Vec<DlFile> = Vec::new();
+    for s in seasons {
+        for f in plan_for(files, &[s], None, None, abs_of(s)) {
+            if !out.iter().any(|g| g.idx == f.idx) {
+                out.push(f);
+            }
+        }
+    }
+    out
+}
+
+/// Videos in the folder of a kept torrent that its record does not list: episodes the engine downloaded for an
+/// earlier request whose record was lost, or a pack downloaded whole (HP, 2026-11-30: Gintama S01 on disk, the
+/// app only knew S02).
+pub fn unlisted_videos(dl_dir: &Path, d: &Download) -> Vec<PathBuf> {
+    if d.name.is_empty() {
+        return vec![];
+    }
+    let root = dl_dir.join(&d.name);
+    if !root.is_dir() {
+        return vec![];
+    }
+    let known: Vec<PathBuf> = d.files.iter().filter_map(|f| locate(dl_dir, &d.name, &f.path)).collect();
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if crate::torrent::is_video(&p.to_string_lossy()) && !known.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Adds the episodes found complete on disk to a record, as saved. Returns how many were new.
+pub fn add_found(d: &mut Download, found: Vec<DlFile>) -> usize {
+    let mut n = 0;
+    for mut f in found {
+        match d.files.iter_mut().find(|g| g.idx == f.idx) {
+            Some(g) => g.done = true,
+            None => {
+                f.done = true;
+                d.files.push(f);
+                n += 1;
+            }
+        }
+    }
+    d.files.sort_by_key(|f| (f.season.unwrap_or(1), f.episode.unwrap_or(0), f.idx));
+    n
+}
+
+/// A torrent kept again for other seasons (HP asked S01, then S02 of the same pack): the new record keeps the
+/// episodes the old one listed, so the first season does not vanish from the app.
+pub fn merge_records(old: &Download, mut new: Download) -> Download {
+    for f in new.files.iter_mut() {
+        if old.files.iter().any(|g| g.idx == f.idx && g.done) {
+            f.done = true;
+        }
+    }
+    for g in &old.files {
+        if !new.files.iter().any(|f| f.idx == g.idx) {
+            new.files.push(g.clone());
+        }
+    }
+    new.files.sort_by_key(|f| (f.season.unwrap_or(1), f.episode.unwrap_or(0), f.idx));
+    new.added = new.added.max(old.added);
+    new
+}
+
 // ---------------------------------------------------------------- the same release family
 
 fn lower_text(s: &crate::streams::Stream) -> String {
@@ -551,6 +642,72 @@ mod tests {
         assert_eq!(season_from_path("Show/Season 2/05.mkv"), Some(2));
         assert_eq!(season_from_path("Show S03 Complete/Show - 04.mkv"), Some(3));
         assert_eq!(season_from_path("Show/Show - 04.mkv"), None);
+    }
+
+    fn judas_pack() -> Vec<(String, u64)> {
+        let root = "[Judas] Gintama 001-367";
+        vec![
+            (format!("{root}/Extras/[Judas] Gintama - NCOP01.mkv"), 5),
+            (format!("{root}/[Judas] Gintama S01/[Judas] Gintama - S01E001.mkv"), 10),
+            (format!("{root}/[Judas] Gintama S01/[Judas] Gintama - S01E002.mkv"), 10),
+            (format!("{root}/[Judas] Gintama S02/[Judas] Gintama - S02E001.mkv"), 10),
+            (format!("{root}/[Judas] Gintama S05 - Gintama'/[Judas] Gintama' - 202.mkv"), 10),
+            (format!("{root}/[Judas] Gintama S07 - Gintama\u{b0}/[Judas] Gintama\u{b0} - 266.mkv"), 10),
+            (format!("{root}/[Judas] Gintama S10 - Gintama. Shirogane no Tamashii-hen/[Judas] Gintama. - S10E003.mkv"), 10),
+        ]
+    }
+
+    #[test]
+    fn a_whole_series_pack_maps_every_season() {
+        let files = judas_pack();
+        // seasons 5 and 7 number their episodes over the whole series
+        let abs = |s: i64| match s {
+            5 => Some((51usize, 201i64)),
+            7 => Some((51usize, 265i64)),
+            _ => None,
+        };
+        let p = plan_all(&files, &abs);
+        let got: Vec<(i64, i64)> = p.iter().map(|f| (f.season.unwrap(), f.episode.unwrap())).collect();
+        assert_eq!(got, vec![(1, 1), (1, 2), (2, 1), (5, 1), (7, 1), (10, 3)]);
+        // asking only S01 keeps the other folders out
+        assert_eq!(plan_for(&files, &[1], None, None, None).len(), 2);
+    }
+
+    #[test]
+    fn keeping_another_season_keeps_the_first() {
+        let files = judas_pack();
+        let mut old = Download { hash: "h".into(), saved: true, meta_id: "m".into(), name: "[Judas] Gintama 001-367".into(), ..Default::default() };
+        old.files = plan_for(&files, &[1], None, None, None);
+        for f in old.files.iter_mut() {
+            f.done = true;
+        }
+        let mut new = old.clone();
+        new.files = plan_for(&files, &[2], None, None, None);
+        let m = merge_records(&old, new);
+        assert_eq!(m.files.iter().map(|f| (f.season.unwrap(), f.done)).collect::<Vec<_>>(), vec![(1, true), (1, true), (2, false)]);
+        // found complete on disk later: marked saved, nothing listed twice
+        let mut d = m.clone();
+        let all = plan_all(&files, &|_| None);
+        let n = add_found(&mut d, all.clone());
+        assert_eq!(n, all.len() - 3);
+        assert_eq!(d.files.len(), all.len());
+        assert!(d.files.iter().all(|f| f.done));
+    }
+
+    #[test]
+    fn finds_videos_the_record_does_not_list() {
+        let dir = std::env::temp_dir().join(format!("rh-unlisted-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("Pack");
+        fs::create_dir_all(root.join("S01")).unwrap();
+        fs::create_dir_all(root.join("S02")).unwrap();
+        fs::write(root.join("S01/a - 01.mkv"), b"x").unwrap();
+        fs::write(root.join("S02/b - 01.mkv"), b"x").unwrap();
+        fs::write(root.join("S02/notes.txt"), b"x").unwrap();
+        let mut d = Download { name: "Pack".into(), ..Default::default() };
+        d.files.push(DlFile { idx: 1, path: "Pack/S02/b - 01.mkv".into(), done: true, ..Default::default() });
+        assert_eq!(unlisted_videos(&dir, &d), vec![root.join("S01/a - 01.mkv")]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn files() -> Vec<(String, u64)> {

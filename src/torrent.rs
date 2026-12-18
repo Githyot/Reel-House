@@ -97,9 +97,13 @@ impl<'a> Rqbit<'a> {
         // A torrent the engine already had (played whole by an older version, or saved from an earlier session)
         // keeps its old choice of files when it is added again: set it to these files only, so a season pack does
         // not go on downloading every episode (HP).
+        // A torrent the engine is still checking ("initializing", e.g. the first season already on disk) refuses the
+        // new choice: asked again until it takes it, else the old choice (or the whole pack) went on downloading
+        // (HP, 2026-11-30: asked S01 then S02 of a Gintama pack, every season came down).
         if !only.is_empty() {
-            let body = format!("{{\"only_files\":[{}]}}", only.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
-            let _ = self.http.send(&Request::post(&format!("{}/torrents/{}/update_only_files", self.base, id)).json_body(body).timeout(20));
+            if let Err(e) = self.set_only_files(id, only, 120, &|| false) {
+                crate::debug::log("downloads", &format!("could not limit the torrent to the chosen episodes: {}", e));
+            }
         }
         Ok((id, name, files))
     }
@@ -118,6 +122,15 @@ impl<'a> Rqbit<'a> {
     /// file choice, so it is asked again until it is ready, for at most `secs` (HP, 2026-11-14: "can't update
     /// initializing torrent").
     pub fn start_only(&self, id: u64, only: &[usize], secs: u64, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+        self.set_only_files(id, only, secs, cancelled).map_err(|e| format!("The torrent engine could not pick the file {}", e))?;
+        // a torrent the engine already had running answers an error here: it is already started
+        let _ = self.http.send(&Request::post(&format!("{}/torrents/{}/start", self.base, id)).timeout(20));
+        Ok(())
+    }
+
+    /// Sets which files of a torrent are downloaded, asking again while the engine is still checking the pieces
+    /// on disk ("initializing"), for at most `secs`.
+    fn set_only_files(&self, id: u64, only: &[usize], secs: u64, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
         let body = format!("{{\"only_files\":[{}]}}", only.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
         let started = Instant::now();
         let mut wait = Duration::from_millis(300);
@@ -128,14 +141,17 @@ impl<'a> Rqbit<'a> {
             }
             let text: String = r.text().chars().take(160).collect();
             if !text.contains("initializing") || started.elapsed().as_secs() >= secs || cancelled() {
-                return Err(format!("The torrent engine could not pick the file ({}): {}", r.status, text));
+                return Err(format!("({}): {}", r.status, text));
             }
             std::thread::sleep(wait);
             wait = (wait * 2).min(Duration::from_secs(2));
         }
-        // a torrent the engine already had running answers an error here: it is already started
-        let _ = self.http.send(&Request::post(&format!("{}/torrents/{}/start", self.base, id)).timeout(20));
         Ok(())
+    }
+
+    /// Takes a torrent out of the engine and leaves its files on disk.
+    pub fn forget(&self, id: u64) -> bool {
+        self.http.send(&Request::post(&format!("{}/torrents/{}/forget", self.base, id)).timeout(20)).map(|r| r.ok()).unwrap_or(false)
     }
 
     /// Changes which files of a running torrent are downloaded (by id or info hash).

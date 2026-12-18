@@ -1282,7 +1282,7 @@ Item {
                     }
                     Rectangle {
                         anchors.fill: parent; radius: 36
-                        color: kp.recording ? Theme.c.error : Theme.c.accent
+                        color: kp.recording ? Theme.c.errorBg : Theme.c.accent
                         opacity: callMic.enabled ? 1 : 0.5
                         Icon { anchors.centerIn: parent; name: kp.recording ? "pause" : "mic"; size: 30; color: kp.recording ? Theme.c.errorFg : Theme.c.accentFg }
                         MouseArea { id: callMic; anchors.fill: parent; enabled: kp.k.listening !== true && kp.k.busy !== true; cursorShape: Qt.PointingHandCursor; onClicked: kp.toggleMic() }

@@ -10,6 +10,8 @@ Popup {
     readonly property var list: d.list !== undefined ? d.list : []
     // Seasons ticked under "More seasons".
     property var extra: []
+    // Which episodes (HP, 2026-11-29): 0 = only the next ones (after the last watched, never a watched one), 1 = all.
+    property int which: 0
     parent: Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(600, (parent ? parent.width : 700) - 40)
@@ -20,7 +22,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     Overlay.modal: Rectangle { color: Theme.c.scrim }
     background: Glass { radius: Theme.shape.sheet; level: "thick"; solid: Theme.c.window; shadow: true }
-    onAboutToShow: extra = []
+    onAboutToShow: { extra = []; which = 0 }
     onClosed: if (Core.dlpick.open === true) Core.cmd({cmd: "dl_close"})
     // The core closes the picker when a download starts.
     Connections { target: Core; function onDlpickChanged() { if (Core.dlpick.open !== true && dlg.visible) dlg.close() } }
@@ -29,7 +31,7 @@ Popup {
         var primary = dlg.d.season
         var ss = [primary]
         for (var i = 0; i < dlg.extra.length; ++i) if (dlg.extra[i] !== primary) ss.push(dlg.extra[i])
-        Core.cmd({cmd: "dl_start", index: index, seasons: ss})
+        Core.cmd({cmd: "dl_start", index: index, seasons: ss, episodes: dlg.which === 1 ? "all" : "next"})
         dlg.close()
     }
 
@@ -57,11 +59,18 @@ Popup {
                         current: Math.max(0, dlg.seasons.indexOf(dlg.d.season))
                         onPicked: function(i) { Core.cmd({cmd: "dl_load_streams", season: dlg.seasons[i]}) }
                     }
+                    PrefCombo {
+                        title: Core.tr(Core.uiLang, "Episodes to download")
+                        subtitle: dlg.which === 0 ? Core.tr(Core.uiLang, "Starts after the last episode you watched and skips the ones marked watched") : Core.tr(Core.uiLang, "Every episode, watched or not")
+                        options: [Core.tr(Core.uiLang, "Only the next ones"), Core.tr(Core.uiLang, "All")]
+                        current: dlg.which
+                        onPicked: function(i) { dlg.which = i }
+                    }
                 }
                 PrefGroup {
                     visible: dlg.seasons.length > 1
                     title: Core.tr(Core.uiLang, "More seasons")
-                    description: Core.tr(Core.uiLang, "A torrent that holds several seasons can save them all. Tick the ones you also want.")
+                    description: dlg.d.keeping === true ? Core.tr(Core.uiLang, "This title is already downloading. A season you tick starts downloading right away, from the same torrent or the same release.") : Core.tr(Core.uiLang, "A torrent that holds several seasons can save them all. Tick the ones you also want.")
                     Repeater {
                         model: dlg.seasons
                         delegate: PrefSwitch {
@@ -73,6 +82,9 @@ Popup {
                                 var e = dlg.extra.filter(function(x) { return x !== modelData })
                                 if (on) e.push(modelData)
                                 dlg.extra = e
+                                // already downloading this title: the season starts right away (HP, 2026-11-29)
+                                if (on && dlg.d.keeping === true)
+                                    Core.cmd({cmd: "dl_add_season", season: modelData, episodes: dlg.which === 1 ? "all" : "next"})
                             }
                         }
                     }
