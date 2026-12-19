@@ -67,6 +67,10 @@ impl translate::Translator for Gated<'_> {
         self.wait()?;
         self.inner.translate_hinted(texts, source, target, hint)
     }
+
+    fn one_call(&self) -> bool {
+        self.inner.one_call()
+    }
 }
 
 /// `tr` behind the gate of the local AI (as it is when the gate is None).
@@ -115,7 +119,8 @@ impl Core {
         let local_ready = self.ollama.status().phase == "ready";
         let ids: Vec<String> = translate::CATALOGUE
             .iter()
-            .filter(|i| translate::configured(i.id, &self.settings) && (i.id != "ollama" || local_ready))
+            // Claude in the chat waits for a person: not part of "Test all"
+            .filter(|i| translate::configured(i.id, &self.settings) && (i.id != "ollama" || local_ready) && i.id != "chat")
             .map(|i| i.id.to_string())
             .collect();
         self.translator_tests(&ids, text, target);

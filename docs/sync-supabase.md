@@ -30,6 +30,11 @@ O servidor é **o seu próprio projeto Supabase** (o plano grátis basta). O app
 
 Cada perfil local entra na sua própria conta (pessoas diferentes no mesmo PC não misturam dados).
 
+## Traduzir com o Claude no chat
+
+O mesmo projeto também serve para o Claude traduzir legendas, novels e páginas de mangá numa conversa: veja
+[claude-chat-translate.md](claude-chat-translate.md).
+
 ## Como os conflitos são resolvidos
 
 Cada aparelho guarda a última versão sincronizada de cada arquivo. Se o mesmo arquivo mudou em dois aparelhos, o app junta os dois:

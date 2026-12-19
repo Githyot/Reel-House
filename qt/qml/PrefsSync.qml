@@ -112,6 +112,13 @@ PrefGroup {
         checked: sg.s.media === true
         onToggled: function(on) { sg.run({cmd: "sync_media", on: on}) }
     }
+    // the translator "Claude in the chat" (src/translators/chat.rs) for the subtitles, the novels and the manga pages
+    PrefSwitch {
+        visible: sg.signed
+        title: sg.tt("Translate with Claude in the chat"); subtitle: sg.tt("Subtitles, novels and the text read on manga pages go to this Supabase project; ask Claude in the chat to translate the pending requests and they appear here.")
+        checked: sg.s.chat === true
+        onToggled: function(on) { sg.run({cmd: "sync_chat", on: on}) }
+    }
     PrefButton {
         visible: sg.signed
         title: sg.tt("Sign out")

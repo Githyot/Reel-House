@@ -29,6 +29,7 @@ pub const CATALOGUE: &[Info] = &[
     Info { id: "claude", name: "Claude (Anthropic)", free: false, note: "A language model: natural dialogue, uses the context; paid per use" },
     Info { id: "gemini", name: "Gemini (Google)", free: false, note: "A language model with a free tier; paid beyond it" },
     Info { id: "openai", name: "GPT (OpenAI)", free: false, note: "A language model (or any OpenAI-compatible server); paid per use" },
+    Info { id: "chat", name: "Claude in the chat (Supabase)", free: true, note: "The texts go to your sync project in Supabase and Claude translates them when you ask in the chat; no key, but not instant" },
     Info { id: "ollama", name: "Local AI (Ollama · qwen2.5:3b)", free: true, note: "Runs on this computer: free, private and offline, but slow without a good graphics card; downloaded the first time (about 3 GB)" },
 ];
 
@@ -51,6 +52,8 @@ pub fn configured(id: &str, s: &Settings) -> bool {
         "claude" => !sb.claude_key.trim().is_empty(),
         "gemini" => !sb.gemini_key.trim().is_empty(),
         "openai" => !sb.openai_key.trim().is_empty(),
+        // signed in to the sync between devices (the controller shares the account)
+        "chat" => super::chat::ready(),
         // the local AI: desktop only
         "ollama" => crate::platform::DESKTOP_AI,
         _ => CATALOGUE.iter().any(|i| i.id == id),
@@ -67,12 +70,17 @@ pub fn build<'a>(id: &str, s: &Settings, http: &'a dyn Http) -> Result<Box<dyn T
     let tc = &s.translate;
     if !configured(id, s) {
         return Err(if CATALOGUE.iter().any(|i| i.id == id) {
-            format!("{} needs a key. Add it in Preferences > Translators.", name_of(id))
+            if id == "chat" {
+                super::chat::NOT_SIGNED.to_string()
+            } else {
+                format!("{} needs a key. Add it in Preferences > Translators.", name_of(id))
+            }
         } else {
             format!("Unknown translator \"{}\".", id)
         });
     }
     Ok(match id {
+        "chat" => Box::new(super::chat::Chat::new(http)),
         "free" => Box::new(Automatic::new(http, &sb.libre_url, &sb.libre_key)),
         "libretranslate" => Box::new(Automatic::new(http, &sb.libre_url, &sb.libre_key).libre_only()),
         "edge" => Box::new(Edge { http }),
@@ -122,6 +130,12 @@ pub fn for_use<'a>(use_id: &str, s: &Settings, http: &'a dyn Http) -> Result<Box
 /// both, so the local AI is not set up twice.
 pub fn local_model(s: &Settings) -> String {
     crate::llm::pick("ollama", &s.subtitles, &s.general.kaiwa_ollama).model
+}
+
+/// Whether the place `use_id` translates through Claude in the chat (its requests wait for a person to ask Claude,
+/// so the readers send them all at once instead of one after the other).
+pub fn uses_chat(use_id: &str, s: &Settings) -> bool {
+    s.translate.choice(use_id) == "chat"
 }
 
 /// Whether the place `use_id` translates with the local AI (chosen for it, or "auto" with the local AI in
@@ -229,7 +243,9 @@ mod tests {
         s.subtitles.openai_key = "o".into();
         for i in CATALOGUE {
             // the local AI exists on desktop only (Android and iOS refuse it as not set up)
-            assert_eq!(build(i.id, &s, &f).is_ok(), i.id != "ollama" || crate::platform::DESKTOP_AI, "{}", i.id);
+            // Claude in the chat needs the sync's account (shared by the controller; nobody here)
+            let ok = (i.id != "ollama" || crate::platform::DESKTOP_AI) && (i.id != "chat" || super::super::chat::ready());
+            assert_eq!(build(i.id, &s, &f).is_ok(), ok, "{}", i.id);
         }
         assert!(USES.iter().all(|(u, _, _)| for_use(u, &s, &f).is_ok()));
     }

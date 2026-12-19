@@ -96,6 +96,13 @@ struct SyncScreen: View {
                 } footer: {
                     Text(T("Every few minutes while the app is open, and when something changes."))
                 }
+                // the translator "Claude in the chat" (core src/translators/chat.rs) for subtitles, novels and manga pages
+                Section {
+                    Toggle(T("Translate with Claude in the chat"), isOn: Binding(get: { s["chat"].bool }, set: { run(["cmd": "sync_chat", "on": $0]) }))
+                        .accessibilityIdentifier("sync-chat")
+                } footer: {
+                    Text(T("Subtitles, novels and the text read on manga pages go to this Supabase project; ask Claude in the chat to translate the pending requests and they appear here."))
+                }
                 // the frequent action at the bottom, in thumb reach (HP 2026-12-03)
                 Section {
                     Button {
