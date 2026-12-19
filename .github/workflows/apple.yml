@@ -148,7 +148,8 @@ jobs:
           set -o pipefail
           cd apple
           xcodebuild -project ReelHouse.xcodeproj -scheme ReelHouse -configuration Release -sdk iphoneos \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            MARKETING_VERSION="1.0.${{ github.run_number }}" CURRENT_PROJECT_VERSION="${{ github.run_number }}" build 2>&1 \
             | tee ../build-swift.log | grep -E "error:|warning: unre|Undefined symbol|\*\* BUILD" || true
           grep -q "BUILD SUCCEEDED" ../build-swift.log || { grep -E -B2 -A12 "error:|Undefined symbols" ../build-swift.log | head -n 200; exit 1; }
           app="$(find build -type d -name 'ReelHouse.app' -path '*Release-iphoneos*' | head -n1)"
@@ -219,6 +220,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apple/tools
       - uses: actions/download-artifact@v4
         with:
           name: ReelHouse-swift-unsigned
@@ -236,5 +240,13 @@ jobs:
           else
             gh release create ios-latest --prerelease --target "$GITHUB_SHA" --title "iPhone (teste): último .ipa" --notes "$notes"
           fi
-          gh release upload ios-latest ReelHouse.ipa --clobber
-          echo "https://github.com/$GH_REPO/releases/download/ios-latest/ReelHouse.ipa"
+          # HP 2026-12-19: the repository FlareStore (and AltStore/SideStore/Feather) reads, at a fixed address next to
+          # the .ipa; every build carries version 1.0.<run number>, so the store sees each new build as an update.
+          base="https://github.com/$GH_REPO/releases/download/ios-latest"
+          python3 apple/tools/altstore_source.py ReelHouse.ipa "$base/ReelHouse.ipa" \
+            "https://raw.githubusercontent.com/$GH_REPO/main/apple/Assets.xcassets/AppIcon.appiconset/reelhouse-ios-1024.png" \
+            "$GITHUB_SHA" > apps.json
+          python3 -m json.tool apps.json >/dev/null
+          gh release upload ios-latest ReelHouse.ipa apps.json --clobber
+          echo "$base/ReelHouse.ipa"
+          echo "Repositório para FlareStore/AltStore: $base/apps.json"
