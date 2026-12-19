@@ -77,3 +77,60 @@ create policy "rh-sync: change own" on storage.objects for update to authenticat
   with check (bucket_id = 'rh-sync' and (storage.foldername(name))[1] = (select auth.uid()::text));
 create policy "rh-sync: delete own" on storage.objects for delete to authenticated
   using (bucket_id = 'rh-sync' and (storage.foldername(name))[1] = (select auth.uid()::text));
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Translation by Claude in the chat (src/translators/chat.rs; guide docs/claude-chat-translate.md).
+-- The app writes texts here (subtitles, novel paragraphs, text read on manga pages) with status 'pending'; Claude,
+-- in a chat with the Supabase connector, translates them and writes `result` (same number of items) with
+-- status 'done'; the app picks the answer up. Same texts + languages = same `hash` = one request.
+create table if not exists public.rh_translate (
+  id         bigint generated always as identity primary key,
+  user_id    uuid    not null default auth.uid() references auth.users (id) on delete cascade,
+  kind       text    not null default 'other' check (kind in ('subtitle', 'novel', 'manga', 'other')),
+  source     text    not null default 'auto',
+  target     text    not null,
+  hash       text    not null check (char_length(hash) between 8 and 80),
+  items      jsonb   not null check (jsonb_typeof(items) = 'array'),
+  status     text    not null default 'pending' check (status in ('pending', 'done', 'error')),
+  result     jsonb,
+  note       text    not null default '',
+  device     text    not null default '',
+  created_at timestamptz not null default now(),
+  done_at    timestamptz,
+  unique (user_id, hash)
+);
+
+create index if not exists rh_translate_pending on public.rh_translate (created_at) where status = 'pending';
+
+alter table public.rh_translate enable row level security;
+
+drop policy if exists "rh_translate: own rows" on public.rh_translate;
+create policy "rh_translate: own rows" on public.rh_translate
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+revoke all on public.rh_translate from anon;
+grant select, insert, update, delete on public.rh_translate to authenticated;
+
+-- For Claude: saves the translation of one request, checking that it has one item per text.
+create or replace function public.rh_translate_answer(p_id bigint, p_result jsonb) returns void
+language plpgsql
+set search_path = public
+as $$
+declare
+  n int;
+begin
+  select jsonb_array_length(items) into n from public.rh_translate where id = p_id;
+  if n is null then
+    raise exception 'request % not found', p_id;
+  end if;
+  if jsonb_typeof(p_result) <> 'array' or jsonb_array_length(p_result) <> n then
+    raise exception 'request % has % texts; the answer must be an array of % strings', p_id, n, n;
+  end if;
+  update public.rh_translate set result = p_result, status = 'done', note = '', done_at = now() where id = p_id;
+end;
+$$;
+
+-- only the dashboard / the connector (service role) answers; the app never does
+revoke all on function public.rh_translate_answer(bigint, jsonb) from public, anon, authenticated;

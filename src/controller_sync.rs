@@ -6,6 +6,10 @@
 use super::*;
 use crate::sync::{self, Account, Job, Ledger, Local, Outcome, Server, Session};
 
+/// The places of Preferences > Translators that "Translate with Claude in the chat" switches together: the
+/// subtitles, the Text reader (novels) and the Images reader (the text read on manga pages).
+pub const CHAT_PLACES: &[&str] = &["subtitles", "forced", "readers_text", "readers_images", "bubbles"];
+
 /// A run every this many seconds even when nothing changed here (to fetch the other devices' changes).
 const POLL_SECS: u64 = 300;
 
@@ -44,6 +48,29 @@ impl Core {
         self.sync.last_run = None;
         self.sync.fingerprint = 0;
         self.sync.status.clear();
+        self.sync_share();
+    }
+
+    /// Keeps the translator "Claude in the chat" (translate::chat) on the account of the profile in use, and takes back
+    /// a session it renewed (Supabase gives a new refresh token each time; the old one stops working).
+    fn sync_share(&mut self) {
+        use crate::translate::chat;
+        let server = self.sync.server.clone();
+        let Some(a) = self.sync.account.as_mut().filter(|_| server.ready()) else {
+            chat::set_cred(None);
+            return;
+        };
+        let mine = sync::cred_of(&server, &a.session());
+        match chat::cred() {
+            Some(c) if c.url == mine.url && c.user_id == mine.user_id && c.expires_at > a.expires_at => {
+                a.access = c.access;
+                a.refresh = c.refresh;
+                a.expires_at = c.expires_at;
+                let (data, p) = (self.data_dir.clone(), self.profiles.active.clone());
+                let _ = a.save(&data, &p);
+            }
+            _ => chat::set_cred(Some(mine)),
+        }
     }
 
     fn sync_note(&mut self, text: &str) {
@@ -112,6 +139,8 @@ impl Core {
             ("lastNote", a.last_note.as_str().into()),
             ("pending", Json::Bool(self.sync.pending.is_some())),
             ("profileName", profile.as_str().into()),
+            // every place of CHAT_PLACES translates through Claude in the chat
+            ("chat", Json::Bool(CHAT_PLACES.iter().all(|u| self.settings.translate.choice(u) == "chat"))),
             ("profiles", ((self.profiles.list.len()) as f64).into()),
         ])
     }
@@ -131,6 +160,7 @@ impl Core {
                     self.sync.account = None;
                 }
                 self.sync.server = s;
+                self.sync_share();
                 self.sync_note("");
                 Ok(())
             }),
@@ -142,7 +172,20 @@ impl Core {
                 }
                 Account::remove(&self.data_dir, &self.sync_profile());
                 self.sync.pending = None;
+                self.sync_share();
                 self.sync_note("");
+                Ok(())
+            }
+            "sync_chat" => {
+                let on = j.get("on").as_bool().unwrap_or(true);
+                let per = &mut self.settings.translate.per_use;
+                for u in CHAT_PLACES {
+                    per.retain(|(k, _)| k != u);
+                    if on {
+                        per.push((u.to_string(), "chat".to_string()));
+                    }
+                }
+                self.save_settings();
                 Ok(())
             }
             "sync_now" => {
@@ -206,6 +249,8 @@ impl Core {
                 crate::debug::log("sync", &format!("signed in to {} for profile {}", self.sync.server.url, profile));
                 if profile == self.sync_profile() {
                     self.sync.account = Some(a);
+                    crate::translate::chat::set_cred(None);
+                    self.sync_share();
                     self.sync_note("");
                     self.sync_start(true);
                 }
@@ -221,6 +266,7 @@ impl Core {
     /// Called about once a minute: applies what waits, and runs a sync when something changed here or a while passed.
     pub fn sync_tick(&mut self) {
         self.sync_ensure_loaded();
+        self.sync_share();
         if self.sync.pending.is_some() {
             if self.sync_idle() {
                 if let Some((p, out)) = self.sync.pending.take() {
@@ -340,6 +386,7 @@ impl Core {
                 let _ = a.save(&self.data_dir, &profile);
                 if mine {
                     self.sync.account = Some(a);
+                    self.sync_share();
                 }
                 let writes = out.files.iter().any(|d| d.write.is_some());
                 if writes && (!mine || !self.sync_idle()) {

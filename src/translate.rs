@@ -16,6 +16,9 @@ mod free;
 mod local_ai;
 #[path = "translators/routing.rs"]
 mod routing;
+// Claude in the chat: the texts go to the person's Supabase and come back translated (see the file)
+#[path = "translators/chat.rs"]
+pub mod chat;
 pub use azure::{azure_batches, azure_code, Azure, AZURE_ENDPOINT, AZURE_MAX_CHARS, AZURE_MAX_ITEMS};
 pub use free::{Edge, GoogleWeb, Lingva, MyMemory, Yandex};
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -38,7 +41,7 @@ pub fn local_ai<'a>(s: &Subtitles, http: &'a dyn Http, _model: &str) -> Option<B
     c.provider = s.cloud_fallback().to_string();
     from_settings(&c, http)
 }
-pub use routing::{auto_name, build, cache_key, configured, for_use, local_model, name_of, timed_sample, uses_local_ai, Info, CATALOGUE, SAMPLE, USES};
+pub use routing::{auto_name, build, cache_key, configured, for_use, local_model, name_of, timed_sample, uses_chat, uses_local_ai, Info, CATALOGUE, SAMPLE, USES};
 
 pub trait Translator: Send + Sync {
     fn name(&self) -> String;
@@ -48,6 +51,11 @@ pub trait Translator: Send + Sync {
     /// use it to write a better prompt, the others ignore it.
     fn translate_hinted(&self, texts: &[String], source: &str, target: &str, _hint: &str) -> Result<Vec<String>, String> {
         self.translate(texts, source, target)
+    }
+    /// Wants every text in one call (Claude in the chat: each batch is a request that waits for a person, so a
+    /// subtitle or a chapter is better asked once than in pieces one after the other).
+    fn one_call(&self) -> bool {
+        false
     }
 }
 
@@ -943,6 +951,7 @@ pub fn translate_cached(
     let total = todo.len();
     progress(0, total);
     if !todo.is_empty() {
+        let (threads, max_batch) = if tr.one_call() { (1, todo.len().max(4)) } else { (threads, max_batch) };
         let threads = threads.max(1);
         let batch = ((todo.len() + threads - 1) / threads).clamp(4, max_batch.max(4));
         let ranges: Vec<(usize, usize)> = (0..todo.len()).step_by(batch).map(|a| (a, (a + batch).min(todo.len()))).collect();
@@ -1048,7 +1057,7 @@ pub fn translate_all_with(
     progress: &(dyn Fn(f32) + Sync),
     cancel: &AtomicBool,
 ) -> Result<Vec<String>, String> {
-    let batch = batch.max(1);
+    let (batch, threads) = if tr.one_call() { (texts.len().max(1), 1) } else { (batch.max(1), threads) };
     let ranges: Vec<(usize, usize)> = (0..texts.len()).step_by(batch).map(|s| (s, (s + batch).min(texts.len()))).collect();
     let results: Mutex<Vec<Option<Vec<String>>>> = Mutex::new(vec![None; ranges.len()]);
     let next = AtomicUsize::new(0);

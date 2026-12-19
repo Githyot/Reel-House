@@ -617,7 +617,12 @@ pub fn sign_out(http: &dyn Http, s: &Server, access: &str) {
     let _ = http.send(&auth_req(s, "logout").header("Authorization", &format!("Bearer {}", access)).json_body("{}".into()));
 }
 
-pub const EXPIRED: &str = "The session ended. Sign in again.";
+pub const EXPIRED: &str = crate::translate::chat::EXPIRED;
+
+/// The session as the translator "Claude in the chat" keeps it (translate::chat).
+pub fn cred_of(s: &Server, x: &Session) -> crate::translate::chat::Cred {
+    crate::translate::chat::Cred { url: s.url.clone(), key: s.key.clone(), access: x.access.clone(), refresh: x.refresh.clone(), expires_at: x.expires_at, user_id: x.user_id.clone() }
+}
 pub const NO_TABLE: &str = "The server has no sync table yet. Run the SQL from the guide in Supabase (SQL Editor).";
 
 // ---------------------------------------------------------------- Supabase: data
@@ -840,7 +845,9 @@ fn gz_name(uid: &str, data: &[u8]) -> String {
 pub fn run(http: &dyn Http, job: &Job) -> Result<Outcome, String> {
     let mut session = job.session.clone();
     if session.access.is_empty() || session.expires_at <= job.now + 120 {
-        session = refresh(http, &job.server, &session.refresh, job.now)?;
+        // through the lock shared with the translator "Claude in the chat" (it may have renewed it already)
+        let c = crate::translate::chat::renew(http, &cred_of(&job.server, &session), job.now)?;
+        session = Session { access: c.access, refresh: c.refresh, expires_at: c.expires_at, user_id: c.user_id, email: session.email.clone() };
         if session.user_id.is_empty() {
             session.user_id = job.session.user_id.clone();
         }

@@ -270,7 +270,9 @@ impl Core {
         self.spawn(move |tx, http| {
             // One reader translation at a time in the whole app: the pages of a chapter queue up instead of all asking
             // the same (maybe unreachable) services at once.
-            let _turn = READER_TURN.lock().unwrap_or_else(|e| e.into_inner());
+            // Claude in the chat is the exception: its requests only wait for a person to ask Claude, so every page
+            // goes to the queue at once (one chat message then translates them all).
+            let _turn = if translate::uses_chat(&use_id, &st) { None } else { Some(READER_TURN.lock().unwrap_or_else(|e| e.into_inner())) };
             // the chapter was left while this waited for its turn: no answer is wanted any more
             if reader_gen() != gen {
                 return;
@@ -299,6 +301,7 @@ impl Core {
     /// would only grow).
     pub(super) fn reader_changed(&mut self) {
         READER_GEN.fetch_add(1, Ordering::SeqCst);
+        translate::chat::cancel_waits();
         self.reader_translations.clear();
         self.reader_tr_progress.clear();
         // The text read on the pages and the upscaled files of the chapter that was left: both are kept on the disk
