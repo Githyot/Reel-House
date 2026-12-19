@@ -209,3 +209,32 @@ jobs:
             build-swift.log
             test-swift.log
           if-no-files-found: ignore
+  # HP 2026-12-19 (chose it on a card): the .ipa downloads faster from GitHub than from the chat. Every green build of
+  # main replaces the loose .ipa (not a zip) on the "ios-latest" pre-release, a fixed link. It is never an official
+  # release: only the iOS .ipa, marked pre-release; the real releases stay Windows/Linux/Android, made only at the end.
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ReelHouse-swift-unsigned
+      - name: Replace the .ipa on the ios-latest pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          cp ReelHouse-swift-unsigned.ipa ReelHouse.ipa
+          notes="Último .ipa do app do iPhone (sem assinatura, para instalar pelo AltStore). Não é uma versão oficial: é trocado a cada build da main. Commit ${GITHUB_SHA::7}, $(date -u '+%Y-%m-%d %H:%M') UTC."
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/ios-latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null || true
+            gh release edit ios-latest --prerelease --title "iPhone (teste): último .ipa" --notes "$notes"
+          else
+            gh release create ios-latest --prerelease --target "$GITHUB_SHA" --title "iPhone (teste): último .ipa" --notes "$notes"
+          fi
+          gh release upload ios-latest ReelHouse.ipa --clobber
+          echo "https://github.com/$GH_REPO/releases/download/ios-latest/ReelHouse.ipa"
