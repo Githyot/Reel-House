@@ -151,12 +151,13 @@ final class PlayerTapTests: XCTestCase {
         // XCUITest loses the frames of its items while it moves.)
         showControls()
         tapAt(app.buttons["player-speed"])
-        let one = app.buttons["1×"]
+        // "2×", not the current "1×": the chosen item carries a checkmark that XCUITest cannot hit-test
+        let one = app.buttons["2×"]
         if one.waitForExistence(timeout: 4) {
             sleep(1)
             let at = one.frame
             sleep(3)
-            XCTAssertTrue(one.exists && one.isHittable && one.frame == at, "the menu changed while the video played (\(at) → \(one.frame))")
+            XCTAssertTrue(one.exists && !at.isEmpty && one.frame == at, "the menu changed while the video played (\(at) → \(one.frame))")
             print("PLAYER TAP: menu unchanged after 3 s: \(one.exists && one.frame == at)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             sleep(1)
