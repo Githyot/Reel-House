@@ -43,17 +43,21 @@ struct LoadingNumbers: View {
 /// ticked; a tap plays it.
 struct EpisodesSheet: View {
     @Environment(\.dismiss) private var dismiss
+    /// set when it is a side panel over the video (Qt's edge drawers) instead of a sheet
+    var close: (() -> Void)? = nil
+    init(close: (() -> Void)? = nil) { self.close = close }
+    private func done() { if let close { close() } else { dismiss() } }
     private var core: Core { Core.shared }
 
     var body: some View {
-        let p = core.player
+        let p = core.playerSlow
         NavigationStack {
             ScrollViewReader { proxy in
                 List(p["episodes"].arr, id: \.self) { e in
                     Button {
                         let label = String(format: "S%02dE%02d", e["season"].int, e["episode"].int)
                         core.cmd(["cmd": "play_episode", "id": e["id"].str, "label": label])
-                        dismiss()
+                        done()
                     } label: {
                         HStack(spacing: 12) {
                             RemoteImage(url: e["thumbnail"].url ?? p["episodeFallback"].url, placeholder: Color.gray.opacity(0.25))
@@ -88,7 +92,7 @@ struct EpisodesSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
+                    Button { done() } label: { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
                 }
             }
         }
@@ -100,6 +104,10 @@ struct EpisodesSheet: View {
 /// Fetch, more about a person on a tap, and the feedback note.
 struct XRaySheet: View {
     @Environment(\.dismiss) private var dismiss
+    /// set when it is a side panel over the video (Qt's edge drawers) instead of a sheet
+    var close: (() -> Void)? = nil
+    init(close: (() -> Void)? = nil) { self.close = close }
+    private func done() { if let close { close() } else { dismiss() } }
     @State private var tab = "scene"
     @State private var open: Set<String> = []
     @State private var feedback = false
@@ -109,7 +117,7 @@ struct XRaySheet: View {
     private var items: [JSON] { x["data"]["items"].arr }
 
     private func now(_ kind: String) -> [JSON] {
-        let pos = x["pos"].num
+        let pos = core.xrayPos
         return items.filter { $0["type"].str == kind && pos >= $0["start_time"].num && pos < $0["end_time"].num
             && !(kind == "music" && $0["end_time"].num >= 1e8) }
     }
@@ -161,7 +169,7 @@ struct XRaySheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 4) {
                         Button { feedback = true } label: { Image(systemName: "text.bubble") }.accessibilityLabel(T("Send feedback"))
-                        Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
+                        Button { done() } label: { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
                     }
                 }
             }
@@ -373,7 +381,7 @@ struct PlayerSourcesSheet: View {
     @Environment(\.dismiss) private var dismiss
     private var core: Core { Core.shared }
     var body: some View {
-        let p = core.player
+        let p = core.playerSlow
         NavigationStack {
             List(Array(p["streams"].arr.enumerated()), id: \.offset) { i, s in
                 Button {

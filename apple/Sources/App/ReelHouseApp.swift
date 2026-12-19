@@ -5,8 +5,12 @@ import UIKit
 /// down left out as Apple's apps do on iPhone. The player asks for landscape when it opens and the phone can still be
 /// turned by hand.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// the turns allowed right now when a screen holds them (the player: landscape only, HP 2026-12-18: "ninguém vê
+    /// vídeo no vertical"); nil = every screen follows the phone
+    nonisolated(unsafe) static var lock: UIInterfaceOrientationMask?
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
+        if let l = AppDelegate.lock { return l }
+        return UIDevice.current.userInterfaceIdiom == .pad ? .all : .allButUpsideDown
     }
 }
 

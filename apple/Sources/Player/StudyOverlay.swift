@@ -368,7 +368,7 @@ struct StudySwapsSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(Array(core.player["studySwaps"].arr.enumerated()), id: \.offset) { _, w in
+                ForEach(Array(core.playerSlow["studySwaps"].arr.enumerated()), id: \.offset) { _, w in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(w["word"].str).font(.headline)
@@ -433,7 +433,7 @@ struct StudyMarks: View {
 struct KaraokeMenu: View {
     private var core: Core { Core.shared }
     var body: some View {
-        let k = core.player["karaoke"]
+        let k = core.playerSlow["karaoke"]
         Menu {
             Toggle(T("Karaoke"), isOn: Binding(get: { k["on"].bool }, set: { on in
                 core.cmd(["cmd": "karaoke_on", "on": on]) { _ in Core.shared.refresh(["player"]) }

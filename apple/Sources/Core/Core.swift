@@ -16,6 +16,8 @@ final class Core {
     var library: JSON = .null
     var detail: JSON = .null
     var player: JSON = .null
+    /// `player` without the parts that change while it plays (clock, numbers, notices): for lists and menus
+    var playerSlow: JSON = .null
     var settings: JSON = .null
     var prefs: JSON = .null
     var notices: JSON = .null
@@ -26,6 +28,8 @@ final class Core {
     var shared: JSON = .null
     /// X-Ray of the playing video (cast in the scene, music, trivia), read while its sheet is open
     var xray: JSON = .null
+    /// the video's clock as the X-Ray last saw it (kept out of `xray`, see assign)
+    var xrayPos: Double = 0
     /// connection state {online, network, forced} (src/connectivity.rs)
     var net: JSON = .null
     /// the last seek-bar preview picture the core made ({t, path}, event "thumb")
@@ -291,6 +295,17 @@ final class Core {
         }
     }
 
+    /// The fields of the player's state that change many times a second while it plays.
+    nonisolated static let fastPlayerKeys: Set<String> = ["pos", "paused", "volume", "stats", "statusLine", "statusSub",
+        "message", "subMessage", "buffering", "flash", "studyCue", "studyNotice", "studyQuiz", "next", "skip", "thumb",
+        "studyMarks", "cache", "subText", "subStart", "subEnd"]
+
+    nonisolated static func slowPlayer(_ v: JSON) -> JSON {
+        guard case .object(var o) = v else { return v }
+        for k in fastPlayerKeys { o.removeValue(forKey: k) }
+        return .object(o)
+    }
+
     private func assign(_ states: [String: JSON]) {
         for (k, v) in states {
             switch k {
@@ -298,7 +313,13 @@ final class Core {
             case "search": search = v
             case "library": library = v
             case "detail": detail = v
-            case "player": player = v
+            case "player":
+                player = v
+                // the lists over the video (episodes, sources, X-Ray, the track menu) read this calmer copy: the
+                // clock and the download numbers change it several times a second, and a list rebuilt that often
+                // stopped its scroll and jumped back (HP 2026-12-18, as the readers did before)
+                let slow = Core.slowPlayer(v)
+                if slow != playerSlow { playerSlow = slow }
             case "settings": settings = v
             case "prefs": prefs = v; trCache.removeAll()
             case "notices": notices = v; Notifier.shared.update(v)
@@ -310,7 +331,14 @@ final class Core {
             case "profiles": profiles = v
             case "sync": sync = v
             case "shared": shared = v
-            case "xray": xray = v
+            case "xray":
+                // its clock lives apart: the X-Ray reads again every second, and only "In this scene" follows the
+                // clock; the other tabs' lists stay as they are while they scroll
+                let pos = v["pos"].num
+                var rest = v
+                if case .object(var o) = v { o.removeValue(forKey: "pos"); rest = .object(o) }
+                if rest != xray { xray = rest }
+                if pos != xrayPos { xrayPos = pos }
             case "net": net = v
             default: break
             }

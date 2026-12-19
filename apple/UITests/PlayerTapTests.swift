@@ -81,34 +81,89 @@ final class PlayerTapTests: XCTestCase {
             XCTFail("no clock on the seek bar")
         }
 
-        // the track menu opens, and Mute in it mutes (the menu shows Unmute the next time)
+        // the audio menu opens, and Mute in it mutes (the menu shows Unmute the next time)
         showControls()
-        tapAt(app.buttons["player-tracks"])
+        tapAt(app.buttons["player-audio"])
         let mute = app.buttons.matching(NSPredicate(format: "label IN %@", ["Mute", "Silenciar"])).firstMatch
         XCTAssertTrue(mute.waitForExistence(timeout: 4), "the track menu did not open")
         if mute.exists {
             mute.tap()
             sleep(2)
             showControls()
-            tapAt(app.buttons["player-tracks"])
+            tapAt(app.buttons["player-audio"])
             let unmute = app.buttons.matching(NSPredicate(format: "label IN %@", ["Unmute", "Ativar som", "Activar sonido"])).firstMatch
             XCTAssertTrue(unmute.waitForExistence(timeout: 4), "Mute did nothing")
             if unmute.exists { unmute.tap(); sleep(1) }
         }
 
-        // the X-Ray opens its sheet
+        // the X-Ray: the tab on the left edge opens its drawer, a second tap closes it
         showControls()
         tapAt(app.buttons["player-xray"])
         let scene = app.buttons.matching(NSPredicate(format: "label IN %@", ["In this scene", "Nesta cena", "En esta escena"])).firstMatch
         XCTAssertTrue(scene.waitForExistence(timeout: 4), "the X-Ray did not open")
-        app.swipeDown(velocity: .fast)
-        sleep(2)
+        sleep(1)
+        tapAt(app.buttons["player-xray"])
+        XCTAssertTrue(wait("the X-Ray did not close") { !scene.exists }, "X-Ray closes")
+
+        // [A]: openings and endings skipped by themselves, switched on and off again
+        showControls()
+        let auto = app.buttons["player-autoskip"]
+        let before = auto.value as? String ?? ""
+        tapAt(auto)
+        XCTAssertTrue(wait("auto skip did not switch (\(before))") { (auto.value as? String ?? "") != before }, "auto skip")
+        sleep(1)
+        showControls()
+        tapAt(auto)
+        _ = wait("auto skip did not switch back") { (auto.value as? String ?? "") == before }
+
+        // the speed menu: 2× plays twice as fast (the button then shows 2×)
+        showControls()
+        tapAt(app.buttons["player-speed"])
+        let two = app.buttons["2×"]
+        XCTAssertTrue(two.waitForExistence(timeout: 4), "the speed menu did not open")
+        if two.exists {
+            two.tap()
+            XCTAssertTrue(wait("2× did not change the speed") { (app.buttons["player-speed"].value as? String) == "2×" }, "speed")
+            sleep(1)
+            showControls()
+            tapAt(app.buttons["player-speed"])
+            if app.buttons["1×"].waitForExistence(timeout: 4) { app.buttons["1×"].tap(); sleep(1) }
+        }
+
+        // the screen: the player is lying down, and the scale button changes how the picture fills it
+        let win = app.windows.firstMatch.frame
+        print("PLAYER TAP: window \(Int(win.width))×\(Int(win.height))")
+        showControls()
+        let scale = app.buttons["player-scale"]
+        let scaleBefore = scale.label
+        tapAt(scale)
+        XCTAssertTrue(wait("the scale button did nothing (\(scaleBefore))") { scale.exists && scale.label != scaleBefore }, "scale")
 
         // play again: the button turns back into Pause
         showControls()
         let pausedLabel = pp.label
         tapAt(pp)
         XCTAssertTrue(wait("play did not resume (\(pausedLabel))") { pp.exists && pp.label != pausedLabel }, "resume")
+
+        // a list over the playing video stays as it is (HP 2026-12-18: the lists in the player jumped back like the
+        // readers' did, rebuilt with every tick of the clock): the speed menu, open while the clock moves for a few
+        // seconds, still shows the same items at the same places. (Scrolling a menu from a test is not reliable:
+        // XCUITest loses the frames of its items while it moves.)
+        showControls()
+        tapAt(app.buttons["player-speed"])
+        // "2×", not the current "1×": the chosen item carries a checkmark that XCUITest cannot hit-test
+        let one = app.buttons["2×"]
+        if one.waitForExistence(timeout: 4) {
+            sleep(1)
+            let at = one.frame
+            sleep(3)
+            XCTAssertTrue(one.exists && !at.isEmpty && one.frame == at, "the menu changed while the video played (\(at) → \(one.frame))")
+            print("PLAYER TAP: menu unchanged after 3 s: \(one.exists && one.frame == at)")
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            sleep(1)
+        } else {
+            XCTFail("the speed menu did not open the second time")
+        }
 
         // close: the player goes away
         showControls()

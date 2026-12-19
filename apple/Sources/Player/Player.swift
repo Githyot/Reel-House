@@ -83,10 +83,29 @@ struct VideoView: UIViewRepresentable {
 /// portrait when it closes. The phone can still be turned by hand.
 @MainActor
 enum Orientation {
+    /// Holds the screen in `mask` (the app allows only these turns until `release`) and turns it there now.
+    static func lock(_ mask: UIInterfaceOrientationMask) {
+        AppDelegate.lock = mask
+        set(mask)
+        // once more when the full-screen cover has finished coming up (asked during its animation, iOS can drop it)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if AppDelegate.lock == mask { set(mask) } }
+    }
+
+    /// Every turn allowed again; the screen goes back to `to`.
+    static func release(to mask: UIInterfaceOrientationMask = .portrait) {
+        AppDelegate.lock = nil
+        set(mask)
+    }
+
     static func set(_ mask: UIInterfaceOrientationMask) {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        // every controller on screen re-reads the allowed turns (the player is a full-screen cover over the root)
+        var vc = scene.keyWindow?.rootViewController
+        while let c = vc {
+            c.setNeedsUpdateOfSupportedInterfaceOrientations()
+            vc = c.presentedViewController
+        }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
-        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
     }
 }
 
@@ -97,8 +116,15 @@ struct PlayerScreen: View {
     @State private var scrub: Double?
     @State private var hideTask: Task<Void, Never>?
     @State private var swaps = false
+    /// the side drawers of the Qt player: episodes on the right edge, X-Ray on the left edge
     @State private var episodes = false
     @State private var xray = false
+    /// the X-Ray opened by itself on a pause (closes again when the video plays), as in Qt
+    @State private var xrayAuto = false
+    @State private var stats = false
+    /// the clock on the right of the seek bar: time left (default) or the whole length (a tap switches, as in Qt)
+    @State private var showTotal = false
+    @State private var pinch: CGFloat = 1
     @State private var sources = false
     @State private var studyQuick = false
     @State private var clip = false
@@ -123,6 +149,9 @@ struct PlayerScreen: View {
             // the controls only over a playing video: while it loads, asks for the P2P consent or failed, the
             // panel in the middle owns the screen (HP, 2026-12-06: the controls stole its taps)
             if shown && p["stage"].str == "playing" && p["studyQuiz"].isNull { controls.transition(.opacity) }
+            // Qt's edge tabs and drawers: X-Ray on the left edge, the episodes on the right edge, both in the middle
+            // of the height (HP 2026-12-18)
+            if p["stage"].str == "playing" && p["studyQuiz"].isNull { drawers }
             if let sw = swipe {
                 Label("\(Int(sw.level * 100)) %", systemImage: sw.kind == "light" ? "sun.max.fill" : "speaker.wave.2.fill")
                     .font(.headline.monospacedDigit()).foregroundStyle(.white)
@@ -133,11 +162,18 @@ struct PlayerScreen: View {
         }
         .statusBarHidden(!shown)
         .persistentSystemOverlays(shown ? .automatic : .hidden)
-        .onAppear { armHide(); Orientation.set(.landscape) }
-        .onDisappear { Orientation.set(.portrait) }
+        .onAppear { armHide(); Orientation.lock(.landscape) }
+        .onDisappear { Orientation.release() }
         .sheet(isPresented: $swaps) { StudySwapsSheet().glassSheet([.medium, .large]) }
-        .sheet(isPresented: $episodes) { EpisodesSheet().glassSheet([.medium, .large]) }
-        .sheet(isPresented: $xray) { XRaySheet().glassSheet([.medium, .large]) }
+        .sheet(isPresented: $stats) { PlayerStatsSheet().glassSheet([.medium, .large]) }
+        // the X-Ray opens by itself on a pause when it has something for this moment, and closes when it plays again
+        .onChange(of: p["paused"].bool) { _, paused in
+            if paused, !xray, !episodes, core.xray["status"].str == "ready" {
+                withAnimation(.easeOut(duration: 0.25)) { xray = true; xrayAuto = true }
+            } else if !paused, xray, xrayAuto {
+                withAnimation(.easeOut(duration: 0.25)) { xray = false; xrayAuto = false }
+            }
+        }
         .sheet(isPresented: $sources) { PlayerSourcesSheet().glassSheet([.medium, .large]) }
         .sheet(isPresented: $studyQuick) { StudyQuickSheet().glassSheet([.medium, .large]) }
         .sheet(isPresented: $clip) { ClipSheet().glassSheet([.medium]) }
@@ -185,6 +221,11 @@ struct PlayerScreen: View {
                     let w = UIScreen.main.bounds.width
                     core.cmd(["cmd": "seek_relative", "secs": v.location.x < w / 2 ? -10 : 10])
                 }.exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide() }))
+                // a pinch out fills the screen (cropping), a pinch in fits the whole picture again
+                .simultaneousGesture(MagnifyGesture().onEnded { v in
+                    let mode = v.magnification > 1.08 ? "crop" : v.magnification < 0.92 ? "fit" : ""
+                    if !mode.isEmpty { core.cmd(["cmd": "video_scale", "mode": mode]) { _ in Core.shared.refresh(["player"]) } }
+                })
                 .accessibilityIdentifier("player-surface")
         }
     }
@@ -303,48 +344,29 @@ struct PlayerScreen: View {
         let dur = max(p["dur"].num, 0.001)
         let pos = scrub ?? p["pos"].num
         return VStack(spacing: 0) {
-            // top: close and the title
+            // top: back and the title in one glass capsule (Qt's title pill)
             HStack(spacing: Grid.gutter) {
-                RoundButton(systemImage: "xmark", label: T("Close")) { core.cmd(["cmd": "close_player"]) }
-                    .accessibilityIdentifier("player-close")
-                Text(p["title"].str).font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if !p["studySwaps"].arr.isEmpty {
-                    Button { swaps = true } label: {
-                        Arara(mood: "peek", size: 30).frame(width: Grid.touch, height: Grid.touch)
-                            .overlay(alignment: .topTrailing) {
-                                Text("\(p["studySwaps"].arr.count)").font(.caption2.weight(.bold)).foregroundStyle(.white)
-                                    .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-                                    .background(Capsule().fill(Color.accentColor))
-                            }
+                Button { core.cmd(["cmd": "close_player"]) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                            .frame(width: 32, height: Grid.touch)
+                        Text(p["title"].str).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .modifier(GlassRound())
-                    .accessibilityLabel(T("Words Arara swapped"))
+                    .padding(.leading, 6).padding(.trailing, 16)
+                    .frame(minHeight: Grid.touch)
+                    .contentShape(Capsule())
                 }
-                if !core.prefs["general"]["study_in_player"].bool || core.prefs["general"]["study_lang"].str.isEmpty {
-                    Button { studyQuick = true } label: {
-                        Arara(mood: "wave", size: 30).frame(width: Grid.touch, height: Grid.touch)
-                    }
-                    .modifier(GlassRound())
-                    .accessibilityLabel(T("Study while watching"))
-                }
-                if p["streams"].arr.count > 1 {
-                    RoundButton(systemImage: "square.stack.3d.up", label: T("Sources")) { sources = true }
-                }
-                if p["isSeries"].bool && !p["episodes"].arr.isEmpty {
-                    RoundButton(systemImage: "list.bullet.rectangle", label: T("Episodes")) { episodes = true }
-                }
-                RoundButton(systemImage: "person.crop.rectangle.stack", label: "X-Ray") {
-                    xray = true
-                    if core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
-                }
-                .accessibilityIdentifier("player-xray")
-                TrackMenu(clip: $clip, addingAudio: $addingAudio)
+                .buttonStyle(.plain)
+                .foregroundStyle(.white)
+                .glassCapsule()
+                .accessibilityLabel(T("Close"))
+                .accessibilityIdentifier("player-close")
+                Spacer(minLength: 0)
             }
             .pageMargins()
             .padding(.top, compact ? 4 : 8)
             Spacer()
-            // centre: back 10 s, play / pause, ahead 10 s
+            // centre: back 10 s, play / pause, ahead 10 s (a double tap on a side does the same)
             HStack(spacing: compact ? 56 : 40) {
                 Button { core.cmd(["cmd": "seek_relative", "secs": -10]); armHide() } label: {
                     Image(systemName: "gobackward.10").font(.system(size: 26, weight: .semibold)).frame(width: 56, height: 56)
@@ -362,89 +384,288 @@ struct PlayerScreen: View {
             }
             .foregroundStyle(.white)
             Spacer()
-            // bottom: the seek bar with the times, next episode
-            VStack(spacing: compact ? 2 : 8) {
-                Slider(value: Binding(get: { pos }, set: { scrub = $0 }), in: 0...dur, onEditingChanged: { editing in
-                    if !editing, let s = scrub { core.cmd(["cmd": "seek", "pos": s]); scrub = nil; armHide() }
-                })
-                .tint(.white)
-                // the preview picture over the thumb while dragging (Preferences > Playback > seek-bar previews)
-                .overlay(alignment: .bottomLeading) {
-                    if let s = scrub, p["thumbnails"].bool {
-                        GeometryReader { g in
-                            let w: CGFloat = 160, h: CGFloat = 90
-                            let x = min(max(0, g.size.width * s / max(1, dur) - w / 2), max(0, g.size.width - w))
-                            VStack(spacing: 4) {
-                                // until the first picture comes (or if this device makes none), only the time
-                                if !core.thumb.isNull {
-                                    Group {
-                                        if let u = core.thumb["path"].url, abs(core.thumb["t"].num - s) < 30 {
-                                            RemoteImage(url: u, contentMode: .fit, placeholder: .black)
-                                        } else {
-                                            Color.black.overlay { ProgressView().tint(.white) }
-                                        }
-                                    }
-                                    .frame(width: w, height: h)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.6), lineWidth: 1))
-                                }
-                                Text(clock(s)).font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.white)
-                            }
-                            .offset(x: x, y: core.thumb.isNull ? -28 : -h - 28)
-                        }
-                        .allowsHitTesting(false)
+            // bottom: Qt's control bar in glass: the seek bar with both clocks, then the buttons
+            VStack(spacing: compact ? 0 : 6) {
+                HStack(spacing: 10) {
+                    Text(clock(pos)).font(.caption.monospacedDigit().weight(.semibold)).frame(minWidth: 44, alignment: .trailing)
+                        .accessibilityIdentifier("player-pos")
+                    seekBar(pos: pos, dur: dur)
+                    Button { showTotal.toggle() } label: {
+                        Text(showTotal ? clock(dur) : "-" + clock(max(0, dur - pos))).font(.caption.monospacedDigit().weight(.semibold))
+                            .frame(minWidth: 52, minHeight: 32, alignment: .leading)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(T("Switch between total and remaining time"))
                 }
-                .onChange(of: scrub.map { Int($0 / 5) }) { _, b in
-                    if let b, p["thumbnails"].bool { core.cmd(["cmd": "request_thumb", "t": Double(b * 5)]) }
-                }
-                // the study questions and the parts without subtitles, on the track (the thumb's radius in from each end)
-                .background { StudyMarks(marks: p["studyMarks"].arr, dur: dur).padding(.horizontal, 14) }
-                HStack {
-                    Text(clock(pos)).font(.caption.monospacedDigit()).accessibilityIdentifier("player-pos")
-                    Spacer()
-                    HStack(spacing: 8) {
-                        if p["isSeries"].bool {
-                            Button { core.cmd(["cmd": "prev_episode"]) } label: {
-                                Image(systemName: "backward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 32, minHeight: 32)
-                            }
-                            .modifier(PlainGlass())
-                            .accessibilityLabel(T("Previous episode"))
-                        }
-                        Button { core.cmd(["cmd": "skip_forward"]) } label: {
-                            Label("+\(p["skipSeconds"].int) s", systemImage: "forward.fill").font(.caption.weight(.semibold))
-                        }
-                        .modifier(PlainGlass())
-                        .accessibilityLabel(T("Skip ahead"))
-                        if p["hasNext"].bool {
-                            Button { core.cmd(["cmd": "next_episode"]) } label: {
-                                Image(systemName: "forward.end.fill").font(.caption.weight(.semibold)).frame(minWidth: 32, minHeight: 32)
-                            }
-                            .modifier(PlainGlass())
-                            .accessibilityLabel(T("Next episode"))
-                        }
+                HStack(spacing: 4) {
+                    if p["isSeries"].bool {
+                        barButton("backward.end.fill", T("Previous episode"), id: "player-prev") { core.cmd(["cmd": "prev_episode"]) }
                     }
-                    Spacer()
-                    Text("-" + clock(max(0, dur - pos))).font(.caption.monospacedDigit())
+                    if p["hasNext"].bool {
+                        barButton("forward.end.fill", T("Next episode"), id: "player-next") { core.cmd(["cmd": "next_episode"]) }
+                    }
+                    skipGroup
+                    araraButton
+                    Spacer(minLength: 8)
+                    QualityMenu(sources: $sources)
+                    AudioMenu(addingAudio: $addingAudio)
+                    SubtitlesMenu()
+                    SpeedMenu()
+                    barButton(scaleIcon, T("Video scale") + ": " + T(scaleName), id: "player-scale") {
+                        let next = ["fit": "crop", "crop": "stretch", "stretch": "fit"][p["videoScale"].text ?? "fit"] ?? "fit"
+                        core.cmd(["cmd": "video_scale", "mode": next]) { _ in Core.shared.refresh(["player"]) }
+                    }
+                    MoreMenu(clip: $clip, stats: $stats)
                 }
                 .foregroundStyle(.white)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, compact ? 6 : 12)
-            .glassRect(compact ? 18 : 24)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, compact ? 4 : 10)
+            .glassRect(compact ? 20 : 24)
             .pageMargins()
             .padding(.bottom, compact ? 0 : 8)
         }
     }
+
+    private var scaleName: String {
+        switch p["videoScale"].text ?? "fit" { case "crop": return "Fill the screen (crop)"; case "stretch": return "Stretch"; default: return "Fit" }
+    }
+    private var scaleIcon: String {
+        switch p["videoScale"].text ?? "fit" { case "crop": return "rectangle.arrowtriangle.2.outward"; case "stretch": return "arrow.left.and.right.square"; default: return "aspectratio" }
+    }
+
+    /// A plain icon button of the bar (Qt's OsdButton "osd"): 44 pt, white, no glass of its own on the glass bar.
+    private func barButton(_ icon: String, _ label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button { action(); armHide() } label: {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(width: Grid.touch, height: Grid.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    /// Qt's skip group: one pill with [» 90s] (jump ahead) and the round [A] switch (openings and endings skipped
+    /// by themselves; grey off, the accent on).
+    private var skipGroup: some View {
+        let auto = p["autoSkip"].bool
+        return HStack(spacing: 2) {
+            Button { core.cmd(["cmd": "skip_forward"]); armHide() } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "forward.fill").font(.caption.weight(.bold))
+                    Text("\(p["skipSeconds"].int == 0 ? 90 : p["skipSeconds"].int)s").font(.subheadline.weight(.semibold).monospacedDigit())
+                }
+                .padding(.leading, 10).padding(.trailing, 4)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(T("Skip ahead"))
+            .accessibilityIdentifier("player-skip")
+            Button {
+                core.cmd(["cmd": "set_setting", "path": "anime_skip.auto_skip", "value": !auto]) { _ in Core.shared.refresh(["player", "prefs", "settings"]) }
+                core.toast = !auto ? T("Openings and endings are skipped by themselves") : T("Openings and endings are no longer skipped by themselves")
+            } label: {
+                Text("A").font(.system(size: 13, weight: .heavy))
+                    .foregroundStyle(auto ? Color.white : Color.white.opacity(0.85))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(auto ? Color.accentColor : Color.white.opacity(0.18)))
+                    .frame(width: 36, height: Grid.touch)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(T("Skip openings and endings by themselves"))
+            .accessibilityValue(auto ? T("on") : T("off"))
+            .accessibilityIdentifier("player-autoskip")
+        }
+        .padding(.trailing, 4)
+        .background(Capsule().fill(Color.white.opacity(0.12)))
+    }
+
+    /// Arara is always in the bar (HP 2026-12-18: it went away once study mode was on): the words it swapped into the
+    /// subtitle when there are any (with their count), else study while watching (turn it on, the language).
+    private var araraButton: some View {
+        let n = p["studySwaps"].arr.count
+        return Button { if n > 0 { swaps = true } else { studyQuick = true } } label: {
+            Arara(mood: n > 0 ? "peek" : "wave", size: 28).frame(width: Grid.touch, height: Grid.touch)
+                .overlay(alignment: .topTrailing) {
+                    if n > 0 {
+                        Text("\(n)").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
+                            .background(Capsule().fill(Color.accentColor))
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(n > 0 ? T("Words Arara swapped") : T("Study while watching"))
+        .accessibilityIdentifier("player-arara")
+    }
+
+    /// The seek bar: the slider, the opening / ending and chapter marks of the core and the study marks under it,
+    /// and the preview picture over the thumb while it is dragged.
+    private func seekBar(pos: Double, dur: Double) -> some View {
+        Slider(value: Binding(get: { pos }, set: { scrub = $0 }), in: 0...dur, onEditingChanged: { editing in
+            if !editing, let s = scrub { core.cmd(["cmd": "seek", "pos": s]); scrub = nil; armHide() }
+        })
+        .tint(.white)
+        .overlay(alignment: .bottomLeading) {
+            if let s = scrub, p["thumbnails"].bool {
+                GeometryReader { g in
+                    let w: CGFloat = 160, h: CGFloat = 90
+                    let x = min(max(0, g.size.width * s / max(1, dur) - w / 2), max(0, g.size.width - w))
+                    VStack(spacing: 4) {
+                        if !core.thumb.isNull {
+                            Group {
+                                if let u = core.thumb["path"].url, abs(core.thumb["t"].num - s) < 30 {
+                                    RemoteImage(url: u, contentMode: .fit, placeholder: .black)
+                                } else {
+                                    Color.black.overlay { ProgressView().tint(.white) }
+                                }
+                            }
+                            .frame(width: w, height: h)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white.opacity(0.6), lineWidth: 1))
+                        }
+                        Text(clock(s)).font(.caption.monospacedDigit().weight(.semibold)).foregroundStyle(.white)
+                    }
+                    .offset(x: x, y: core.thumb.isNull ? -28 : -h - 28)
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: scrub.map { Int($0 / 5) }) { _, b in
+            if let b, p["thumbnails"].bool { core.cmd(["cmd": "request_thumb", "t": Double(b * 5)]) }
+        }
+        .background {
+            ZStack {
+                // where openings, endings and recaps start and end (or the chapters): small ticks, as in Qt
+                GeometryReader { g in
+                    ForEach(Array(p["marks"].arr.enumerated()), id: \.offset) { _, m in
+                        Capsule().fill(Color.white.opacity(0.75)).frame(width: 2, height: 10)
+                            .position(x: CGFloat(m.num / dur) * g.size.width, y: g.size.height / 2)
+                    }
+                }
+                StudyMarks(marks: p["studyMarks"].arr, dur: dur)
+            }
+            .padding(.horizontal, 14)
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Qt's edge tabs: a glass tab in the middle of each side edge; a tap opens its drawer over that side.
+    @ViewBuilder private var drawers: some View {
+        let hasEpisodes = p["isSeries"].bool && !p["episodes"].arr.isEmpty
+        GeometryReader { geo in
+            let w = min(400, geo.size.width * 0.46)
+            ZStack {
+                if xray {
+                    XRaySheet(close: { withAnimation(.easeOut(duration: 0.25)) { xray = false; xrayAuto = false } })
+                        .frame(width: w)
+                        .frame(maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .glassRect(22)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                if episodes && hasEpisodes {
+                    EpisodesSheet(close: { withAnimation(.easeOut(duration: 0.25)) { episodes = false } })
+                        .frame(width: w)
+                        .frame(maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .glassRect(22)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+                if shown || xray || episodes {
+                    HStack(spacing: 0) {
+                        edgeTab(icon: "person.crop.rectangle.stack", label: "X-Ray", open: xray, left: true, id: "player-xray") {
+                            withAnimation(.easeOut(duration: 0.25)) { xray.toggle(); xrayAuto = false; if xray { episodes = false } }
+                            if xray, core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
+                        }
+                        .padding(.leading, xray ? w + 6 : 0)
+                        Spacer(minLength: 0)
+                        if hasEpisodes {
+                            edgeTab(icon: "list.bullet.rectangle", label: T("Episodes"), open: episodes, left: false, id: "player-episodes") {
+                                withAnimation(.easeOut(duration: 0.25)) { episodes.toggle(); if episodes { xray = false; xrayAuto = false } }
+                            }
+                            .padding(.trailing, episodes ? w + 6 : 0)
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .transition(.opacity)
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func edgeTab(icon: String, label: String, open: Bool, left: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button { action(); armHide() } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                Image(systemName: (open == left) ? "chevron.left" : "chevron.right").font(.system(size: 12, weight: .bold)).opacity(0.7)
+            }
+            .foregroundStyle(.white)
+            .frame(width: 34, height: 96)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .glassCapsule()
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
 }
 
-/// Audio, subtitles and speed in one menu at the top right.
-struct TrackMenu: View {
-    @Binding var clip: Bool
+/// The look of a menu button on the control bar: a 44 pt white icon (Qt's OsdButton "osd").
+private struct BarMenuLabel: View {
+    let icon: String
+    var text: String? = nil
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            if let text { Text(text).font(.caption.weight(.semibold).monospacedDigit()) }
+        }
+        .frame(minWidth: Grid.touch, minHeight: Grid.touch)
+        .contentShape(Rectangle())
+        .foregroundStyle(.white)
+    }
+}
+
+/// Qt's quality menu: the qualities of this release, then the other torrents.
+struct QualityMenu: View {
+    @Binding var sources: Bool
+    private var core: Core { Core.shared }
+    var body: some View {
+        let p = core.playerSlow
+        Menu {
+            Section(T("Quality")) {
+                ForEach(Array(p["qualities"].arr.enumerated()), id: \.offset) { _, q in
+                    Button { core.cmd(["cmd": "switch_stream", "index": q["index"].int]) } label: {
+                        if q["current"].bool { Label(q["label"].str, systemImage: "checkmark") } else { Text(q["label"].str) }
+                    }
+                }
+            }
+            if p["streams"].arr.count > 1 {
+                Button { sources = true } label: { Label(T("Choose another torrent…"), systemImage: "square.stack.3d.up") }
+            }
+        } label: { BarMenuLabel(icon: "dial.medium") }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(T("Video quality and torrent"))
+        .accessibilityIdentifier("player-quality")
+    }
+}
+
+/// Qt's audio menu: the tracks, the delay and the sync, an audio file of your own, dubbing from other torrents.
+struct AudioMenu: View {
     @Binding var addingAudio: Bool
     private var core: Core { Core.shared }
     var body: some View {
-        let p = core.player
+        let p = core.playerSlow
         Menu {
             Section(T("Audio")) {
                 ForEach(p["audio"].arr, id: \.self) { a in
@@ -453,6 +674,49 @@ struct TrackMenu: View {
                     }
                 }
             }
+            Menu {
+                Section(T("Audio delay") + String(format: ": %+.1f s", p["audioDelay"].num)) {
+                    Button(T("Earlier") + " (−0.1 s)") { core.cmd(["cmd": "audio_delay", "value": p["audioDelay"].num - 0.1]) }
+                    Button(T("Later") + " (+0.1 s)") { core.cmd(["cmd": "audio_delay", "value": p["audioDelay"].num + 0.1]) }
+                    Button(T("Reset")) { core.cmd(["cmd": "audio_delay", "value": 0]) }
+                }
+                if let note = p["audioSyncNote"].text { Text(T(note)) }
+            } label: { Label(T("Audio delay"), systemImage: "timer") }
+            Menu {
+                Button { addingAudio = true } label: { Label(T("Add an audio track from a file…"), systemImage: "plus") }
+                Button { core.cmd(["cmd": "audio_sync"]) } label: { Label(T("Line the added audio up with the speech"), systemImage: "waveform.path") }
+                Button(role: .destructive) { core.cmd(["cmd": "audio_remove"]) { _ in Core.shared.refresh(["player"]) } } label: {
+                    Label(T("Remove the added audio"), systemImage: "trash")
+                }
+            } label: { Label(T("Audio from a file"), systemImage: "waveform.badge.plus") }
+            if !p["audioSources"].arr.isEmpty {
+                Menu {
+                    ForEach(p["audioSources"].arr, id: \.self) { a in
+                        Button(flagEmoji(a["flag"].str) + " " + a["label"].str) { core.cmd(["cmd": "dub_try", "index": a["index"].int, "lang": a["lang"].str]) }
+                    }
+                } label: { Label(T("Dubbing from other torrents"), systemImage: "waveform") }
+            }
+            Button { core.cmd(["cmd": "auto_dub", "on": !p["autoDub"].bool]) { _ in Core.shared.refresh(["player"]) } } label: {
+                if p["autoDub"].bool { Label(T("Look for a dub in other torrents"), systemImage: "checkmark") } else { Text(T("Look for a dub in other torrents")) }
+            }
+            Button { core.cmd(["cmd": "toggle_mute"]) } label: {
+                Label(p["muted"].bool ? T("Unmute") : T("Mute"), systemImage: p["muted"].bool ? "speaker.wave.2" : "speaker.slash")
+            }
+        } label: { BarMenuLabel(icon: p["muted"].bool ? "speaker.slash.fill" : "speaker.wave.2.fill") }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(T("Audio track"))
+        .accessibilityIdentifier("player-audio")
+    }
+}
+
+/// Qt's subtitles menu: the tracks, subtitles from other sources, the delay and the sync, translation and where the
+/// lines sit, karaoke.
+struct SubtitlesMenu: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let p = core.playerSlow
+        Menu {
             Section(T("Subtitles")) {
                 Button { core.cmd(["cmd": "set_sub", "id": 0]) } label: { Text(T("Off")) }
                 ForEach(p["subs"].arr, id: \.self) { s in
@@ -462,28 +726,13 @@ struct TrackMenu: View {
                     }
                 }
             }
-            KaraokeMenu()
-            // Anime4K: sharper anime with mpv's shaders (the core downloads them the first time)
-            Menu {
-                Button { core.cmd(["cmd": "upscale_mode", "n": 0]) { _ in Core.shared.refresh(["player"]) } } label: {
-                    if !p["upscaling"].bool { Label(T("Off"), systemImage: "checkmark") } else { Text(T("Off")) }
-                }
-                ForEach(Array(p["upscaleModes"].arr.enumerated()), id: \.offset) { i, m in
-                    Button { core.cmd(["cmd": "upscale_mode", "n": i + 1]) { _ in Core.shared.refresh(["player"]) } } label: {
-                        let on = p["upscaling"].bool && p["upscaleMode"].str == m.str
-                        if on { Label(T("Mode") + " " + m.str, systemImage: "checkmark") } else { Text(T("Mode") + " " + m.str) }
+            if !p["subSources"].arr.isEmpty {
+                Menu {
+                    ForEach(p["subSources"].arr, id: \.self) { c in
+                        Button(c["label"].str) { core.cmd(["cmd": "load_sub_cand", "index": c["index"].int]) }
                     }
-                }
-            } label: {
-                Label("Anime4K", systemImage: "sparkles.tv")
+                } label: { Label(T("Subtitles from other sources"), systemImage: "captions.bubble.fill") }
             }
-            Menu {
-                ForEach([("fit", "Fit"), ("crop", "Fill the screen (crop)"), ("stretch", "Stretch")], id: \.0) { k, n in
-                    Button { core.cmd(["cmd": "video_scale", "mode": k]) { _ in Core.shared.refresh(["player"]) } } label: {
-                        if (p["videoScale"].text ?? "fit") == k { Label(T(n), systemImage: "checkmark") } else { Text(T(n)) }
-                    }
-                }
-            } label: { Label(T("Video scale"), systemImage: "aspectratio") }
             Menu {
                 Section(T("Subtitle delay") + String(format: ": %+.1f s", p["subDelay"].num)) {
                     Button(T("Earlier") + " (−0.1 s)") { core.cmd(["cmd": "sub_delay", "value": p["subDelay"].num - 0.1]) }
@@ -491,24 +740,8 @@ struct TrackMenu: View {
                     Button(T("Sync with the speech")) { core.cmd(["cmd": "sub_sync"]) }
                     Button(T("Reset")) { core.cmd(["cmd": "sub_delay", "value": 0]) }
                 }
-                Section(T("Audio delay") + String(format: ": %+.1f s", p["audioDelay"].num)) {
-                    Button(T("Earlier") + " (−0.1 s)") { core.cmd(["cmd": "audio_delay", "value": p["audioDelay"].num - 0.1]) }
-                    Button(T("Later") + " (+0.1 s)") { core.cmd(["cmd": "audio_delay", "value": p["audioDelay"].num + 0.1]) }
-                    Button(T("Reset")) { core.cmd(["cmd": "audio_delay", "value": 0]) }
-                }
                 if let note = p["subSyncNote"].text { Text(T(note)) }
             } label: { Label(T("Sync"), systemImage: "timer") }
-            // an audio track of your own (a dub from a file): add it, line it up with the speech, take it away
-            Menu {
-                Button { addingAudio = true } label: { Label(T("Add an audio track from a file…"), systemImage: "plus") }
-                Button { core.cmd(["cmd": "audio_sync"]) } label: { Label(T("Line the added audio up with the speech"), systemImage: "waveform.path") }
-                Button(role: .destructive) { core.cmd(["cmd": "audio_remove"]) { _ in Core.shared.refresh(["player"]) } } label: {
-                    Label(T("Remove the added audio"), systemImage: "trash")
-                }
-            } label: { Label(T("Audio from a file"), systemImage: "waveform.badge.plus") }
-            Button { clip = true } label: { Label(T("Save a clip as a study card"), systemImage: "scissors") }
-            // the line on screen, with its sound and picture, sent to Anki (AnkiConnect; Preferences > Study)
-            Button { core.cmd(["cmd": "autocard"]) } label: { Label(T("Send this line to Anki"), systemImage: "paperplane") }
             // translate the subtitle being shown into your language, and where the lines sit (Qt's SubsMenu)
             Menu {
                 let cur = p["subs"].arr.first { $0["selected"].bool }
@@ -532,36 +765,105 @@ struct TrackMenu: View {
                     }
                 }
             } label: { Label(T("Translate and position"), systemImage: "textformat.size") }
-            if !p["subSources"].arr.isEmpty {
-                Menu {
-                    ForEach(p["subSources"].arr, id: \.self) { c in
-                        Button(c["label"].str) { core.cmd(["cmd": "load_sub_cand", "index": c["index"].int]) }
+            KaraokeMenu()
+        } label: { BarMenuLabel(icon: "captions.bubble.fill") }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(T("Subtitles"))
+        .accessibilityIdentifier("player-subs")
+    }
+}
+
+/// Qt's speed popover: presets from 0.25× to 4×, the speed shown on the button.
+struct SpeedMenu: View {
+    private var core: Core { Core.shared }
+    var body: some View {
+        let sp = core.playerSlow["speed"].num == 0 ? 1 : core.playerSlow["speed"].num
+        Menu {
+            Section(T("Playback speed")) {
+                ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0], id: \.self) { v in
+                    Button { core.cmd(["cmd": "speed", "value": v]) { _ in Core.shared.refresh(["player"]) } } label: {
+                        let t = String(format: "%g×", v)
+                        if abs(sp - v) < 0.01 { Label(t, systemImage: "checkmark") } else { Text(t) }
                     }
-                } label: { Label(T("Subtitles from other sources"), systemImage: "captions.bubble.fill") }
-            }
-            if !p["audioSources"].arr.isEmpty {
-                Menu {
-                    ForEach(p["audioSources"].arr, id: \.self) { a in
-                        Button(flagEmoji(a["flag"].str) + " " + a["label"].str) { core.cmd(["cmd": "dub_try", "index": a["index"].int, "lang": a["lang"].str]) }
-                    }
-                } label: { Label(T("Dubbing from other torrents"), systemImage: "waveform") }
-            }
-            Button { core.cmd(["cmd": "toggle_mute"]) } label: {
-                Label(p["muted"].bool ? T("Unmute") : T("Mute"), systemImage: p["muted"].bool ? "speaker.wave.2" : "speaker.slash")
-            }
-            Section(T("Speed")) {
-                ForEach([0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { v in
-                    Button(String(format: "%.2g×", v)) { core.cmd(["cmd": "speed", "value": v]) }
                 }
             }
-        } label: {
-            Image(systemName: "captions.bubble").font(.system(size: 17, weight: .semibold)).frame(width: Grid.touch, height: Grid.touch)
-        }
+        } label: { BarMenuLabel(icon: "gauge.with.dots.needle.67percent", text: abs(sp - 1) < 0.01 ? nil : String(format: "%g×", sp)) }
         .menuStyle(.button)
-        .modifier(GlassRound())
-        .foregroundStyle(.white)
-        .accessibilityLabel(T("Audio and subtitles"))
-        .accessibilityIdentifier("player-tracks")
+        .buttonStyle(.plain)
+        .accessibilityLabel(T("Playback speed"))
+        .accessibilityValue(String(format: "%g×", sp))
+        .accessibilityIdentifier("player-speed")
+    }
+}
+
+/// What the bar has no room for (Qt's "More" of a phone): Anime4K, the Editor (a clip to Study), the line to Anki,
+/// the statistics.
+struct MoreMenu: View {
+    @Binding var clip: Bool
+    @Binding var stats: Bool
+    private var core: Core { Core.shared }
+    var body: some View {
+        let p = core.playerSlow
+        Menu {
+            Menu {
+                Button { core.cmd(["cmd": "upscale_mode", "n": 0]) { _ in Core.shared.refresh(["player"]) } } label: {
+                    if !p["upscaling"].bool { Label(T("Off"), systemImage: "checkmark") } else { Text(T("Off")) }
+                }
+                ForEach(Array(p["upscaleModes"].arr.enumerated()), id: \.offset) { i, m in
+                    Button { core.cmd(["cmd": "upscale_mode", "n": i + 1]) { _ in Core.shared.refresh(["player"]) } } label: {
+                        let on = p["upscaling"].bool && p["upscaleMode"].str == m.str
+                        if on { Label(T("Mode") + " " + m.str, systemImage: "checkmark") } else { Text(T("Mode") + " " + m.str) }
+                    }
+                }
+            } label: { Label("Anime4K", systemImage: "sparkles.tv") }
+            Menu {
+                ForEach([("fit", "Fit"), ("crop", "Fill the screen (crop)"), ("stretch", "Stretch")], id: \.0) { k, n in
+                    Button { core.cmd(["cmd": "video_scale", "mode": k]) { _ in Core.shared.refresh(["player"]) } } label: {
+                        if (p["videoScale"].text ?? "fit") == k { Label(T(n), systemImage: "checkmark") } else { Text(T(n)) }
+                    }
+                }
+            } label: { Label(T("Video scale"), systemImage: "aspectratio") }
+            Button { clip = true } label: { Label(T("Editor") + " · " + T("Save a clip as a study card"), systemImage: "scissors") }
+            // the line on screen, with its sound and picture, sent to Anki (AnkiConnect; Preferences > Study)
+            Button { core.cmd(["cmd": "autocard"]) } label: { Label(T("Send this line to Anki"), systemImage: "paperplane") }
+            Button { core.cmd(["cmd": "refresh_stats"]); stats = true } label: { Label(T("Statistics"), systemImage: "chart.bar") }
+        } label: { BarMenuLabel(icon: "ellipsis.circle") }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel(T("More"))
+        .accessibilityIdentifier("player-more")
+    }
+}
+
+/// Qt's statistics popover: the numbers of the player and the torrent, read again every second while open.
+struct PlayerStatsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private var core: Core { Core.shared }
+    var body: some View {
+        NavigationStack {
+            List(Array(core.player["stats"].arr.enumerated()), id: \.offset) { _, row in
+                HStack {
+                    Text(T(row.arr.first?.str ?? "")).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(row.arr.dropFirst().first?.text ?? "").monospacedDigit().multilineTextAlignment(.trailing)
+                }
+            }
+            .navigationTitle(T("Statistics"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
+                }
+            }
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            while !Task.isCancelled {
+                core.cmd(["cmd": "refresh_stats"])
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 }
 
