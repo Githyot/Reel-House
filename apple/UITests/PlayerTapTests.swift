@@ -145,24 +145,19 @@ final class PlayerTapTests: XCTestCase {
         tapAt(pp)
         XCTAssertTrue(wait("play did not resume (\(pausedLabel))") { pp.exists && pp.label != pausedLabel }, "resume")
 
-        // a long list scrolls while the video plays and stays where it was left (HP 2026-12-18: the lists in the
-        // player jumped back like the readers' did): the speed menu, scrolled to its end, still shows its end after
-        // a few seconds of the clock moving
+        // a list over the playing video stays as it is (HP 2026-12-18: the lists in the player jumped back like the
+        // readers' did, rebuilt with every tick of the clock): the speed menu, open while the clock moves for a few
+        // seconds, still shows the same items at the same places. (Scrolling a menu from a test is not reliable:
+        // XCUITest loses the frames of its items while it moves.)
         showControls()
         tapAt(app.buttons["player-speed"])
-        let last = app.buttons["4×"]
-        let inMenu = app.buttons["1×"]
-        if inMenu.waitForExistence(timeout: 4) {
-            // swipe on whichever item of the menu is on screen (the ones scrolled off have no frame)
-            let items = ["0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×", "3×"]
-            for _ in 0..<4 where !last.isHittable {
-                guard let on = items.map({ app.buttons[$0] }).first(where: { $0.exists && $0.isHittable }) else { break }
-                on.swipeUp(velocity: .slow); usleep(500_000)
-            }
-            XCTAssertTrue(last.isHittable, "the speed menu did not scroll to its end")
+        let one = app.buttons["1×"]
+        if one.waitForExistence(timeout: 4) {
+            sleep(1)
+            let at = one.frame
             sleep(3)
-            XCTAssertTrue(last.exists && last.isHittable, "the menu jumped back while the video played")
-            print("PLAYER TAP: menu end still shown after 3 s: \(last.exists && last.isHittable)")
+            XCTAssertTrue(one.exists && one.isHittable && one.frame == at, "the menu changed while the video played (\(at) → \(one.frame))")
+            print("PLAYER TAP: menu unchanged after 3 s: \(one.exists && one.frame == at)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             sleep(1)
         } else {
