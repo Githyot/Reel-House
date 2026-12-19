@@ -1,15 +1,11 @@
 {
-  "_comment" : "The app icon: the macaw with popcorn, 1024x1024 without transparency (iOS rounds the corners itself). Made by tools/app_icon.py.",
+  "_comment" : "The app icon: the macaw with popcorn, 1024x1024 without transparency (iOS rounds the corners itself), in the light, dark and tinted looks of iOS 18 (the Home Screen picks one with the system's appearance). Made by tools/app_icon.py.",
   "images" : [
-    {
-      "filename" : "reelhouse-ios-1024.png",
-      "idiom" : "universal",
-      "platform" : "ios",
-      "size" : "1024x1024"
-    }
+    { "filename" : "reelhouse-ios-1024.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ],
+      "filename" : "reelhouse-ios-1024-dark.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "tinted" } ],
+      "filename" : "reelhouse-ios-1024-tinted.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
   ],
-  "info" : {
-    "author" : "xcode",
-    "version" : 1
-  }
+  "info" : { "author" : "xcode", "version" : 1 }
 }

@@ -15,7 +15,9 @@ Outputs
   qt/android/res/mipmap-*/ic_launcher*.png, drawable-*/splash_logo.png,
   drawable-xhdpi/banner.png (Android TV), drawable/icon.png (legacy)
   packaging/macos/reelhouse.iconset/*.png (16 to 1024 px, for iconutil)
-  qt/ios/Assets.xcassets/AppIcon.appiconset/reelhouse-ios-1024.png (no alpha)
+  qt/ios/ and apple/Assets.xcassets/AppIcon.appiconset/reelhouse-ios-1024{,-dark,-tinted}.png (no alpha)
+  apple/Assets.xcassets/AppLogo.imageset (the disc, light + dark) and LaunchBackground.colorset
+  *-dark.svg / *-dark-*.png and Android mipmap-night-*, drawable-night-*: the night versions for dark mode
 
 Plain SVG only (paths, circles, gradients, no filters, masks or clip paths), like the mascot, so QtSvg draws it too.
 """
@@ -42,6 +44,12 @@ BUTTER = "#ffc93c"
 BG_TOP = "#ffd84d"       # a sunny yellow, the colour that makes the blue macaw and the red bucket pop
 BG_BOTTOM = "#ff9d2e"
 BG_DARK = "#1b1530"      # the app's own window colour (splash background)
+# the night version (dark mode, HP 2026-12-19): a cinema at night, a deep indigo sky, a golden spotlight behind the
+# macaw and a few stars; the macaw and the bucket stay the same, so the two read as one logo
+NIGHT_TOP = "#33246a"
+NIGHT_BOTTOM = "#120b26"
+SPOT = "#ffcf5a"
+STAR = "#fff3c4"
 
 
 def icon_defs():
@@ -51,6 +59,19 @@ def icon_defs():
   </linearGradient>
   <radialGradient id="gIconGlow" cx="0.5" cy="0.42" r="0.55">
     <stop offset="0" stop-color="#fff6c8" stop-opacity="0.95"/><stop offset="1" stop-color="#fff6c8" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="gIconBgDark" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="{NIGHT_TOP}"/><stop offset="1" stop-color="{NIGHT_BOTTOM}"/>
+  </linearGradient>
+  <radialGradient id="gIconGlowDark" cx="0.5" cy="0.46" r="0.5">
+    <stop offset="0" stop-color="{SPOT}" stop-opacity="0.62"/><stop offset="0.55" stop-color="{SPOT}" stop-opacity="0.18"/>
+    <stop offset="1" stop-color="{SPOT}" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="gRays" gradientUnits="userSpaceOnUse" cx="128" cy="130" r="118">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="gRaysDark" gradientUnits="userSpaceOnUse" cx="128" cy="130" r="118">
+    <stop offset="0" stop-color="{SPOT}" stop-opacity="0.38"/><stop offset="1" stop-color="{SPOT}" stop-opacity="0"/>
   </radialGradient>
   <linearGradient id="gBucketRed" x1="0" y1="0" x2="1" y2="0">
     <stop offset="0" stop-color="{RED_DARK}"/><stop offset="0.35" stop-color="{RED}"/><stop offset="1" stop-color="{RED_DARK}"/>
@@ -137,9 +158,38 @@ def svg(content, size=256, title="ReelHouse"):
             f'<title>{title}</title>\n{m.defs()}\n{icon_defs()}\n{content}\n</svg>\n')
 
 
-def background(x, y, w, h, r):
-    return (f'<rect x="{f(x)}" y="{f(y)}" width="{f(w)}" height="{f(h)}" rx="{f(r)}" fill="url(#gIconBg)"/>'
-            f'<rect x="{f(x)}" y="{f(y)}" width="{f(w)}" height="{f(h)}" rx="{f(r)}" fill="url(#gIconGlow)"/>')
+def rays(dark=False, n=14, cx=128, cy=130, length=118):
+    """Cinema light rays from behind the macaw: thin wedges that fade out before the edge (a radial gradient in the
+    canvas' own units), so they stay inside the rounded square and the disc without a clip path."""
+    import math
+    out = []
+    for i in range(n):
+        a0 = (i / n) * 2 * math.pi + 0.08
+        a1 = a0 + math.pi / n * 0.9
+        x0, y0 = cx + length * math.cos(a0), cy + length * math.sin(a0)
+        x1, y1 = cx + length * math.cos(a1), cy + length * math.sin(a1)
+        out.append(f'M{f(cx)} {f(cy)} L{f(x0)} {f(y0)} L{f(x1)} {f(y1)} Z')
+    return f'<path d="{" ".join(out)}" fill="url(#{"gRaysDark" if dark else "gRays"})"/>'
+
+
+def stars():
+    """A few stars in the night sky, kept in the corners (away from the macaw); small ones are plain dots."""
+    big = [(46, 40, 7), (214, 54, 6), (36, 198, 5), (222, 206, 5.5)]
+    dots = [(76, 24, 1.8), (182, 28, 1.6), (236, 120, 1.7), (20, 120, 1.5), (60, 230, 1.6), (196, 236, 1.5),
+            (150, 18, 1.3), (24, 76, 1.4)]
+    out = "".join(f'<path d="M{x} {y-s} Q{f(x+s*0.2)} {f(y-s*0.2)} {x+s} {y} Q{f(x+s*0.2)} {f(y+s*0.2)} {x} {y+s} '
+                  f'Q{f(x-s*0.2)} {f(y+s*0.2)} {x-s} {y} Q{f(x-s*0.2)} {f(y-s*0.2)} {x} {y-s} Z" fill="{STAR}"/>'
+                  for x, y, s in big)
+    out += "".join(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{STAR}" opacity="0.8"/>' for x, y, r in dots)
+    return out
+
+
+def background(x, y, w, h, r, dark=False):
+    """The sunny yellow (light) or the night sky (dark), the glow behind the macaw and the rays (and, at night, stars)."""
+    bg, glow = ("gIconBgDark", "gIconGlowDark") if dark else ("gIconBg", "gIconGlow")
+    return (f'<rect x="{f(x)}" y="{f(y)}" width="{f(w)}" height="{f(h)}" rx="{f(r)}" fill="url(#{bg})"/>'
+            f'<rect x="{f(x)}" y="{f(y)}" width="{f(w)}" height="{f(h)}" rx="{f(r)}" fill="url(#{glow})"/>'
+            + rays(dark) + (stars() if dark else ""))
 
 
 def placed(scale, cx=128, cy=134):
@@ -148,18 +198,18 @@ def placed(scale, cx=128, cy=134):
     return f'<g transform="translate({f(cx)} {f(cy)}) scale({f(scale)}) translate(-128 -135)">{macaw()}</g>'
 
 
-def app_icon():
+def app_icon(dark=False):
     """Full-bleed rounded square (Windows, Linux, the window icon)."""
-    return svg(background(4, 4, 248, 248, 56) + placed(0.9, 128, 130), title="ReelHouse")
+    return svg(background(4, 4, 248, 248, 56, dark) + placed(0.9, 128, 130), title="ReelHouse")
 
 
-def macos_icon():
+def macos_icon(dark=False):
     """Apple's grid: the shape is 824/1024 of the canvas, centred, with a soft drop shadow under it."""
     s = 256 * 824 / 1024
     o = (256 - s) / 2
     shadow = "".join(f'<rect x="{f(o - k)}" y="{f(o + 3 + k * 0.6)}" width="{f(s + 2 * k)}" height="{f(s + 2 * k)}" '
                      f'rx="{f(s * 0.225 + k)}" fill="#000" opacity="0.05"/>' for k in (0, 1.5, 3))
-    return svg(shadow + background(o, o, s, s, s * 0.225) + placed(0.76, 128, 130), title="ReelHouse")
+    return svg(shadow + background(o, o, s, s, s * 0.225, dark) + placed(0.76, 128, 130), title="ReelHouse")
 
 
 def foreground():
@@ -167,17 +217,31 @@ def foreground():
     return svg(placed(0.64, 128, 128), title="ReelHouse foreground")
 
 
-def background_only():
-    return svg(background(0, 0, 256, 256, 0), title="ReelHouse background")
+def background_only(dark=False):
+    return svg(background(0, 0, 256, 256, 0, dark), title="ReelHouse background")
 
 
-def round_icon():
+def round_icon(dark=False):
     """The icon on a disc: Android's legacy round icon and the loading screens (Android 12+ shows the launcher icon in
     a circle while the app starts, so the app's own splash and loading screen use the same disc and the switch from
     one to the next does not show)."""
-    disc = ('<circle cx="128" cy="128" r="122" fill="url(#gIconBg)"/>'
-            '<circle cx="128" cy="128" r="122" fill="url(#gIconGlow)"/>')
+    bg, glow = ("gIconBgDark", "gIconGlowDark") if dark else ("gIconBg", "gIconGlow")
+    disc = (f'<circle cx="128" cy="128" r="122" fill="url(#{bg})"/>'
+            f'<circle cx="128" cy="128" r="122" fill="url(#{glow})"/>' + rays(dark, length=112))
+    if dark:
+        # a golden ring, so the night disc stands out on the dark loading screen too
+        disc += f'<circle cx="128" cy="128" r="119" fill="none" stroke="{SPOT}" stroke-width="4" opacity="0.9"/>'
     return svg(disc + placed(0.86, 128, 130), title="ReelHouse")
+
+
+def ios_icon(dark=False):
+    """iOS: full bleed, no transparency; iOS draws its own rounded mask."""
+    return svg(background(0, 0, 256, 256, 0, dark) + placed(0.94, 128, 132))
+
+
+def ios_tinted():
+    """iOS 18 tinted icon: the macaw alone on black; iOS turns the grey levels into the tint the user picked."""
+    return svg('<rect x="0" y="0" width="256" height="256" fill="#000"/>' + placed(0.94, 128, 132))
 
 
 def tv_banner():
@@ -208,36 +272,105 @@ def png(src, dst, size, bg=None):
     subprocess.run(cmd + [src, "-o", dst], check=True)
 
 
+IOS_CONTENTS = """{
+  "_comment" : "The app icon: the macaw with popcorn, 1024x1024 without transparency (iOS rounds the corners itself), in the light, dark and tinted looks of iOS 18 (the Home Screen picks one with the system's appearance). Made by tools/app_icon.py.",
+  "images" : [
+    { "filename" : "reelhouse-ios-1024.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ],
+      "filename" : "reelhouse-ios-1024-dark.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "tinted" } ],
+      "filename" : "reelhouse-ios-1024-tinted.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}
+"""
+
+LOGO_CONTENTS = """{
+  "_comment" : "The app's logo inside the app (launch screen, About): the macaw on its disc, sunny by day and a night sky with a golden ring in dark mode. Made by tools/app_icon.py.",
+  "images" : [
+    { "filename" : "logo@1x.png", "idiom" : "universal", "scale" : "1x" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "logo-dark@1x.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "logo@2x.png", "idiom" : "universal", "scale" : "2x" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "logo-dark@2x.png", "idiom" : "universal", "scale" : "2x" },
+    { "filename" : "logo@3x.png", "idiom" : "universal", "scale" : "3x" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "logo-dark@3x.png", "idiom" : "universal", "scale" : "3x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}
+"""
+
+LAUNCH_BG_CONTENTS = """{
+  "_comment" : "The launch screen colour behind AppLogo: cream by day, the app's night colour in dark mode. Made by tools/app_icon.py.",
+  "colors" : [
+    { "color" : { "color-space" : "srgb", "components" : { "red" : "0xFF", "green" : "0xF4", "blue" : "0xD9", "alpha" : "1.000" } }, "idiom" : "universal" },
+    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ],
+      "color" : { "color-space" : "srgb", "components" : { "red" : "0x1B", "green" : "0x15", "blue" : "0x30", "alpha" : "1.000" } }, "idiom" : "universal" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}
+"""
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def ios_set(appiconset):
+    """The three iOS icons (light, dark, tinted) and their Contents.json into one .appiconset."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text, bg in (("", ios_icon(), BG_TOP), ("-dark", ios_icon(True), NIGHT_BOTTOM),
+                               ("-tinted", ios_tinted(), "#000000")):
+            src = os.path.join(tmp, f"ios{name}.svg")
+            write(src, text)
+            out = os.path.join(appiconset, f"reelhouse-ios-1024{name}.png")
+            png(src, out, 1024, bg=bg)
+            cmd = ["convert", out, "-alpha", "off"] + (["-colorspace", "gray"] if name == "-tinted" else []) + [out]
+            subprocess.run(cmd, check=True)
+    write(os.path.join(appiconset, "Contents.json"), IOS_CONTENTS)
+
+
 def main():
     files = {
         "reelhouse-app.svg": app_icon(),
+        "reelhouse-app-dark.svg": app_icon(True),
         "reelhouse-app-macos.svg": macos_icon(),
         "reelhouse-foreground.svg": foreground(),
         "reelhouse-background.svg": background_only(),
+        "reelhouse-background-dark.svg": background_only(True),
         "reelhouse-round.svg": round_icon(),
+        "reelhouse-round-dark.svg": round_icon(True),
     }
     for name, text in files.items():
-        with open(os.path.join(ICON, name), "w", encoding="utf-8") as fh:
-            fh.write(text)
+        write(os.path.join(ICON, name), text)
     print("wrote", len(files), "SVG files to", ICON)
     if "--svg-only" in sys.argv:
         return
 
     app = os.path.join(ICON, "reelhouse-app.svg")
+    app_dark = os.path.join(ICON, "reelhouse-app-dark.svg")
     mac = os.path.join(ICON, "reelhouse-app-macos.svg")
     fg = os.path.join(ICON, "reelhouse-foreground.svg")
     bgs = os.path.join(ICON, "reelhouse-background.svg")
+    bgs_dark = os.path.join(ICON, "reelhouse-background-dark.svg")
     rnd = os.path.join(ICON, "reelhouse-round.svg")
+    rnd_dark = os.path.join(ICON, "reelhouse-round-dark.svg")
 
-    # the window icon and the per-theme copies (the window icon follows the theme; they are all the same now)
+    # the window icon and the per-theme copies; ThemeManager::applyAppIcon takes the -dark ones in dark mode
     png(app, os.path.join(ICON, "reelhouse-icon.png"), 256)
-    # the disc of the loading screen inside the app (LoadingScreen.qml)
+    png(app_dark, os.path.join(ICON, "reelhouse-icon-dark.png"), 256)
+    # the disc of the loading screen inside the app (LoadingScreen.qml), by day and at night
     png(rnd, os.path.join(ICON, "reelhouse-round-512.png"), 512)
-    for theme in ("windows", "gnome", "android", "apple"):
-        src = mac if theme == "apple" else app
-        shutil.copyfile(src, os.path.join(ICON, "themes", f"reelhouse-{theme}.svg"))
-        for size in (256, 512):
-            png(src, os.path.join(ICON, "themes", f"reelhouse-{theme}-{size}.png"), size)
+    png(rnd_dark, os.path.join(ICON, "reelhouse-round-dark-512.png"), 512)
+    with tempfile.TemporaryDirectory() as tmp:
+        mac_dark = os.path.join(tmp, "mac-dark.svg")
+        write(mac_dark, macos_icon(True))
+        for theme in ("windows", "gnome", "android", "apple"):
+            for suffix, src in (("", mac if theme == "apple" else app), ("-dark", mac_dark if theme == "apple" else app_dark)):
+                shutil.copyfile(src, os.path.join(ICON, "themes", f"reelhouse-{theme}{suffix}.svg"))
+                for size in (256, 512):
+                    png(src, os.path.join(ICON, "themes", f"reelhouse-{theme}{suffix}-{size}.png"), size)
 
     # macOS: the iconset iconutil turns into reelhouse.icns (.github/workflows/macos.yml), every size drawn from the SVG
     iconset = os.path.join(ROOT, "packaging", "macos", "reelhouse.iconset")
@@ -245,7 +378,7 @@ def main():
         png(mac, os.path.join(iconset, f"icon_{size}x{size}.png"), size)
         png(mac, os.path.join(iconset, f"icon_{size}x{size}@2x.png"), size * 2)
 
-    # Windows .ico: every size Explorer and the taskbar ask for
+    # Windows .ico: every size Explorer and the taskbar ask for (one file, Windows does not switch it with the theme)
     with tempfile.TemporaryDirectory() as tmp:
         sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
         pngs = []
@@ -255,36 +388,44 @@ def main():
             pngs.append(p)
         subprocess.run(["convert", *pngs, os.path.join(ICON, "reelhouse.ico")], check=True)
 
-    # iOS: 1024 px, no transparency (the store refuses alpha); iOS draws its own rounded mask
-    ios = os.path.join(ROOT, "qt", "ios", "Assets.xcassets", "AppIcon.appiconset", "reelhouse-ios-1024.png")
-    with tempfile.TemporaryDirectory() as tmp:
-        full = os.path.join(tmp, "ios.svg")
-        with open(full, "w", encoding="utf-8") as fh:
-            fh.write(svg(background(0, 0, 256, 256, 0) + placed(0.94, 128, 132)))
-        png(full, ios, 1024, bg=BG_TOP)
-        subprocess.run(["convert", ios, "-alpha", "off", ios], check=True)
+    # iOS: light, dark and tinted, for the Qt iPhone build and the Swift app (apple/)
+    ios_set(os.path.join(ROOT, "qt", "ios", "Assets.xcassets", "AppIcon.appiconset"))
+    apple = os.path.join(ROOT, "apple", "Assets.xcassets")
+    if os.path.isdir(apple):
+        ios_set(os.path.join(apple, "AppIcon.appiconset"))
+        logo = os.path.join(apple, "AppLogo.imageset")
+        for k in (1, 2, 3):   # 160 pt, the size of the Android splash disc
+            png(rnd, os.path.join(logo, f"logo@{k}x.png"), 160 * k)
+            png(rnd_dark, os.path.join(logo, f"logo-dark@{k}x.png"), 160 * k)
+        write(os.path.join(logo, "Contents.json"), LOGO_CONTENTS)
+        write(os.path.join(apple, "LaunchBackground.colorset", "Contents.json"), LAUNCH_BG_CONTENTS)
 
-    # Android: adaptive layers (108 dp) + legacy square and round icons (48 dp) per density
+    # Android: adaptive layers (108 dp) + legacy square and round icons (48 dp) per density; the -night folders hold
+    # the night versions (the system takes them in dark mode; the foreground and the themed monochrome are shared)
     dens = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
     with tempfile.TemporaryDirectory() as tmp:
         ban = os.path.join(tmp, "banner.svg")
-        with open(ban, "w", encoding="utf-8") as fh:
-            fh.write(tv_banner())
+        write(ban, tv_banner())
         os.makedirs(os.path.join(ANDROID_RES, "drawable-xhdpi"), exist_ok=True)
         subprocess.run(["rsvg-convert", "-w", "320", "-h", "180", ban, "-o",
                         os.path.join(ANDROID_RES, "drawable-xhdpi", "banner.png")], check=True)
         for d, k in dens.items():
             mip = os.path.join(ANDROID_RES, f"mipmap-{d}")
+            night = os.path.join(ANDROID_RES, f"mipmap-night-{d}")
             png(fg, os.path.join(mip, "ic_launcher_foreground.png"), round(108 * k))
             png(bgs, os.path.join(mip, "ic_launcher_background.png"), round(108 * k))
+            png(bgs_dark, os.path.join(night, "ic_launcher_background.png"), round(108 * k))
             monochrome(os.path.join(mip, "ic_launcher_foreground.png"), os.path.join(mip, "ic_launcher_monochrome.png"))
             png(app, os.path.join(mip, "ic_launcher.png"), round(48 * k))
+            png(app_dark, os.path.join(night, "ic_launcher.png"), round(48 * k))
             png(rnd, os.path.join(mip, "ic_launcher_round.png"), round(48 * k))
+            png(rnd_dark, os.path.join(night, "ic_launcher_round.png"), round(48 * k))
             # the splash logo: 160 dp, drawn at its own size in the middle of the screen (never stretched)
             png(rnd, os.path.join(ANDROID_RES, f"drawable-{d}", "splash_logo.png"), round(160 * k))
+            png(rnd_dark, os.path.join(ANDROID_RES, f"drawable-night-{d}", "splash_logo.png"), round(160 * k))
     # the old drawable stays for the TV banner and anything that still names @drawable/icon
     png(app, os.path.join(ANDROID_RES, "drawable", "icon.png"), 512)
-    print("wrote the PNG, ICO and Android files")
+    print("wrote the PNG, ICO, iOS and Android files")
 
 
 if __name__ == "__main__":

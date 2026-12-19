@@ -224,6 +224,12 @@ struct AboutScreen: View {
     var body: some View {
         List {
             Section {
+                // the app's logo: sunny by day, the night sky with a golden ring in dark mode (AppLogo has both)
+                Image("AppLogo")
+                    .resizable().scaledToFit()
+                    .frame(width: 120, height: 120)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("ReelHouse")
                 AraraSays(mood: "wave", moment: "tap", size: 88)
             }
             LabeledContent("ReelHouse", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")

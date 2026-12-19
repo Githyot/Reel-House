@@ -120,7 +120,9 @@ qt_add_resources(reelhouse-qt "app" PREFIX "/" FILES
     themes/android.json
     themes/hyperos.json
     icon/reelhouse-icon.png
+    icon/reelhouse-icon-dark.png
     icon/reelhouse-round-512.png
+    icon/reelhouse-round-dark-512.png
     qml/AboutDialog.qml
     qml/Accel.js
     qml/AndroidColorPicker.qml
@@ -362,16 +364,25 @@ qt_add_resources(reelhouse-qt "fonts" PREFIX "/" FILES
     fonts/Roboto-Regular.ttf
     fonts/RobotoMono-Bold.ttf
     fonts/RobotoMono-Regular.ttf)
-# The app icon drawn in the style of each theme (sources: icon/themes/*.svg); the window icon follows the theme.
+# The app icon drawn in the style of each theme (sources: icon/themes/*.svg), by day and at night (-dark); the window
+# icon follows the theme and the light/dark scheme.
 qt_add_resources(reelhouse-qt "appicons" PREFIX "/" FILES
     icon/themes/reelhouse-apple-256.png
     icon/themes/reelhouse-apple-512.png
+    icon/themes/reelhouse-apple-dark-256.png
+    icon/themes/reelhouse-apple-dark-512.png
     icon/themes/reelhouse-gnome-256.png
     icon/themes/reelhouse-gnome-512.png
+    icon/themes/reelhouse-gnome-dark-256.png
+    icon/themes/reelhouse-gnome-dark-512.png
     icon/themes/reelhouse-windows-256.png
     icon/themes/reelhouse-windows-512.png
+    icon/themes/reelhouse-windows-dark-256.png
+    icon/themes/reelhouse-windows-dark-512.png
     icon/themes/reelhouse-android-256.png
-    icon/themes/reelhouse-android-512.png)
+    icon/themes/reelhouse-android-512.png
+    icon/themes/reelhouse-android-dark-256.png
+    icon/themes/reelhouse-android-dark-512.png)
 # The controls style: Basic plus a themed ToolTip (found through the "qrc:/" import path).
 qt_add_resources(reelhouse-qt "style" PREFIX "/" BASE style FILES
     style/ReelStyle/qmldir

@@ -175,15 +175,17 @@ void ThemeManager::pickMobile() {
 }
 
 // The window and taskbar icon drawn in the look of the theme (qt/icon/themes); the plain one if the theme has none.
-// Set on the application, so every window that has no icon of its own (all of ours) changes at once.
+// Set on the application, so every window that has no icon of its own (all of ours) changes at once. In dark mode it
+// is the night version of the logo (the -dark files, tools/app_icon.py), so it follows the light/dark switch too.
 void ThemeManager::applyAppIcon() {
     if (!QGuiApplication::instance()) return;
+    const QString night = m_scheme == "dark" ? "-dark" : "";
     QIcon icon;
     for (int size : {256, 512}) {
-        const QString file = QString(":/icon/themes/reelhouse-%1-%2.png").arg(m_id).arg(size);
+        const QString file = QString(":/icon/themes/reelhouse-%1%2-%3.png").arg(m_id, night).arg(size);
         if (QFile::exists(file)) icon.addFile(file, QSize(size, size));
     }
-    if (icon.isNull()) icon = QIcon(":/icon/reelhouse-icon.png");
+    if (icon.isNull()) icon = QIcon(QString(":/icon/reelhouse-icon%1.png").arg(night));
     QGuiApplication::setWindowIcon(icon);
 }
 
@@ -227,6 +229,7 @@ void ThemeManager::setScheme(const QString &s) {
     m_scheme = s;
     pickColors();
     emit changed();
+    applyAppIcon();
 }
 
 void ThemeManager::pickColors() {
@@ -366,4 +369,5 @@ void ThemeManager::apply(const QString &scheme, const QString &accent) {
     m_scheme = s;
     pickColors();
     emit changed();
+    applyAppIcon();
 }
