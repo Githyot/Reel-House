@@ -131,26 +131,31 @@ impl Core {
                 .map_err(|e| format!("The backup was not restored: the copy of what you have now could not be saved first ({}).", e))
                 .and_then(|_| {
                     backup::prune(&safety, &[backup::BEFORE_RESTORE], KEEP_BEFORE_RESTORE);
-                    backup::restore(&dir, &src)
+                    let os = backup::read_manifest(&src).map(|m| m.os).unwrap_or_default();
+                    backup::restore(&dir, &src).map(|n| (n, os))
                 });
             send(tx, Msg::Restored(r));
         });
     }
 
-    pub(super) fn on_restored(&mut self, r: Result<usize, String>) {
+    pub(super) fn on_restored(&mut self, r: Result<(usize, String), String>) {
         self.backup_busy = false;
         match r {
             Err(e) => {
                 self.events.push(Event::Info(MsgKind::Backup, e.clone()));
                 self.toast(&e);
             }
-            Ok(n) => {
+            Ok((n, os)) => {
                 let dir = self.data_dir.clone();
                 // the backup options and the cloud sign-in belong to this computer: a restored backup (maybe made
                 // elsewhere, maybe old) does not replace them
-                let this_computer = self.settings.backup.clone();
+                let here = self.settings.clone();
                 self.settings = Settings::load(&dir);
-                self.settings.backup = this_computer;
+                self.settings.backup = here.backup.clone();
+                // a backup made on another kind of device (Windows, Linux, Android, iPhone) brings the content and
+                // the choices; what only fits the device it was made on stays as it is here
+                let kept = keep_device_settings(&mut self.settings, &here, &os, std::env::consts::OS);
+                crate::debug::log("backup", &format!("restored a backup made on {:?} here on {}; kept from this device: {}", os, std::env::consts::OS, kept.join(", ")));
                 // what everyone shares
                 self.art = load_art(&dir);
                 self.downloads = downloads::load(&dir);
@@ -624,5 +629,68 @@ impl Core {
             ("listed", (self.cloud.listed && current).into()),
             ("remote", Json::Arr(if current { self.cloud.remote.iter().map(|r| r.to_json()).collect() } else { vec![] })),
         ])
+    }
+}
+
+/// Puts back into `restored` the settings that belong to this device (`here`), not to the one the backup was made on.
+/// Always: the microphones (names of this device's inputs) and a torrents folder the restored path does not exist
+/// on. When the backup comes from another system (`from_os` ≠ `this_os`): the look (theme, size), the video decoder
+/// and renderer, the keys, the upscaling engine, the manga extension server and the updater's behaviour. An empty
+/// `from_os` (a very old backup) counts as this system. Gives the names of the settings kept, for the log.
+pub(crate) fn keep_device_settings(restored: &mut Settings, here: &Settings, from_os: &str, this_os: &str) -> Vec<&'static str> {
+    let mut kept = Vec::new();
+    let (r, h) = (&mut restored.general, &here.general);
+    macro_rules! keep {
+        ($($f:ident),*) => {$(
+            if r.$f != h.$f {
+                r.$f = h.$f.clone();
+                kept.push(stringify!($f));
+            }
+        )*};
+    }
+    keep!(voice_mic, kaiwa_live_mic);
+    if !r.torrent_dir.trim().is_empty() && !std::path::Path::new(r.torrent_dir.trim()).is_dir() {
+        keep!(torrent_dir);
+    }
+    if !from_os.is_empty() && from_os != this_os {
+        keep!(theme, ui_scale, hwdec, renderer, shortcuts, up_engine, up_model, mcp_server, mcp_port, suwayomi_managed, suwayomi_url, suwayomi_user, suwayomi_pass, update_auto, voice_local, kaiwa_ollama, torrent_dir);
+    }
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_from_another_system_keeps_this_devices_look_and_hardware() {
+        let mut here = Settings::default();
+        here.general.theme = "android".into();
+        here.general.ui_scale = 100;
+        here.general.hwdec = "mediacodec".into();
+        here.general.voice_mic = "Phone mic".into();
+        let mut from_pc = Settings::default();
+        from_pc.general.theme = "windows".into();
+        from_pc.general.ui_scale = 130;
+        from_pc.general.hwdec = "d3d11va".into();
+        from_pc.general.voice_mic = "Realtek".into();
+        from_pc.general.torrent_dir = "Z:/no/such/folder".into();
+        from_pc.general.study_lang = "ja".into();
+        from_pc.general.text_line = 190;
+
+        let mut a = from_pc.clone();
+        keep_device_settings(&mut a, &here, "windows", "android");
+        assert_eq!((a.general.theme.as_str(), a.general.ui_scale, a.general.hwdec.as_str()), ("android", 100, "mediacodec"));
+        assert_eq!(a.general.voice_mic, "Phone mic");
+        assert_eq!(a.general.torrent_dir, "");
+        // the content and the choices come along
+        assert_eq!((a.general.study_lang.as_str(), a.general.text_line), ("ja", 190));
+
+        // same system (another PC, or this one again): the look comes back, the hardware stays
+        let mut b = from_pc.clone();
+        keep_device_settings(&mut b, &here, "android", "android");
+        assert_eq!((b.general.theme.as_str(), b.general.ui_scale), ("windows", 130));
+        assert_eq!(b.general.voice_mic, "Phone mic");
+        assert_eq!(b.general.torrent_dir, "");
     }
 }
