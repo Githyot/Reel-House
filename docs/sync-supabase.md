@@ -28,7 +28,7 @@ O servidor é **o seu próprio projeto Supabase** (o plano grátis basta). O app
 2. No primeiro aparelho toque em **Criar conta** (e-mail + senha de 6 ou mais caracteres). Nos outros, use **Entrar** com a mesma conta.
 3. Pronto: ao entrar, o app junta o que cada aparelho já tinha (nada é apagado na primeira vez). Depois sincroniza sozinho a cada poucos minutos com o app aberto e quando algo muda; o botão **Sincronizar agora** força na hora.
 
-Cada perfil local entra na sua própria conta (pessoas diferentes no mesmo PC não misturam dados).
+Os perfis ficam ligados à conta (desde 2026-12-20): o app entra numa conta só, a lista de perfis (nomes e fotos) fica nela, e cada perfil guarda biblioteca, progresso e estudo no seu próprio lugar (`p/<id>/…`; o perfil principal no topo, onde já estava). Entrando em outro aparelho aparecem as mesmas pessoas, cada uma com as suas coisas. Um perfil apagado num aparelho some nos outros.
 
 ## Traduzir com o Claude no chat
 
@@ -53,6 +53,6 @@ O que chega de outro aparelho é aplicado quando não há vídeo, leitor ou revi
 ## Onde fica cada coisa no código
 
 - `src/sync.rs`: login (Supabase Auth), envio/recebimento (REST + Storage), fusão de 3 vias, testes.
-- `src/controller_sync.rs`: conta por perfil, a cada minuto (`sync_tick`), aplicar o que chegou, estado `sync` e comandos `sync_*`.
+- `src/controller_sync.rs`: uma conta para o app, a lista de perfis da conta (`a/profiles.json`, fotos em `a/<id>-avatar-….png`), a cada minuto (`sync_tick`), aplicar o que chegou, estado `sync` e comandos `sync_*`.
 - Qt: `qt/qml/PrefsSync.qml`. iPhone: `apple/Sources/Views/SyncScreen.swift`.
-- No aparelho: `<dados>/sync/server.json` e `<dados>/sync/<perfil>/` (conta, estado e cópias-base). Essa pasta não entra nos backups (tem o token da conta).
+- No aparelho: `<dados>/sync/server.json`, `<dados>/sync/account.json` (a conta), `<dados>/sync/<perfil>/` e `<dados>/sync/_shared/` (estado e cópias-base). Contas por perfil de versões antigas viram a conta do app (a do perfil principal). Essa pasta não entra nos backups (tem o token da conta).

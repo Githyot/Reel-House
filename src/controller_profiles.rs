@@ -11,7 +11,7 @@ fn prepared_picture(p: &Path) -> bool {
 }
 
 impl Core {
-    /// State "profiles": {active, presets, max, list: [{id, name, preset, photo, main, active}]}. `photo` is the path
+    /// State "profiles": {account, active, presets, max, list: [{id, name, preset, photo, main, active}]}. `photo` is the path
     /// of the profile's own picture ("" for a ready-made one, `preset` then says which); `name` is "" for a main
     /// profile never named (the window shows "Main profile").
     pub fn profiles_json(&self) -> Json {
@@ -31,7 +31,10 @@ impl Core {
                 ])
             })
             .collect();
+        // the sync account every profile goes with ("" when the app is not signed in)
+        let account = crate::sync::Account::load(&self.data_dir).map(|a| a.email).unwrap_or_default();
         Json::obj(vec![
+            ("account", Json::Str(account)),
             ("active", self.profiles.active.as_str().into()),
             ("presets", (profiles::PRESETS as f64).into()),
             ("max", (profiles::MAX_PROFILES as f64).into()),

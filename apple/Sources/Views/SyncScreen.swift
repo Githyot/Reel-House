@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Sync between devices (core src/sync.rs + controller_sync.rs, state "sync", commands sync_*): the person's own
-/// Supabase project, then the account of the profile in use. The same page as Qt's Preferences > Backup > "Sync between
+/// Supabase project, then the app's account (every profile goes with it). The same page as Qt's Preferences > Backup > "Sync between
 /// devices", so the iPhone, the PC and Android share library, progress, shelves, highlights and the study collection.
 struct SyncScreen: View {
     @State private var url = ""
@@ -68,7 +68,7 @@ struct SyncScreen: View {
                     SecureField(T("Password"), text: $password).textContentType(.password)
                         .accessibilityIdentifier("sync-password")
                 } footer: {
-                    if s["profiles"].int > 1 { Text(T("Each profile signs in to its own account.")) }
+                    Text(T("All profiles go with this account: sign in on another device and the same people appear there, each with their own library, progress and study."))
                 }
                 Section {
                     Button {
@@ -89,6 +89,13 @@ struct SyncScreen: View {
                     if let note = s["lastNote"].text { Text(T(note)).font(.footnote).foregroundStyle(.secondary) }
                 } header: {
                     Text(T("Signed in as %1").replacingOccurrences(of: "%1", with: s["email"].str))
+                }
+                Section {
+                    NavigationLink { ProfilesScreen() } label: {
+                        Label(T("Profiles"), systemImage: "person.2").badge(s["profiles"].int)
+                    }
+                } footer: {
+                    Text(T("All profiles go with this account: sign in on another device and the same people appear there, each with their own library, progress and study."))
                 }
                 Section {
                     Toggle(T("Sync by itself"), isOn: Binding(get: { s["auto"].bool }, set: { run(["cmd": "sync_auto", "on": $0]) }))

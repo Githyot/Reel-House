@@ -1,9 +1,11 @@
-//! Sync between devices (the engine is `sync.rs`): the account of the profile in use, the commands of the window, the
-//! run every few minutes and applying what came from the other devices. This file is part of `controller`.
+//! Sync between devices (the engine is `sync.rs`): the app's account (every profile goes with it: the list of profiles
+//! is kept on the account, each profile's things under its own place there), the commands of the window, the run every
+//! few minutes and applying what came from the other devices. This file is part of `controller`.
 //!
 //! What came from elsewhere is written only while nothing shows those lists in a way a reload would break (no video,
 //! no reader, no study review); until then it waits, and is applied at the next minute when the app is free.
 use super::*;
+use crate::profiles;
 use crate::sync::{self, Account, Job, Ledger, Local, Outcome, Server, Session};
 
 /// The places of Preferences > Translators that "Translate with Claude in the chat" switches together: the
@@ -18,7 +20,7 @@ const POLL_SECS: u64 = 300;
 pub struct SyncLive {
     pub server: Server,
     pub account: Option<Account>,
-    /// The profile `account` belongs to ("" before the first load).
+    /// The profile the state was read for (None before the first load).
     pub loaded_for: Option<String>,
     /// "" (free), "signin" or "run".
     pub busy: &'static str,
@@ -36,14 +38,14 @@ impl Core {
         self.profiles.active.clone()
     }
 
-    /// Reads the server and the account of the profile in use (again after a profile switch).
+    /// Reads the server and the account (again after a profile switch: that profile syncs next).
     fn sync_ensure_loaded(&mut self) {
         let p = self.sync_profile();
         if self.sync.loaded_for.as_deref() == Some(p.as_str()) {
             return;
         }
         self.sync.server = Server::load(&self.data_dir);
-        self.sync.account = Account::load(&self.data_dir, &p);
+        self.sync.account = Account::load(&self.data_dir);
         self.sync.loaded_for = Some(p);
         self.sync.last_run = None;
         self.sync.fingerprint = 0;
@@ -51,7 +53,7 @@ impl Core {
         self.sync_share();
     }
 
-    /// Keeps the translator "Claude in the chat" (translate::chat) on the account of the profile in use, and takes back
+    /// Keeps the translator "Claude in the chat" (translate::chat) on the app's account, and takes back
     /// a session it renewed (Supabase gives a new refresh token each time; the old one stops working).
     fn sync_share(&mut self) {
         use crate::translate::chat;
@@ -66,8 +68,7 @@ impl Core {
                 a.access = c.access;
                 a.refresh = c.refresh;
                 a.expires_at = c.expires_at;
-                let (data, p) = (self.data_dir.clone(), self.profiles.active.clone());
-                let _ = a.save(&data, &p);
+                let _ = a.save(&self.data_dir);
             }
             _ => chat::set_cred(Some(mine)),
         }
@@ -105,6 +106,8 @@ impl Core {
         if let Ok(rd) = std::fs::read_dir(self.profile_dir.join(sync::MEDIA_DIR)) {
             s.push_str(&format!("media:{}", rd.count()));
         }
+        // the list of profiles goes with the account: a new name or person is sent soon too
+        s.push_str(&self.profiles.shared_doc().dump());
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         s.hash(&mut h);
@@ -119,7 +122,7 @@ impl Core {
         let (server, account) = if self.sync.loaded_for.as_deref() == Some(p.as_str()) {
             (self.sync.server.clone(), self.sync.account.clone())
         } else {
-            (Server::load(&self.data_dir), Account::load(&self.data_dir, &p))
+            (Server::load(&self.data_dir), Account::load(&self.data_dir))
         };
         let a = account.clone().unwrap_or_default();
         let signed = account.is_some();
@@ -154,10 +157,9 @@ impl Core {
                 s.save(&self.data_dir)?;
                 // another project: the accounts of the old one mean nothing there
                 if s.url != self.sync.server.url && self.sync.account.is_some() {
-                    for p in self.profiles.list.iter().map(|p| p.id.clone()).collect::<Vec<_>>() {
-                        Account::remove(&self.data_dir, &p);
-                    }
+                    Account::remove(&self.data_dir);
                     self.sync.account = None;
+                    self.events.push(Event::Profiles);
                 }
                 self.sync.server = s;
                 self.sync_share();
@@ -170,8 +172,9 @@ impl Core {
                     let (server, access) = (self.sync.server.clone(), a.access.clone());
                     self.spawn(move |_, http| sync::sign_out(&*http, &server, &access));
                 }
-                Account::remove(&self.data_dir, &self.sync_profile());
+                Account::remove(&self.data_dir);
                 self.sync.pending = None;
+                self.events.push(Event::Profiles);
                 self.sync_share();
                 self.sync_note("");
                 Ok(())
@@ -194,7 +197,7 @@ impl Core {
             }
             "sync_auto" | "sync_media" => {
                 let on = j.get("on").as_bool().unwrap_or(true);
-                let (data, p) = (self.data_dir.clone(), self.sync_profile());
+                let data = self.data_dir.clone();
                 match self.sync.account.as_mut() {
                     Some(a) => {
                         if cmd == "sync_auto" {
@@ -202,7 +205,7 @@ impl Core {
                         } else {
                             a.media = on;
                         }
-                        a.save(&data, &p)
+                        a.save(&data)
                     }
                     None => Ok(()),
                 }
@@ -241,19 +244,18 @@ impl Core {
                     a.email = email;
                 }
                 // a new sign-in merges everything again (nothing counts as deleted)
-                Account::remove(&self.data_dir, &profile);
-                if let Err(e) = a.save(&self.data_dir, &profile) {
+                Account::remove(&self.data_dir);
+                if let Err(e) = a.save(&self.data_dir) {
                     self.sync_note(&e);
                     return;
                 }
-                crate::debug::log("sync", &format!("signed in to {} for profile {}", self.sync.server.url, profile));
-                if profile == self.sync_profile() {
-                    self.sync.account = Some(a);
-                    crate::translate::chat::set_cred(None);
-                    self.sync_share();
-                    self.sync_note("");
-                    self.sync_start(true);
-                }
+                crate::debug::log("sync", &format!("signed in to {} (from profile {})", self.sync.server.url, profile));
+                self.sync.account = Some(a);
+                crate::translate::chat::set_cred(None);
+                self.sync_share();
+                self.sync_note("");
+                self.events.push(Event::Profiles);
+                self.sync_start(true);
             }
             Ok(None) => self.sync_note("Account created. Open the e-mail Supabase sent you to confirm it, then sign in here."),
             Err(e) => {
@@ -314,8 +316,19 @@ impl Core {
         self.sync.last_run = Some(std::time::Instant::now());
         let profile = self.sync_profile();
         let dir = Account::dir(&self.data_dir, &profile);
-        let ledger = Ledger::load(&dir);
+        let shared = Account::dir(&self.data_dir, sync::SHARED);
+        let mut ledger = Ledger::load_for(&dir, &a.user_id);
+        // the account's own documents (the list of profiles) are remembered once for every profile
+        ledger.files.retain(|k, _| !k.starts_with('@'));
+        ledger.files.extend(Ledger::load_for(&shared, &a.user_id).files.into_iter().filter(|(k, _)| k.starts_with('@')));
         let mut files = Vec::new();
+        // a device that never synced the list takes the account's names and pictures where both have one
+        let list_mtime = if ledger.files.contains_key(sync::PROFILES_DOC) {
+            std::fs::metadata(self.data_dir.join(profiles::FILE)).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(1)
+        } else {
+            0
+        };
+        files.push(Local { rel: sync::PROFILES_DOC.to_string(), data: Some(sync::render(sync::PROFILES_DOC, &self.profiles.shared_doc())), mtime: list_mtime });
         for rel in sync::DOCS {
             let p = self.profile_dir.join(rel);
             let mtime = std::fs::metadata(&p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
@@ -323,7 +336,8 @@ impl Core {
         }
         let mut bases = HashMap::new();
         for rel in ledger.files.keys() {
-            if let Ok(b) = std::fs::read(sync::base_path(&dir, rel)) {
+            let from = if rel.starts_with('@') { &shared } else { &dir };
+            if let Ok(b) = std::fs::read(sync::base_path(from, rel)) {
                 bases.insert(rel.clone(), b);
             }
         }
@@ -342,7 +356,7 @@ impl Core {
             }
         }
         let _ = std::fs::create_dir_all(&media_dir);
-        let job = Job { server: self.sync.server.clone(), session: a.session(), device: sync::device_name(), files, ledger, bases, media: a.media, media_dir, media_local, now: util::now_unix() };
+        let job = Job { data: self.data_dir.clone(), prefix: sync::remote_prefix(&profile), server: self.sync.server.clone(), session: a.session(), device: sync::device_name(), files, ledger, bases, media: a.media, media_dir, media_local, now: util::now_unix() };
         self.sync.busy = "run";
         if manual {
             self.sync_note("Syncing…");
@@ -362,47 +376,65 @@ impl Core {
 
     pub(super) fn on_sync_run(&mut self, profile: String, r: Result<Outcome, String>) {
         self.sync.busy = "";
-        // the account of the profile the run was for (the person may have switched meanwhile)
+        // the run was for this profile (the person may have switched meanwhile: then nothing of it is kept but the
+        // session, and that profile's next run does it again)
         let mine = profile == self.sync_profile();
-        let mut a = match (mine, self.sync.account.clone()) {
-            (true, Some(a)) => a,
-            _ => match Account::load(&self.data_dir, &profile) {
-                Some(a) => a,
-                None => return,
-            },
-        };
+        let Some(mut a) = self.sync.account.clone() else { return };
         match r {
             Err(e) => {
                 a.last_error = e.clone();
-                let _ = a.save(&self.data_dir, &profile);
-                if mine {
-                    self.sync.account = Some(a);
-                    self.sync_note(&e);
-                }
+                let _ = a.save(&self.data_dir);
+                self.sync.account = Some(a);
+                self.sync_note(&e);
             }
             Ok(out) => {
                 // the session may have been renewed (Supabase gives a new refresh token each time): kept right away
                 a.take_session(&out.session);
-                let _ = a.save(&self.data_dir, &profile);
-                if mine {
-                    self.sync.account = Some(a);
-                    self.sync_share();
-                }
-                let writes = out.files.iter().any(|d| d.write.is_some());
-                if writes && (!mine || !self.sync_idle()) {
-                    if mine {
-                        self.sync.pending = Some((profile, out));
-                        self.sync_note("Waiting to apply what came from your other devices (close the video, the reader or the review).");
-                    } else {
-                        // another profile's files: applied next time that profile syncs (its ledger is left as it was)
-                    }
+                let _ = a.save(&self.data_dir);
+                self.sync.account = Some(a);
+                self.sync_share();
+                if !mine {
+                    self.events.push(Event::Sync);
                     return;
                 }
-                if mine {
-                    self.sync_apply(&profile, out);
+                let writes = out.files.iter().any(|d| d.write.is_some());
+                if writes && !self.sync_idle() {
+                    self.sync.pending = Some((profile, out));
+                    self.sync_note("Waiting to apply what came from your other devices (close the video, the reader or the review).");
+                    return;
                 }
+                self.sync_apply(&profile, out);
             }
         }
+    }
+
+    /// Takes the list of profiles the account brought: new people appear, names and pictures follow, and a profile
+    /// removed on another device is removed here too (its folder goes; the main profile is used if it was in use).
+    /// False when it could not be kept (the next run tries again).
+    fn sync_take_profiles(&mut self, doc: &[u8]) -> bool {
+        let Ok(j) = Json::parse(&String::from_utf8_lossy(doc)) else { return false };
+        let mut next = self.profiles.clone();
+        let gone = next.adopt(&j);
+        if gone.contains(&self.profiles.active) && self.profile_switch(profiles::MAIN).is_err() {
+            return false;
+        }
+        next.active = self.profiles.active.clone();
+        let before = std::mem::replace(&mut self.profiles, next);
+        if let Err(e) = self.profiles.save(&self.data_dir) {
+            crate::debug::log("sync", &format!("could not keep the profiles: {}", e));
+            self.profiles = before;
+            return false;
+        }
+        for p in &self.profiles.list {
+            let _ = std::fs::create_dir_all(profiles::data_dir_of(&self.data_dir, &p.id));
+        }
+        for id in &gone {
+            let _ = profiles::delete_folder(&self.data_dir, id);
+            let _ = std::fs::remove_dir_all(Account::dir(&self.data_dir, id));
+        }
+        crate::debug::log("sync", &format!("profiles from the account: {} ({} removed)", self.profiles.list.len(), gone.len()));
+        self.events.push(Event::Profiles);
+        true
     }
 
     /// Writes what a run brought, keeps the new last-synced state, and shows the lists again when they changed.
@@ -411,10 +443,33 @@ impl Core {
             return;
         }
         self.sync_flush();
+        let user = self.sync.account.as_ref().map(|a| a.user_id.clone()).unwrap_or_default();
         let dir = Account::dir(&self.data_dir, profile);
-        let mut ledger = Ledger::load(&dir);
+        let shared = Account::dir(&self.data_dir, sync::SHARED);
+        let mut ledger = Ledger::load_for(&dir, &user);
+        let mut shared_ledger = Ledger::load_for(&shared, &user);
         let mut wrote = 0usize;
-        for d in &out.files {
+        for d in out.files.iter().filter(|d| d.rel.starts_with('@')) {
+            if d.rel == sync::PROFILES_DOC {
+                if let Some(w) = &d.write {
+                    let now_hash = Some(sync::content_hash(&d.rel, &sync::render(&d.rel, &self.profiles.shared_doc())));
+                    if now_hash != d.read_hash || !self.sync_take_profiles(w) {
+                        continue;
+                    }
+                }
+            }
+            if sync::write_atomic(&sync::base_path(&shared, &d.rel), &d.base).is_ok() {
+                shared_ledger.files.insert(d.rel.clone(), (d.rev, d.hash.clone()));
+            }
+        }
+        if let Err(e) = shared_ledger.save(&shared) {
+            crate::debug::log("sync", &format!("could not keep the sync state: {}", e));
+        }
+        if profile != self.sync_profile() {
+            // the profile in use was removed on another device: this one is the main profile now
+            return;
+        }
+        for d in out.files.iter().filter(|d| !d.rel.starts_with('@')) {
             let path = self.profile_dir.join(&d.rel);
             if let Some(w) = &d.write {
                 let now_hash = std::fs::read(&path).ok().map(|b| sync::content_hash(&d.rel, &b));
@@ -454,7 +509,7 @@ impl Core {
             a.last_ok = util::now_unix();
             a.last_error = out.errors.first().cloned().unwrap_or_default();
             a.last_note = note.clone();
-            let _ = a.save(&self.data_dir, profile);
+            let _ = a.save(&self.data_dir);
         }
         self.sync.fingerprint = self.sync_fingerprint();
         self.sync_note(if out.errors.is_empty() { "Synced." } else { "" });
@@ -472,7 +527,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let c = Core::new_in(dir.clone());
         let a = Account { email: "a@b.c".into(), user_id: "u1".into(), access: "old".into(), refresh: "r1".into(), expires_at: 1, auto: true, media: true, ..Default::default() };
-        a.save(&dir, &c.profiles.active).unwrap();
+        a.save(&dir).unwrap();
         (c, dir)
     }
 
@@ -496,7 +551,7 @@ mod tests {
         let p = c.profiles.active.clone();
         c.on_sync_run(p.clone(), Ok(out));
         assert!(c.watched.contains("tt9:1:2"), "the list in memory follows the file");
-        let acc = Account::load(&dir, &p).unwrap();
+        let acc = Account::load(&dir).unwrap();
         assert_eq!((acc.refresh.as_str(), acc.last_note.as_str()), ("r2", "Sent 0, received 1."));
         let ledger = Ledger::load(&Account::dir(&dir, &p));
         assert_eq!(ledger.files.get("watched.json").map(|x| x.0), Some(3));
@@ -518,11 +573,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The list of profiles the account brought: a new person appears with a folder, a name changed elsewhere follows,
+    /// and one removed elsewhere is removed here (while in use: the main profile is used again).
+    #[test]
+    fn the_account_brings_the_profiles() {
+        let (mut c, dir) = core("profiles");
+        c.sync_ensure_loaded();
+        let gone = c.profile_add("Bia", None, "").unwrap();
+        c.profile_switch(&gone).unwrap();
+        let read = Some(sync::content_hash(sync::PROFILES_DOC, &sync::render(sync::PROFILES_DOC, &c.profiles.shared_doc())));
+        let doc = br#"{"profiles":[{"id":"main","name":"HP","avatar":"preset:3","updated":5},{"id":"pnew","name":"Ana","avatar":"preset:1","created":9}]}"#;
+        let p = c.profiles.active.clone();
+        let session = Session { access: "a".into(), refresh: "r1".into(), expires_at: 99, user_id: "u1".into(), email: String::new() };
+        let out = Outcome { session, files: vec![done(sync::PROFILES_DOC, read, doc, 2)], ..Default::default() };
+        c.on_sync_run(p, Ok(out));
+        let names: Vec<(String, String)> = c.profiles.list.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+        assert_eq!(names, vec![("main".to_string(), "HP".to_string()), ("pnew".to_string(), "Ana".to_string())]);
+        assert_eq!(c.profiles.active, "main");
+        assert!(dir.join("profiles").join("pnew").is_dir());
+        assert!(!dir.join("profiles").join(&gone).exists());
+        assert_eq!(Ledger::load(&Account::dir(&dir, sync::SHARED)).files.get(sync::PROFILES_DOC).map(|x| x.0), Some(2));
+        assert_eq!(c.profiles_json().get("account").str(), "a@b.c");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn signing_out_forgets_the_account() {
         let (mut c, dir) = core("signout");
         c.sync_cmd("sync_sign_out", &Json::Null).unwrap();
-        assert!(Account::load(&dir, &c.profiles.active).is_none());
+        assert!(Account::load(&dir).is_none());
         assert!(!c.sync_json().get("signedIn").as_bool().unwrap());
         let _ = std::fs::remove_dir_all(&dir);
     }

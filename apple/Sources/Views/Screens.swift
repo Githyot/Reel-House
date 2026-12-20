@@ -159,7 +159,7 @@ struct MoreScreen: View {
                         let me = core.profiles["list"].arr.first(where: { $0["active"].bool })
                         HStack(spacing: 12) {
                             ProfileAvatar(preset: me?["preset"].int ?? 0, photo: me?["photo"].str ?? "", size: 32)
-                            Text(me?["name"].text ?? T("Profiles"))
+                            Text(me.map { ProfilesScreen.shownName($0) } ?? T("Profiles"))
                         }
                     }
                 }

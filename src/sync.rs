@@ -79,6 +79,9 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("The address must look like https://xxxx.supabase.co", "O endereço deve ser como https://xxxx.supabase.co", "La dirección debe ser como https://xxxx.supabase.co"),
     ("Paste the publishable (anon) key.", "Cole a chave publishable (anon).", "Pega la clave publishable (anon)."),
     ("Each profile signs in to its own account.", "Cada perfil entra na sua própria conta.", "Cada perfil inicia sesión en su propia cuenta."),
+    ("All profiles go with this account: sign in on another device and the same people appear there, each with their own library, progress and study.", "Todos os perfis ficam ligados a esta conta: entre em outro aparelho e as mesmas pessoas aparecem lá, cada uma com sua biblioteca, progresso e estudo.", "Todos los perfiles van con esta cuenta: inicia sesión en otro dispositivo y aparecen las mismas personas, cada una con su biblioteca, progreso y estudio."),
+    ("Account: %1", "Conta: %1", "Cuenta: %1"),
+    ("Sign in to sync to keep the profiles on every device.", "Entre na sincronização para ter os perfis em todos os aparelhos.", "Inicia sesión en la sincronización para tener los perfiles en todos los dispositivos."),
     ("Waiting to apply what came from your other devices (close the video, the reader or the review).", "Esperando para aplicar o que veio dos outros aparelhos (feche o vídeo, o leitor ou a revisão).", "Esperando para aplicar lo que llegó de tus otros dispositivos (cierra el video, el lector o el repaso)."),
     ("The session ended. Sign in again.", "A sessão terminou. Entre de novo.", "La sesión terminó. Inicia sesión de nuevo."),
     ("The server has no sync table yet. Run the SQL from the guide in Supabase (SQL Editor).", "O servidor ainda não tem a tabela de sincronização. Rode o SQL do guia no Supabase (SQL Editor).", "El servidor aún no tiene la tabla de sincronización. Ejecuta el SQL de la guía en Supabase (SQL Editor)."),
@@ -132,7 +135,9 @@ impl Server {
     }
 }
 
-/// The account a profile is signed in to: `<data>/sync/<profile>/account.json`.
+/// The one account the app is signed in to: `<data>/sync/account.json`. Every profile of the app goes with it: the list
+/// of profiles is kept on the account, and each profile's library, progress and study under its own place there
+/// (`remote_prefix`), so signing in on another device brings the same people with their own things.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Account {
     pub email: String,
@@ -150,13 +155,20 @@ pub struct Account {
     pub last_note: String,
 }
 
+/// The folder of what was last synced for the account itself (the list of profiles), beside the profiles' own.
+pub const SHARED: &str = "_shared";
+
 impl Account {
+    /// The folder of what was last synced for one profile (`SHARED` for the account's own documents).
     pub fn dir(data: &Path, profile: &str) -> PathBuf {
         let safe: String = profile.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
         data.join("sync").join(if safe.is_empty() { "main".to_string() } else { safe })
     }
-    pub fn load(data: &Path, profile: &str) -> Option<Account> {
-        let j = read_json(&Account::dir(data, profile).join("account.json"));
+    pub fn path(data: &Path) -> PathBuf {
+        data.join("sync").join("account.json")
+    }
+    fn read(p: &Path) -> Option<Account> {
+        let j = read_json(p);
         let a = Account {
             email: j.get("email").str(),
             user_id: j.get("user_id").str(),
@@ -175,7 +187,38 @@ impl Account {
             Some(a)
         }
     }
-    pub fn save(&self, data: &Path, profile: &str) -> Result<(), String> {
+    /// The app's account. Versions before 2026-12-20 kept one account per profile (`<data>/sync/<profile>/account.json`):
+    /// the main profile's (or else the first one found) becomes the app's. The main profile keeps what it synced (its
+    /// place on the server did not move); the others merge everything again under their own place.
+    pub fn load(data: &Path) -> Option<Account> {
+        if let Some(a) = Account::read(&Account::path(data)) {
+            return Some(a);
+        }
+        let mut olds: Vec<(String, Account)> = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(data.join("sync")) {
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if let Some(a) = Account::read(&e.path().join("account.json")) {
+                    olds.push((name, a));
+                }
+            }
+        }
+        olds.sort_by_key(|(n, _)| (n != crate::profiles::MAIN, n.clone()));
+        let (_, chosen) = olds.first().cloned()?;
+        if chosen.save(data).is_err() {
+            return Some(chosen);
+        }
+        for (name, a) in &olds {
+            let dir = data.join("sync").join(name);
+            let mut l = Ledger::load(&dir);
+            l.user = if name == crate::profiles::MAIN && a.user_id == chosen.user_id { chosen.user_id.clone() } else { String::new() };
+            let _ = l.save(&dir);
+            let _ = std::fs::remove_file(dir.join("account.json"));
+        }
+        crate::debug::log("sync", &format!("the profiles now share one account ({} found)", olds.len()));
+        Some(chosen)
+    }
+    pub fn save(&self, data: &Path) -> Result<(), String> {
         let j = Json::obj(vec![
             ("email", self.email.as_str().into()),
             ("user_id", self.user_id.as_str().into()),
@@ -188,11 +231,20 @@ impl Account {
             ("last_error", self.last_error.as_str().into()),
             ("last_note", self.last_note.as_str().into()),
         ]);
-        write_atomic(&Account::dir(data, profile).join("account.json"), j.pretty().as_bytes())
+        write_atomic(&Account::path(data), j.pretty().as_bytes())
     }
-    /// Forgets the account of a profile and what was synced (a new sign-in merges everything again).
-    pub fn remove(data: &Path, profile: &str) {
-        let _ = std::fs::remove_dir_all(Account::dir(data, profile));
+    /// Forgets the account and what every profile synced (a new sign-in merges everything again). The server stays.
+    pub fn remove(data: &Path) {
+        if let Ok(rd) = std::fs::read_dir(data.join("sync")) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    let _ = std::fs::remove_dir_all(&p);
+                } else if p != Server::path(data) {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
     }
     pub fn session(&self) -> Session {
         Session { access: self.access.clone(), refresh: self.refresh.clone(), expires_at: self.expires_at, user_id: self.user_id.clone(), email: self.email.clone() }
@@ -214,6 +266,8 @@ impl Account {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ledger {
     pub files: HashMap<String, (i64, String)>,
+    /// The account these were synced with ("" before 2026-12-20): with another account nothing counts as synced.
+    pub user: String,
 }
 
 impl Ledger {
@@ -223,7 +277,16 @@ impl Ledger {
         for (k, v) in j.get("files").entries() {
             files.insert(k.clone(), (v.get("rev").as_i64().unwrap_or(0), v.get("hash").str()));
         }
-        Ledger { files }
+        Ledger { files, user: j.get("user").str() }
+    }
+    /// What was synced for `dir` with the account `user`: nothing when it was with another account.
+    pub fn load_for(dir: &Path, user: &str) -> Ledger {
+        let l = Ledger::load(dir);
+        if l.user == user {
+            l
+        } else {
+            Ledger { files: HashMap::new(), user: user.to_string() }
+        }
     }
     pub fn save(&self, dir: &Path) -> Result<(), String> {
         let mut keys: Vec<&String> = self.files.keys().collect();
@@ -232,7 +295,7 @@ impl Ledger {
             let (rev, hash) = &self.files[k];
             (k.as_str(), Json::obj(vec![("rev", (*rev as f64).into()), ("hash", hash.as_str().into())]))
         });
-        let j = Json::Obj(vec![("files".to_string(), Json::Obj(files.map(|(k, v)| (k.to_string(), v)).collect()))]);
+        let j = Json::Obj(vec![("user".to_string(), Json::Str(self.user.clone())), ("files".to_string(), Json::Obj(files.map(|(k, v)| (k.to_string(), v)).collect()))]);
         write_atomic(&dir.join("state.json"), j.pretty().as_bytes())
     }
 }
@@ -794,8 +857,34 @@ pub struct Local {
     pub mtime: u64,
 }
 
+/// The account's own document with the list of profiles (names and pictures; which one is in use stays on each device).
+/// A `rel` that starts with "@" belongs to the account, not to a profile.
+pub const PROFILES_DOC: &str = "@profiles.json";
+
+/// Where a profile's things are on the server: the main profile at the top (where they were before profiles went with
+/// the account), every other one under "p/<id>/".
+pub fn remote_prefix(profile: &str) -> String {
+    if profile == crate::profiles::MAIN || profile.is_empty() {
+        String::new()
+    } else {
+        format!("p/{}/", profile)
+    }
+}
+
+/// The row of a file on the server: the account's own documents under "a/", a profile's under its prefix.
+pub fn remote_path(prefix: &str, rel: &str) -> String {
+    match rel.strip_prefix('@') {
+        Some(r) => format!("a/{}", r),
+        None => format!("{}{}", prefix, rel),
+    }
+}
+
 /// Everything a run needs, collected on the app's thread.
 pub struct Job {
+    /// The data folder (the profiles' photos are kept in their folders, `profiles::home_of`).
+    pub data: PathBuf,
+    /// `remote_prefix` of the profile in use.
+    pub prefix: String,
     pub server: Server,
     pub session: Session,
     pub device: String,
@@ -856,7 +945,7 @@ pub fn run(http: &dyn Http, job: &Job) -> Result<Outcome, String> {
     let mut rows = api.rows()?;
     let mut out = Outcome { session: session.clone(), ..Default::default() };
     for f in &job.files {
-        match sync_file(&api, job, f, rows.remove(&f.rel)) {
+        match sync_file(&api, job, f, rows.remove(&remote_path(&job.prefix, &f.rel))) {
             Ok(Some((d, sent, got))) => {
                 out.sent += sent as usize;
                 out.received += got as usize;
@@ -872,7 +961,52 @@ pub fn run(http: &dyn Http, job: &Job) -> Result<Outcome, String> {
             out.errors.push(format!("media: {}", e));
         }
     }
+    if let Err(e) = sync_photos(&api, job, &out) {
+        out.errors.push(format!("profile pictures: {}", e));
+    }
     Ok(out)
+}
+
+/// The photos of the profiles (id, file name) a list of profiles names.
+pub fn photos_of(doc: &[u8]) -> Vec<(String, String)> {
+    let j = Json::parse(&String::from_utf8_lossy(doc)).unwrap_or(Json::Null);
+    j.get("profiles")
+        .items()
+        .iter()
+        .map(crate::profiles::Profile::from_json)
+        .filter(|p| crate::profiles::valid_id(&p.id))
+        .filter_map(|p| p.photo_name().map(|n| (p.id.clone(), n.to_string())))
+        .collect()
+}
+
+/// The profiles' own photos: sent when only this device has one, fetched when only the server has it.
+fn sync_photos(api: &Api, job: &Job, out: &Outcome) -> Result<(), String> {
+    let doc = out
+        .files
+        .iter()
+        .find(|d| d.rel == PROFILES_DOC)
+        .map(|d| d.base.clone())
+        .or_else(|| job.files.iter().find(|f| f.rel == PROFILES_DOC).and_then(|f| f.data.clone()))
+        .unwrap_or_default();
+    let photos = photos_of(&doc);
+    if photos.is_empty() {
+        return Ok(());
+    }
+    let remote: HashSet<String> = api.list("a")?.into_iter().map(|(n, _)| n).collect();
+    for (id, name) in photos {
+        let leaf = format!("{}-{}", id, name);
+        let local = crate::profiles::home_of(&job.data, &id).join(&name);
+        let object = format!("{}/a/{}", api.uid, leaf);
+        if local.is_file() {
+            if !remote.contains(&leaf) {
+                let data = std::fs::read(&local).map_err(|e| e.to_string())?;
+                api.put(&object, data, "image/png")?;
+            }
+        } else if remote.contains(&leaf) {
+            write_atomic(&local, &api.fetch(&object)?)?;
+        }
+    }
+    Ok(())
 }
 
 /// One file. Returns what to keep (None: nothing to do) and whether it was sent / received.
@@ -916,7 +1050,7 @@ fn sync_file(api: &Api, job: &Job, f: &Local, mut remote: Option<Row>) -> Result
         let gz = crate::gzip::gzip(&content);
         let name = gz_name(&api.uid, &gz);
         api.put(&name, gz, "application/gzip")?;
-        match api.commit(rel, &name, content.len(), f.mtime.max(1), &job.device, base_rev)? {
+        match api.commit(&remote_path(&job.prefix, rel), &name, content.len(), f.mtime.max(1), &job.device, base_rev)? {
             Some(rev) => {
                 if let Some(old) = remote.as_ref().map(|r| r.blob.clone()).filter(|b| b != &name) {
                     api.delete(&old);
@@ -930,7 +1064,7 @@ fn sync_file(api: &Api, job: &Job, f: &Local, mut remote: Option<Row>) -> Result
                 if !remote.as_ref().map(|r| r.blob == name).unwrap_or(false) {
                     api.delete(&name);
                 }
-                remote = api.row(rel)?;
+                remote = api.row(&remote_path(&job.prefix, rel))?;
             }
         }
     }
@@ -938,7 +1072,8 @@ fn sync_file(api: &Api, job: &Job, f: &Local, mut remote: Option<Row>) -> Result
 }
 
 fn sync_media(api: &Api, job: &Job, out: &mut Outcome) -> Result<(), String> {
-    let remote: HashMap<String, u64> = api.list("m")?.into_iter().filter_map(|(n, s)| unhex(&n).filter(|n| media_name_ok(n)).map(|n| (n, s))).collect();
+    let folder = format!("{}m", job.prefix);
+    let remote: HashMap<String, u64> = api.list(&folder)?.into_iter().filter_map(|(n, s)| unhex(&n).filter(|n| media_name_ok(n)).map(|n| (n, s))).collect();
     let local: HashSet<&str> = job.media_local.iter().map(|(n, _)| n.as_str()).collect();
     let mut budget = MEDIA_PER_RUN;
     for (name, size) in &job.media_local {
@@ -949,7 +1084,7 @@ fn sync_media(api: &Api, job: &Job, out: &mut Outcome) -> Result<(), String> {
             continue;
         }
         let Ok(data) = std::fs::read(job.media_dir.join(name)) else { continue };
-        api.put(&format!("{}/m/{}", api.uid, hex(name)), data, "application/octet-stream")?;
+        api.put(&format!("{}/{}/{}", api.uid, folder, hex(name)), data, "application/octet-stream")?;
         out.media_sent += 1;
         budget -= 1;
     }
@@ -959,7 +1094,7 @@ fn sync_media(api: &Api, job: &Job, out: &mut Outcome) -> Result<(), String> {
         if budget == 0 {
             break;
         }
-        let data = api.fetch(&format!("{}/m/{}", api.uid, hex(name)))?;
+        let data = api.fetch(&format!("{}/{}/{}", api.uid, folder, hex(name)))?;
         write_atomic(&job.media_dir.join(name), &data)?;
         out.media_received += 1;
         budget -= 1;
@@ -1094,7 +1229,7 @@ mod tests {
     }
 
     fn job(files: Vec<Local>, ledger: Ledger, bases: HashMap<String, Vec<u8>>) -> Job {
-        Job { server: server(), session: session(), device: "Linux".into(), files, ledger, bases, media: false, media_dir: PathBuf::new(), media_local: vec![], now: 1000 }
+        Job { data: PathBuf::new(), prefix: String::new(), server: server(), session: session(), device: "Linux".into(), files, ledger, bases, media: false, media_dir: PathBuf::new(), media_local: vec![], now: 1000 }
     }
 
     #[test]
@@ -1163,6 +1298,60 @@ mod tests {
         let mut got = v.strings();
         got.sort();
         assert_eq!(got, vec!["a", "b"]);
+    }
+
+    /// A profile other than the main one keeps its things under "p/<id>/"; the list of profiles under "a/".
+    #[test]
+    fn profiles_have_their_own_place_on_the_account() {
+        assert_eq!(remote_prefix("main"), "");
+        assert_eq!(remote_path(&remote_prefix("pabc"), "study/learn.json"), "p/pabc/study/learn.json");
+        assert_eq!(remote_path(&remote_prefix("pabc"), PROFILES_DOC), "a/profiles.json");
+        let http = Fake::new()
+            .route("GET https://p.supabase.co/rest/v1/rh_sync", 200, r#"[{"path":"library.json","rev":7,"blob":"u1/d/main.gz","changed_at":5}]"#)
+            .route("POST https://p.supabase.co/storage/v1/object/rh-sync/u1/d/", 200, "{}")
+            .route("POST https://p.supabase.co/rest/v1/rpc/rh_sync_commit", 200, "1")
+            .route("POST https://p.supabase.co/rest/v1/rpc/rh_sync_commit", 200, "1");
+        let files = vec![
+            Local { rel: "library.json".into(), data: Some(br#"[{"id":"tt9"}]"#.to_vec()), mtime: 10 },
+            Local { rel: PROFILES_DOC.into(), data: Some(br#"{"profiles":[{"id":"main","name":"HP"},{"id":"pabc","name":"Ana"}]}"#.to_vec()), mtime: 10 },
+        ];
+        let mut j = job(files, Ledger::default(), HashMap::new());
+        j.prefix = remote_prefix("pabc");
+        let out = run(&http, &j).unwrap();
+        // the main profile's library.json on the server is not this profile's: nothing was fetched
+        assert_eq!((out.sent, out.received), (2, 0));
+        let paths: Vec<String> = http
+            .requests()
+            .into_iter()
+            .filter(|r| r.url.ends_with("rh_sync_commit"))
+            .map(|r| Json::parse(&String::from_utf8_lossy(&r.body.unwrap().1)).unwrap().get("p_path").str())
+            .collect();
+        assert_eq!(paths, vec!["p/pabc/library.json", "a/profiles.json"]);
+        assert_eq!(photos_of(br#"{"profiles":[{"id":"pabc","avatar":"file:avatar-1.png"},{"id":"main","avatar":"preset:2"},{"id":"../x","avatar":"file:avatar-2.png"}]}"#), vec![("pabc".to_string(), "avatar-1.png".to_string())]);
+    }
+
+    /// Accounts kept per profile before become the app's one account: the main profile's, keeping what it synced.
+    #[test]
+    fn old_per_profile_accounts_become_one() {
+        let d = std::env::temp_dir().join(format!("rh_sync_acc_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let acc = |u: &str| Account { email: format!("{}@x.y", u), user_id: u.into(), refresh: "r".into(), ..Default::default() };
+        for (p, u) in [("main", "u1"), ("pabc", "u2")] {
+            let dir = Account::dir(&d, p);
+            write_atomic(&dir.join("account.json"), Json::obj(vec![("email", acc(u).email.as_str().into()), ("user_id", u.into()), ("refresh", "r".into())]).pretty().as_bytes()).unwrap();
+            let mut l = Ledger::default();
+            l.files.insert("library.json".into(), (3, "h".into()));
+            l.save(&dir).unwrap();
+        }
+        let a = Account::load(&d).unwrap();
+        assert_eq!(a.user_id, "u1");
+        assert!(Account::path(&d).is_file());
+        assert!(!Account::dir(&d, "main").join("account.json").exists());
+        assert_eq!(Ledger::load_for(&Account::dir(&d, "main"), "u1").files.len(), 1);
+        assert!(Ledger::load_for(&Account::dir(&d, "pabc"), "u1").files.is_empty());
+        Account::remove(&d);
+        assert!(Account::load(&d).is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

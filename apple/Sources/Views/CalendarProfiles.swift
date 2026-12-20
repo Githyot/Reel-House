@@ -138,7 +138,7 @@ struct ProfilesScreen: View {
                         Button { switchTo(pr) } label: {
                             HStack(spacing: 12) {
                                 ProfileAvatar(preset: pr["preset"].int, photo: pr["photo"].str)
-                                Text(pr["name"].str).font(.body.weight(pr["active"].bool ? .semibold : .regular)).lineLimit(1)
+                                Text(ProfilesScreen.shownName(pr)).font(.body.weight(pr["active"].bool ? .semibold : .regular)).lineLimit(1)
                                 Spacer(minLength: 8)
                                 if pr["active"].bool { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
                             }
@@ -168,11 +168,31 @@ struct ProfilesScreen: View {
                     Button { adding = true } label: { Label(T("Add a profile"), systemImage: "person.badge.plus").frame(minHeight: Grid.touch) }
                 }
             }
+            // HP 2026-12-20: the profiles go with the sync account (the list and each one's things are kept there)
+            Section {
+                NavigationLink { SyncScreen() } label: {
+                    if let mail = p["account"].text {
+                        Label(T("Account: %1").replacingOccurrences(of: "%1", with: mail), systemImage: "person.crop.circle.badge.checkmark").lineLimit(1)
+                    } else {
+                        Label(T("Sync between devices"), systemImage: "arrow.triangle.2.circlepath")
+                    }
+                }
+                .frame(minHeight: Grid.touch)
+            } footer: {
+                Text(p["account"].text != nil
+                     ? T("All profiles go with this account: sign in on another device and the same people appear there, each with their own library, progress and study.")
+                     : T("Sign in to sync to keep the profiles on every device."))
+            }
         }
         .navigationTitle(T("Profiles"))
         .task { core.refresh(["profiles"]) }
         .sheet(isPresented: $adding) { ProfileEditor(profile: nil) }
         .sheet(item: Binding(get: { editing.map { IdentifiedJSON(json: $0) } }, set: { editing = $0?.json })) { e in ProfileEditor(profile: e.json) }
+    }
+
+    /// The main profile keeps no name until one is typed: it shows "Main profile" (as Qt's ProfilePopover).
+    static func shownName(_ pr: JSON) -> String {
+        pr["name"].text ?? (pr["main"].bool ? T("Main profile") : T("Profile"))
     }
 
     private func switchTo(_ pr: JSON) {
