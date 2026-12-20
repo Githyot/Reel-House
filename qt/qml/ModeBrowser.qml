@@ -163,7 +163,6 @@ Item {
     // ---- highlights (marks.json, shared with the iPhone): shown on top of the History tab ----
     property var marks: []
     function loadMarks() { marks = (Core.state("marks:map").list || []).filter(function(m) { return (m.kind || "novel") === root.kind }) }
-    onVisibleChanged: if (visible && tab === "history") loadMarks()
     function openMark(m) {
         if (!root.isManga) { win.markChapter = m.chapterId || ""; win.markPlace = m.place !== undefined ? m.place : -1 }
         root.autoRead = m.chapterId || ""
@@ -197,7 +196,12 @@ Item {
         if (isManga) Core.cmd({cmd: "suwayomi_enter"})
         else Core.cmd({cmd: "novel_load_catalog"})
     }
-    onVisibleChanged: if (visible) entered()
+    // one handler only: QML refuses a second onVisibleChanged on the same object ("Property value set multiple times")
+    onVisibleChanged: {
+        if (!visible) return
+        if (tab === "history") loadMarks()
+        entered()
+    }
     // the categories are there from the start, in Images and in Text
     Component.onCompleted: { if (categories.length > 0) catsOpen = true; if (visible) entered() }
 
