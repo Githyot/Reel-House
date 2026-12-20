@@ -109,8 +109,11 @@ final class GridAuditTests: XCTestCase {
         if field.waitForExistence(timeout: 5) {
             field.tap(); field.typeText("naruto")
             if app.keyboards.firstMatch.waitForExistence(timeout: 5) {
-                let ok = app.buttons["keyboard-ok"]
-                if ok.waitForExistence(timeout: 3) { ok.tap() } else { faults.append("KEYBOARD: no OK button above the keyboard") }
+                // HP 2026-12-20: no extra OK bar on a search box (it pushed the bar over the posters); the
+                // keyboard's own key reads OK/Done and searches
+                if app.buttons["keyboard-ok"].exists { faults.append("KEYBOARD: the search box still has the extra OK bar") }
+                let ok = app.keyboards.buttons.matching(NSPredicate(format: "label IN %@", ["OK", "Done", "done", "Concluído", "Listo"])).firstMatch
+                if ok.exists { ok.tap() } else { faults.append("KEYBOARD: the search key is not OK/Done"); app.typeText("\n") }
                 sleep(1)
                 if app.keyboards.firstMatch.exists { faults.append("KEYBOARD: OK did not close the keyboard") }
                 print("GRID: keyboard OK checked")
