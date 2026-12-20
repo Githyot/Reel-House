@@ -249,4 +249,12 @@ jobs:
           python3 -m json.tool apps.json >/dev/null
           gh release upload ios-latest ReelHouse.ipa apps.json --clobber
           echo "$base/ReelHouse.ipa"
-          echo "Repositório para FlareStore/AltStore: $base/apps.json"
+          # FlareStore reads an address on github.com as a GitHub repository (releases only, no icon), so the source the
+          # user pastes lives on raw.githubusercontent.com: apps.json on the "flarestore" branch (one commit, replaced).
+          tmp="$(mktemp -d)" && cp apps.json "$tmp/" && cd "$tmp"
+          git init -q -b flarestore
+          printf '# ReelHouse: repositório do iPhone\n\nCole na FlareStore (Repos > Add Repository):\n\nhttps://raw.githubusercontent.com/%s/flarestore/apps.json\n' "$GH_REPO" > README.md
+          git add . && git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "apps.json ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/$GH_REPO" flarestore
+          echo "Repositório para FlareStore/AltStore: https://raw.githubusercontent.com/$GH_REPO/flarestore/apps.json"
