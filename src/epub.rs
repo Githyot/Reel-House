@@ -590,11 +590,11 @@ fn import_text(file_name: &str, bytes: &[u8], books: &Path, html: bool) -> Resul
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A zip with stored (not compressed) entries.
-    fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn make_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out: Vec<u8> = Vec::new();
         let mut central: Vec<u8> = Vec::new();
         for (name, data) in files {

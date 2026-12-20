@@ -40,6 +40,7 @@ pub const DOCS: &[&str] = &[
     "study/time.json",
     "study/jlab.json",
     "study/knowledge.md",
+    "study/sources.json",
 ];
 /// Study media (pictures, sounds and clips of the cards), relative to the profile folder.
 pub const MEDIA_DIR: &str = "study/media";
@@ -72,6 +73,9 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ("Syncing…", "Sincronizando…", "Sincronizando…"),
     ("Signing in…", "Entrando…", "Iniciando sesión…"),
     ("Synced.", "Sincronizado.", "Sincronizado."),
+    ("Downloading again from AnkiWeb the sounds and pictures of %1…", "Baixando de novo do AnkiWeb os sons e imagens de %1…", "Descargando de nuevo de AnkiWeb los sonidos e imágenes de %1…"),
+    ("Sounds and pictures of %1 downloaded again from AnkiWeb.", "Sons e imagens de %1 baixados de novo do AnkiWeb.", "Sonidos e imágenes de %1 descargados de nuevo de AnkiWeb."),
+    ("Could not download again from AnkiWeb the sounds and pictures of %1: %2", "Não deu para baixar de novo do AnkiWeb os sons e imagens de %1: %2", "No se pudieron descargar de nuevo de AnkiWeb los sonidos e imágenes de %1: %2"),
     ("Account created. Open the e-mail Supabase sent you to confirm it, then sign in here.", "Conta criada. Abra o e-mail que o Supabase enviou para confirmar e depois entre aqui.", "Cuenta creada. Abre el correo que Supabase te envió para confirmarla y luego inicia sesión aquí."),
     ("Set the server first.", "Configure o servidor primeiro.", "Configura el servidor primero."),
     ("Type the e-mail and the password.", "Digite o e-mail e a senha.", "Escribe el correo y la contraseña."),

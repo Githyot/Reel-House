@@ -7,6 +7,7 @@ O Reelhouse pode manter iguais, no PC (Windows/Linux), no Android e no iPhone:
 - estantes de Imagens e Texto (biblioteca, capítulos lidos, histórico) e destaques;
 - coleção de estudo (baralhos, cartas, revisões), progresso do Aprender, tempo de estudo, Jlab e knowledge.md;
 - mídia das cartas (imagens, sons, clipes), se a opção estiver ligada.
+- baralhos do AnkiWeb (botão "Implementar"): as cartas e o progresso vão sempre. Se a mídia do baralho passa de 25 MB, ela não sobe para o Supabase: vai só a relação (`study/sources.json`: id do baralho no AnkiWeb e nomes dos arquivos). No outro aparelho o app baixa o baralho de novo do AnkiWeb e grava só os sons e imagens que faltam; as cartas estudadas ficam como estão. O mesmo acontece depois de restaurar um backup sem mídia.
 
 Ajustes, addons, extensões, logins e tudo de torrent ficam em cada aparelho. Nada disso vai para o servidor.
 

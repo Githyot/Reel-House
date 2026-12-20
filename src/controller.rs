@@ -324,7 +324,10 @@ pub enum Msg {
     SuwayomiDone(String),
     SuwayomiStatus(String),
     SuwayomiUp(Result<crate::suwayomi_host::Host, String>),
-    StudyImported(Result<crate::study::Collection, String>),
+    /// An imported package: the collection read from it and its media (name, bytes).
+    StudyImported(Result<(crate::study::Collection, Vec<(String, u64)>), String>),
+    /// The media of an AnkiWeb deck downloaded again (its id, files written).
+    DeckMediaRestored(u32, Result<usize, String>),
     AnkiWebLogin(Result<(String, String), String>),
     ExtReply(String, String, Result<Json, String>),
     AutocardDone(Result<String, String>),
@@ -2717,9 +2720,12 @@ impl Core {
             Msg::StudyImported(r) => {
                 // a deck added from AnkiWeb's shared decks ends with this import
                 let ok = r.is_ok();
-                self.on_study_imported(r);
-                self.shared_after_import(ok);
+                // the decks that hold cards (a package's empty "Default" is not one of them)
+                let made = r.as_ref().ok().map(|(c, m)| (c.decks.iter().filter(|d| c.cards.iter().any(|x| x.did == d.id)).map(|d| d.name.clone()).collect::<Vec<_>>(), m.clone()));
+                self.on_study_imported(r.map(|x| x.0));
+                self.shared_after_import(ok, made);
             }
+            Msg::DeckMediaRestored(id, r) => self.on_deck_media_restored(id, r),
             Msg::AnkiWebLogin(r) => self.on_ankiweb_login(r),
             Msg::ExtReply(id, hook, r) => self.on_ext_reply(id, hook, r),
             Msg::AutocardDone(r) => self.on_autocard_done(r),
