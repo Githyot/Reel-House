@@ -2289,6 +2289,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Backup saved in iCloud Drive.", "Backup salvo no iCloud Drive.", "Copia guardada en iCloud Drive."),
     ("Backup saved on the iPhone.", "Backup salvo no iPhone.", "Copia guardada en el iPhone."),
     ("Backup saved.", "Backup salvo.", "Copia guardada."),
+    ("Could not keep access to that folder.", "Não foi possível manter o acesso a essa pasta.", "No se pudo mantener el acceso a esa carpeta."),
     ("The backup could not be written there.", "Não foi possível gravar o backup aí.", "No se pudo escribir la copia ahí."),
     ("Send the backup to another device…", "Enviar o backup para outro aparelho…", "Enviar la copia a otro dispositivo…"),
     ("The same file opens in Reelhouse on Windows, Linux, Android and iPhone: Preferences > Backup > Restore a backup.", "O mesmo arquivo abre no Reelhouse para Windows, Linux, Android e iPhone: Preferências > Backup > Restaurar um backup.", "El mismo archivo se abre en Reelhouse para Windows, Linux, Android y iPhone: Preferencias > Copia > Restaurar una copia."),

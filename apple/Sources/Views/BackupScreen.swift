@@ -20,11 +20,18 @@ final class CloudBackup {
     var folderName: String? { resolve()?.lastPathComponent }
     var last: Date? { UserDefaults.standard.object(forKey: lastKey) as? Date }
 
-    func setFolder(_ url: URL) {
-        guard url.startAccessingSecurityScopedResource() else { return }
-        defer { url.stopAccessingSecurityScopedResource() }
-        if let data = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+    /// Keeps access to the folder picked in Files. Gives why it could not, or nil when it is kept.
+    @discardableResult
+    func setFolder(_ url: URL) -> String? {
+        // a folder from the picker is reachable even when this says no (already open): the bookmark decides
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
             UserDefaults.standard.set(data, forKey: bookmarkKey)
+            return nil
+        } catch {
+            return T("Could not keep access to that folder.") + " " + error.localizedDescription
         }
     }
 
@@ -160,7 +167,8 @@ struct BackupScreen: View {
                 Button(cloud.folderName == nil ? T("Choose a folder in iCloud Drive") : T("Change the folder")) {
                     FilesPicker.present(types: [.folder], asCopy: false) { url in
                         guard let url else { return }
-                        cloud.setFolder(url); refresh += 1
+                        if let why = cloud.setFolder(url) { status = why; refresh += 1; return }
+                        refresh += 1
                         busy = true; status = T("Saving the backup…")
                         cloud.backupNow { msg in busy = false; status = msg; refresh += 1 }
                     }
