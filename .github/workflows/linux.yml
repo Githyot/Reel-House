@@ -300,7 +300,8 @@ jobs:
         run: |
           sudo apt-get -y -q install libegl1 libgl1 libxkbcommon0 libfontconfig1 > /dev/null
           python3 -m pip install -q --break-system-packages PySide6-Essentials
-          python3 -I tools/qml_compile_check.py qt/qml/*.qml
+          # no -I: pip put PySide6 in the user site, which -I leaves out
+          python3 tools/qml_compile_check.py qt/qml/*.qml
 
   # Installs the .rpm on a current Fedora and loads the system's libmpv the way the program does (its bundled
   # libraries first), so a bundled library that clashes with the system's fails here, not on the user's machine.
