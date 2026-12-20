@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for a new ReelHouse every few hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=3h
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

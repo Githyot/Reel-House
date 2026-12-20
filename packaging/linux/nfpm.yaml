@@ -7,7 +7,8 @@ name: reelhouse
 arch: amd64
 platform: linux
 version: ${RH_VERSION}
-release: 1
+# the build number (GITHUB_RUN_NUMBER), so each build of the same version is still newer for dnf
+release: ${RH_RELEASE}
 section: video
 priority: optional
 maintainer: Githyot <117548028+Githyot@users.noreply.github.com>
@@ -36,6 +37,22 @@ contents:
     dst: /usr/share/icons/hicolor/scalable/apps/reelhouse.svg
   - src: ./LICENSE
     dst: /usr/share/doc/reelhouse/LICENSE
+  # Fedora updates: the dnf repository and a timer that installs each new version (packaging/linux/reelhouse.repo)
+  - src: ./packaging/linux/reelhouse.repo
+    dst: /etc/yum.repos.d/reelhouse.repo
+    type: config|noreplace
+    packager: rpm
+  - src: ./packaging/linux/reelhouse-update
+    dst: /usr/libexec/reelhouse-update
+    file_info:
+      mode: 0755
+    packager: rpm
+  - src: ./packaging/linux/reelhouse-update.service
+    dst: /usr/lib/systemd/system/reelhouse-update.service
+    packager: rpm
+  - src: ./packaging/linux/reelhouse-update.timer
+    dst: /usr/lib/systemd/system/reelhouse-update.timer
+    packager: rpm
 
 # What the bundled Qt and the player take from the system: what linuxdeploy leaves out of AppDir on purpose, and the
 # libraries linux.yml removes after it (GLib, D-Bus, PulseAudio, systemd, compression, Kerberos), because the system's
@@ -85,6 +102,10 @@ overrides:
       - libxcomposite1
       - libxdamage1
   rpm:
+    scripts:
+      postinstall: ./packaging/linux/rpm-postinstall.sh
+      preremove: ./packaging/linux/rpm-preremove.sh
+      postremove: ./packaging/linux/rpm-postremove.sh
     depends:
       - libmpv.so.2()(64bit)
       - libGL.so.1()(64bit)

@@ -8,7 +8,8 @@
 //!   folder), puts the old files back if the copy fails, and opens the app again.
 //! - Linux (.rpm / .deb): the changed files of the release's .zip are copied over /opt/reelhouse (pkexec asks for
 //!   the password once); without that zip, or without pkexec, the whole package is installed with `pkexec dnf` /
-//!   `pkexec apt-get`, and as a last resort it is opened with the system installer.
+//!   `pkexec apt-get`, and as a last resort it is opened with the system installer. An .rpm that brought the
+//!   ReelHouse dnf repository (`fedora_repo`) is updated with `pkexec dnf upgrade reelhouse` instead.
 //! - Android: the APK is put together (update_delta.rs) or downloaded and handed to the system installer.
 //! - macOS and iOS: the release page opens.
 //!
@@ -547,7 +548,18 @@ pub fn linux_root_command(what: &LinuxInstall) -> Option<String> {
             }
         }
         LinuxInstall::Package { file, rpm: false } => Some(format!("apt-get install -y {}", q(file))),
+        LinuxInstall::Dnf => Some("dnf -y upgrade --refresh reelhouse".into()),
     }
+}
+
+/// The ReelHouse repository for dnf that the .rpm installs (packaging/linux/reelhouse.repo). With it the package is
+/// updated by Fedora itself: `dnf upgrade`, GNOME Software and the package's own daily timer
+/// (reelhouse-update.timer), so the app never copies files over /opt/reelhouse behind rpm's back.
+pub const FEDORA_REPO_FILE: &str = "/etc/yum.repos.d/reelhouse.repo";
+
+/// `true` when the app was installed from the .rpm that brings the dnf repository.
+pub fn fedora_repo() -> bool {
+    cfg!(target_os = "linux") && Path::new(FEDORA_REPO_FILE).exists()
 }
 
 /// What a Linux update installs.
@@ -557,6 +569,8 @@ pub enum LinuxInstall {
     Files { stage: PathBuf, install: PathBuf },
     /// A whole .rpm / .deb.
     Package { file: PathBuf, rpm: bool },
+    /// The newest package of the ReelHouse dnf repository (`fedora_repo`): nothing to download first.
+    Dnf,
 }
 
 /// Runs a Linux update as root through pkexec (the system asks for the password). `wait`: wait for the end (the
@@ -708,6 +722,7 @@ mod tests {
         assert!(c.starts_with("cp -r --remove-destination '/tmp/it'\\''s'/. '/opt/reelhouse'/"), "{}", c);
         let deb = linux_root_command(&LinuxInstall::Package { file: PathBuf::from("/tmp/a.deb"), rpm: false }).unwrap();
         assert_eq!(deb, "apt-get install -y '/tmp/a.deb'");
+        assert_eq!(linux_root_command(&LinuxInstall::Dnf).unwrap(), "dnf -y upgrade --refresh reelhouse");
     }
 
     #[test]
