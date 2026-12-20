@@ -146,23 +146,25 @@ final class CloudBackup {
 }
 
 struct BackupScreen: View {
-    @State private var picking: PickKind?
-    @State private var choosingBackup = false
     @State private var status = ""
     @State private var busy = false
     @State private var refresh = 0
-    @State private var sharing: SharedFile?
     @AppStorage("cloudBackupEvery") private var every = 24
     @AppStorage("cloudBackupKeep") private var keepN = 10
     private let cloud = CloudBackup.shared
-
-    enum PickKind: Identifiable { case folder; var id: Int { 0 } }
 
     var body: some View {
         List {
             Section {
                 LabeledContent(T("iCloud Drive folder"), value: cloud.folderName ?? T("Not chosen"))
-                Button(cloud.folderName == nil ? T("Choose a folder in iCloud Drive") : T("Change the folder")) { picking = .folder }
+                Button(cloud.folderName == nil ? T("Choose a folder in iCloud Drive") : T("Change the folder")) {
+                    FilesPicker.present(types: [.folder], asCopy: false) { url in
+                        guard let url else { return }
+                        cloud.setFolder(url); refresh += 1
+                        busy = true; status = T("Saving the backup…")
+                        cloud.backupNow { msg in busy = false; status = msg; refresh += 1 }
+                    }
+                }
                 if cloud.folderName != nil {
                     Button(T("Stop copying to iCloud"), role: .destructive) { cloud.forget(); refresh += 1 }
                 }
@@ -187,13 +189,21 @@ struct BackupScreen: View {
                     HStack { Label(T("Back up now"), systemImage: "icloud.and.arrow.up"); Spacer(); if busy { ProgressView() } }
                 }
                 .disabled(busy)
-                Button { choosingBackup = true } label: { Label(T("Restore a backup…"), systemImage: "icloud.and.arrow.down") }
+                Button {
+                    // a copy of the file is handed over (Files downloads one that is only in iCloud first); any file
+                    // can be picked, as a backup sent from a PC or an Android phone may have lost its type on the way
+                    FilesPicker.present(types: [UTType(exportedAs: "app.reelhouse.backup"), .data, .item], asCopy: true) { url in
+                        guard let url else { return }
+                        busy = true; status = T("Restoring…")
+                        cloud.restore(url) { msg in busy = false; status = msg }
+                    }
+                } label: { Label(T("Restore a backup…"), systemImage: "icloud.and.arrow.down") }
                 // to a PC or an Android phone (AirDrop, Mail, Drive, Files…): the same file restores there
                 Button {
                     busy = true; status = T("Saving the backup…")
                     cloud.write { file in
                         busy = false
-                        if let file { status = ""; sharing = SharedFile(url: file) } else { status = T("The backup could not be saved.") }
+                        if let file { status = ""; FilesPicker.share(file) } else { status = T("The backup could not be saved.") }
                     }
                 } label: { Label(T("Send the backup to another device…"), systemImage: "square.and.arrow.up") }
                 .disabled(busy)
@@ -208,61 +218,55 @@ struct BackupScreen: View {
         }
         .id(refresh)
         .navigationTitle(T("Backup and iCloud"))
-        .sheet(item: $sharing) { ShareSheet(items: [$0.url]).ignoresSafeArea() }
-        .sheet(item: $picking) { _ in
-            // the folder for the copies (the backup file to restore is chosen with fileImporter below)
-            DocumentPicker(types: [.folder]) { url in
-                picking = nil
-                guard let url else { return }
-                cloud.setFolder(url); refresh += 1
-                busy = true; status = T("Saving the backup…")
-                cloud.backupNow { msg in busy = false; status = msg; refresh += 1 }
-            }
-            .ignoresSafeArea()
-        }
-        // any file can be picked (a backup copied from a PC or an Android phone may have lost its type on the way);
-        // the core says when it is not a backup
-        .fileImporter(isPresented: $choosingBackup, allowedContentTypes: [UTType(exportedAs: "app.reelhouse.backup"), .item]) { result in
-            guard case .success(let url) = result else { return }
-            busy = true; status = T("Restoring…")
-            cloud.restore(url) { msg in busy = false; status = msg }
-        }
     }
 }
 
-/// Apple's Files picker (iCloud Drive and the rest), for a folder or a file.
-struct DocumentPicker: UIViewControllerRepresentable {
-    let types: [UTType]
-    let done: (URL?) -> Void
+/// Apple's Files picker and share sheet, presented by UIKit over whatever is on screen. The SwiftUI ways
+/// (`.fileImporter`, a `.sheet` holding the picker) stacked on this screen and the picked backup never came back
+/// (HP's recording, 2026-12-20: tapping a .rhb did nothing).
+@MainActor
+enum FilesPicker {
+    private static var delegate: Delegate?
 
-    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
-        p.delegate = context.coordinator
+    static func present(types: [UTType], asCopy: Bool, done: @escaping @MainActor (URL?) -> Void) {
+        let p = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: asCopy)
         p.allowsMultipleSelection = false
-        return p
+        let d = Delegate { url in
+            delegate = nil
+            done(url)
+        }
+        delegate = d
+        p.delegate = d
+        top()?.present(p, animated: true)
     }
 
-    func updateUIViewController(_ vc: UIDocumentPickerViewController, context: Context) {}
-
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let done: (URL?) -> Void
-        init(done: @escaping (URL?) -> Void) { self.done = done }
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls.first) }
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done(nil) }
+    static func share(_ file: URL) {
+        let vc = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        if let top = top() {
+            // iPad: the sheet needs an anchor
+            vc.popoverPresentationController?.sourceView = top.view
+            vc.popoverPresentationController?.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1)
+            top.present(vc, animated: true)
+        }
     }
-}
 
-/// A file handed to the share sheet.
-struct SharedFile: Identifiable {
-    let url: URL
-    var id: String { url.path }
-}
+    private static func top() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        var vc = window?.rootViewController
+        while let next = vc?.presentedViewController, !next.isBeingDismissed { vc = next }
+        return vc
+    }
 
-/// The system share sheet (AirDrop, Mail, Files, Drive…) for a backup file.
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
-    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+    private final class Delegate: NSObject, UIDocumentPickerDelegate {
+        let done: @MainActor (URL?) -> Void
+        init(done: @escaping @MainActor (URL?) -> Void) { self.done = done }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            let url = urls.first
+            Task { @MainActor in done(url) }
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            Task { @MainActor in done(nil) }
+        }
+    }
 }
