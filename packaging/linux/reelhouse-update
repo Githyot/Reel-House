@@ -1,0 +1,9 @@
+#!/bin/sh
+# Installs the newest ReelHouse from its dnf repository (/etc/yum.repos.d/reelhouse.repo). Run as root by
+# reelhouse-update.timer; only the reelhouse package (and what it needs) is upgraded. While the app is open nothing
+# is replaced under it: the timer tries again later.
+if pgrep -x reelhouse-qt >/dev/null 2>&1; then
+    echo "ReelHouse is open: the update waits for the next run."
+    exit 0
+fi
+exec dnf -y upgrade --refresh reelhouse

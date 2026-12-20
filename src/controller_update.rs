@@ -122,7 +122,8 @@ impl Core {
                         self.update.found = f.update(&updater::current_version()).cloned();
                         self.update.state = if self.update.found.is_some() { "available".into() } else { "current".into() };
                         if auto && self.update.found.is_some() {
-                            if self.settings.general.update_auto && Platform::this().installs_alone() {
+                            // from the dnf repository the package's daily timer (reelhouse-update.timer) installs it
+                            if self.settings.general.update_auto && Platform::this().installs_alone() && !updater::fedora_repo() {
                                 self.update_info();
                                 self.update_download(true);
                                 return;
@@ -182,6 +183,8 @@ impl Core {
                         if let Some(Ready::Linux(LinuxInstall::Package { file, rpm })) = &self.update.ready {
                             let _ = updater::open_with_system(file);
                             self.update.note = format!("{}\n{}", file.display(), updater::linux_command(file, *rpm));
+                        } else if let Some(Ready::Linux(LinuxInstall::Dnf)) = &self.update.ready {
+                            self.update.note = "sudo dnf upgrade --refresh reelhouse".into();
                         }
                     }
                 }
@@ -437,6 +440,10 @@ fn prepare_windows(job: &Job, data: &Path) -> Result<Prepared, String> {
 
 /// Linux: the changed files of the release's zip when the app runs from /opt/reelhouse, else the whole package.
 fn prepare_linux(job: &Job, rpm: bool) -> Result<Prepared, String> {
+    // installed from the ReelHouse dnf repository: dnf brings the new package (the release workflow publishes it there)
+    if rpm && updater::fedora_repo() {
+        return Ok(Prepared { ready: Ready::Linux(LinuxInstall::Dnf), downloaded: 0, full: 0 });
+    }
     let pkg = job.rel.asset_for(Platform::Linux(rpm)).cloned();
     let zip = Platform::Linux(rpm).folder_zip().and_then(|z| job.rel.asset_named(z)).cloned();
     if let (Some(install), Some(zip)) = (updater::linux_install_dir(), zip.as_ref()) {
