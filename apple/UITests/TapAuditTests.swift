@@ -31,7 +31,12 @@ final class TapAuditTests: XCTestCase {
         }
         sleep(1)
         // an empty search box keeps its key grey (nothing to search): a tap outside the box closes the keyboard
-        if app.keyboards.firstMatch.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap(); sleep(1) }
+        // and the round X beside the search bar (iOS 26) leaves the search with its keyboard
+        if app.keyboards.firstMatch.exists {
+            let x = app.buttons.matching(named(["Close", "Fechar", "Cerrar", "Cancel", "Cancelar"])).firstMatch
+            if x.exists && x.isHittable { x.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
+            sleep(1)
+        }
     }
 
 
