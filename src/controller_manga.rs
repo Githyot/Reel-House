@@ -535,6 +535,7 @@ impl Core {
         let file = self.data_dir.join("extensions-installed.json");
         if self.restore_exts {
             self.restore_exts = false;
+            let _ = std::fs::remove_file(self.data_dir.join(crate::backup::EXTS_PENDING));
             let want: Vec<String> = std::fs::read_to_string(&file).ok().and_then(|t| crate::json::Json::parse(&t).ok()).map(|j| j.strings()).unwrap_or_default();
             let todo: Vec<String> = self.suwayomi_exts.iter().filter(|e| !e.installed && want.contains(&e.pkg)).map(|e| e.pkg.clone()).collect();
             if !todo.is_empty() {

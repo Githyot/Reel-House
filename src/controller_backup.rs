@@ -162,6 +162,8 @@ impl Core {
                 self.novel_installed = Core::load_novels(&dir, &dir).1;
                 // the manga extensions of the backup: installed again when the extension server lists them
                 self.restore_exts = true;
+                // remembered on disk: the restore asks for a restart, and the extension host may only be up after it
+                let _ = std::fs::write(dir.join(backup::EXTS_PENDING), b"1");
                 self.suwayomi_list_exts();
                 self.events.push(Event::NovelPlugins);
                 // the profiles of the backup, and every list of the one that was in use when it was made (library,
@@ -692,5 +694,47 @@ mod tests {
         assert_eq!((b.general.theme.as_str(), b.general.ui_scale), ("windows", 130));
         assert_eq!(b.general.voice_mic, "Phone mic");
         assert_eq!(b.general.torrent_dir, "");
+    }
+
+    /// HP 2026-12-20: "as fontes estão indo para os backups?" The sources of every mode go along: stream addons,
+    /// the manga and novel repositories, the novel plugins, pinned/default sources and the list of installed manga
+    /// extensions (installed again after the restart), also from a phone to a PC.
+    #[test]
+    fn the_sources_go_with_a_backup_to_another_system() {
+        let a = std::env::temp_dir().join(format!("rh-src-a-{}", std::process::id()));
+        let b = std::env::temp_dir().join(format!("rh-src-b-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(a.join("plugins")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let mut s = Settings::default();
+        s.addons = vec![crate::settings::AddonEntry::new("https://addon.example/manifest.json")];
+        s.general.images_repo = "https://repo.example/index.min.json".into();
+        s.general.suwayomi_repos = vec!["https://repo.example/index.min.json".into()];
+        s.general.text_repo = "https://novels.example/plugins.min.json".into();
+        s.general.manga_pins = vec!["123".into()];
+        s.general.manga_default = "123".into();
+        s.save(&a).unwrap();
+        std::fs::write(a.join("plugins").join("site.js"), b"module.exports={}").unwrap();
+        std::fs::write(a.join("extensions-installed.json"), b"[\"eu.kanade.tachiyomi.extension.pt.x\"]").unwrap();
+        std::fs::write(a.join(backup::EXTS_PENDING), b"1").unwrap();
+        let f = a.join("backups").join("phone.rhb");
+        backup::write_backup(&a, &f, &[], 100, backup::Options::default()).unwrap();
+        backup::restore(&b, &f).unwrap();
+
+        let mut got = Settings::load(&b);
+        keep_device_settings(&mut got, &Settings::default(), "ios", "windows");
+        assert_eq!(got.addons.len(), 1);
+        assert_eq!(got.addons[0].url, "https://addon.example/manifest.json");
+        assert_eq!(got.general.images_repo, "https://repo.example/index.min.json");
+        assert_eq!(got.general.suwayomi_repos, vec!["https://repo.example/index.min.json".to_string()]);
+        assert_eq!(got.general.text_repo, "https://novels.example/plugins.min.json");
+        assert_eq!((got.general.manga_pins.clone(), got.general.manga_default.as_str()), (vec!["123".to_string()], "123"));
+        assert!(b.join("plugins/site.js").is_file());
+        assert!(std::fs::read_to_string(b.join("extensions-installed.json")).unwrap().contains("pt.x"));
+        // the "install them again" mark of the old device never travels
+        assert!(!b.join(backup::EXTS_PENDING).exists());
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
     }
 }

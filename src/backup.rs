@@ -25,6 +25,9 @@ pub const LEGACY_EXT: &str = ".proto.gz";
 pub const PREFIX: &str = "reelhouse-backup-";
 /// Copies made just before a restore, in case the restored one was the wrong one.
 pub const BEFORE_RESTORE: &str = "reelhouse-before-restore-";
+/// In the data folder after a restore, until the manga extensions of `extensions-installed.json` are installed again
+/// (the extension server or host may only answer after the restart the restore asks for). Never in a backup.
+pub const EXTS_PENDING: &str = "extensions-restore.pending";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -512,7 +515,7 @@ pub fn image_file(url: &str) -> String {
 fn skip_file(name: &str) -> bool {
     let l = name.to_ascii_lowercase();
     // IP protection's choice holds a WireGuard private key or a proxy password: never in a backup (online copies)
-    if l == "privacy.json" {
+    if l == "privacy.json" || l == EXTS_PENDING {
         return true;
     }
     [".tmp", ".part", ".log", ".pid", ".lock", EXT, LEGACY_EXT, ".crdownload"].iter().any(|e| l.ends_with(e)) || l.starts_with("crash-") || l.starts_with('~')
