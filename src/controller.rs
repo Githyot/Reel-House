@@ -1834,7 +1834,8 @@ impl Core {
             dl_pick: None,
             dl_gen: 0,
             backup_busy: false,
-            restore_exts: false,
+            // a restore asked for the manga extensions of the backup (kept across the restart it asks for)
+            restore_exts: data_dir2.join(crate::backup::EXTS_PENDING).is_file(),
             sources_asked: None,
             cloud: crate::cloud::Live::default(),
             update: UpdateLive::default(),
