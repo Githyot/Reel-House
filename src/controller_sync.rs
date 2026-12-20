@@ -74,6 +74,10 @@ impl Core {
         }
     }
 
+    pub(super) fn sync_note_pub(&mut self, text: &str) {
+        self.sync_note(text);
+    }
+
     fn sync_note(&mut self, text: &str) {
         self.sync.status = text.to_string();
         self.events.push(Event::Sync);
@@ -269,6 +273,7 @@ impl Core {
     pub fn sync_tick(&mut self) {
         self.sync_ensure_loaded();
         self.sync_share();
+        self.deck_media_tick();
         if self.sync.pending.is_some() {
             if self.sync_idle() {
                 if let Some((p, out)) = self.sync.pending.take() {
@@ -343,12 +348,14 @@ impl Core {
         }
         let media_dir = self.profile_dir.join(sync::MEDIA_DIR);
         let mut media_local = Vec::new();
+        // the media of heavy AnkiWeb decks travel as the relation in study/sources.json (downloaded again from AnkiWeb)
+        let relation_only = crate::decksource::relation_only_media(&crate::decksource::load(&self.profile_dir));
         if a.media {
             if let Ok(rd) = std::fs::read_dir(&media_dir) {
                 for e in rd.flatten() {
                     if let Ok(m) = e.metadata() {
                         let n = e.file_name().to_string_lossy().into_owned();
-                        if m.is_file() && !n.ends_with(".sync-tmp") && !n.ends_with(".tmp") {
+                        if m.is_file() && !n.ends_with(".sync-tmp") && !n.ends_with(".tmp") && !relation_only.contains(&n) {
                             media_local.push((n, m.len()));
                         }
                     }

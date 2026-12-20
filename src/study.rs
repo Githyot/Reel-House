@@ -1517,6 +1517,48 @@ pub struct Imported {
     pub cards: usize,
     /// notes and cards changed (pulling from AnkiWeb)
     pub updated: usize,
+    /// The media files of the package written to the study folder: (name, bytes).
+    pub media: Vec<(String, u64)>,
+}
+
+/// The (stored number, file name) pairs of a package's media.
+fn apkg_media_map(zip: &Zip) -> Vec<(String, String)> {
+    let Ok(raw) = zip.read("media") else { return Vec::new() };
+    let raw = crate::ankiweb::decompress(&raw).unwrap_or(raw);
+    match std::str::from_utf8(&raw).ok().and_then(|t| Json::parse(t).ok()) {
+        Some(map) => map.entries().iter().filter_map(|(k, v)| v.as_str().map(|n| (k.to_string(), n.to_string()))).collect(),
+        None => media_entries_pb(&raw).into_iter().enumerate().map(|(i, n)| (i.to_string(), n)).collect(),
+    }
+}
+
+/// Writes the media of a package to the study folder (with `only`, just those names) and gives (name, bytes) of
+/// each written. The map is JSON "0" -> "file.jpg", the files stored under their numbers; packages of newer Anki
+/// versions keep it as protobuf (MediaEntries) and every file zstd-compressed: both are read, so the sounds of such
+/// decks are not lost.
+fn write_apkg_media(zip: &Zip, data: &Path, only: Option<&std::collections::HashSet<String>>) -> Vec<(String, u64)> {
+    let md = media_dir(data);
+    let _ = std::fs::create_dir_all(&md);
+    let mut out = Vec::new();
+    for (num, name) in apkg_media_map(zip) {
+        if !crate::util::safe_media_name(&name) || only.map(|o| !o.contains(&name)).unwrap_or(false) {
+            continue;
+        }
+        if let Ok(b) = zip.read(&num) {
+            let b = crate::ankiweb::decompress(&b).unwrap_or(b);
+            let tmp = md.join(format!("{}.tmp", name));
+            if std::fs::write(&tmp, &b).is_ok() && std::fs::rename(&tmp, md.join(&name)).is_ok() {
+                out.push((name, b.len() as u64));
+            }
+        }
+    }
+    out
+}
+
+/// Writes only the media of a package (the collection is not touched): `only` the names given, or all of them.
+/// Used to bring back the sounds and pictures of an AnkiWeb deck whose cards (and their progress) came by sync.
+pub fn restore_apkg_media(bytes: &[u8], data: &Path, only: Option<&std::collections::HashSet<String>>) -> Result<Vec<(String, u64)>, String> {
+    let zip = Zip::open(bytes).map_err(|_| "This is not an Anki package (.apkg).".to_string())?;
+    Ok(write_apkg_media(&zip, data, only))
 }
 
 fn field_list(m: &Json) -> Vec<String> {
@@ -1538,28 +1580,8 @@ pub fn import_apkg(col: &mut Collection, bytes: &[u8], data: &Path) -> Result<Im
         });
     };
     let dbbytes = zip.read(dbname)?;
-    let out = import_db(col, &dbbytes, false)?;
-    // media: a JSON map "0" -> "file.jpg", the files stored under their numbers. Packages of newer Anki versions
-    // keep the map as protobuf (MediaEntries) and every file zstd-compressed: both are read too, so the sounds of
-    // such decks are not lost (Replay did nothing for them).
-    if let Ok(raw) = zip.read("media") {
-        let raw = crate::ankiweb::decompress(&raw).unwrap_or(raw);
-        let names: Vec<(String, String)> = match std::str::from_utf8(&raw).ok().and_then(|t| Json::parse(t).ok()) {
-            Some(map) => map.entries().iter().filter_map(|(k, v)| v.as_str().map(|n| (k.to_string(), n.to_string()))).collect(),
-            None => media_entries_pb(&raw).into_iter().enumerate().map(|(i, n)| (i.to_string(), n)).collect(),
-        };
-        let md = media_dir(data);
-        let _ = std::fs::create_dir_all(&md);
-        for (num, name) in names {
-            if !crate::util::safe_media_name(&name) {
-                continue;
-            }
-            if let Ok(b) = zip.read(&num) {
-                let b = crate::ankiweb::decompress(&b).unwrap_or(b);
-                let _ = std::fs::write(md.join(&name), b);
-            }
-        }
-    }
+    let mut out = import_db(col, &dbbytes, false)?;
+    out.media = write_apkg_media(&zip, data, None);
     if out.cards == 0 && out.notes == 0 {
         return Err("Nothing new in this package (it may be already imported).".into());
     }
@@ -1651,7 +1673,7 @@ pub fn import_db(col: &mut Collection, dbbytes: &[u8], update: bool) -> Result<I
 /// Adds a collection read by `parse_db` to `col` (see `import_db`).
 pub fn merge_db(col: &mut Collection, db: &AnkiDb, update: bool) -> Imported {
     let (crt_day, models_j, decks_j) = (db.crt_day, &db.models, &db.decks);
-    let mut out = Imported { decks: 0, notes: 0, cards: 0, updated: 0 };
+    let mut out = Imported { decks: 0, notes: 0, cards: 0, updated: 0, media: Vec::new() };
     for (k, d) in decks_j.entries() {
         let id: i64 = k.parse().unwrap_or(0);
         let name = d.get("name").str();
@@ -1907,6 +1929,30 @@ mod tests {
         let back = Collection::load(&tmp);
         assert_eq!(back.cards.len(), 3300);
         assert!(tmp.join("study/media/pic.png").exists());
+    }
+
+    #[test]
+    fn restores_only_the_missing_media_of_a_package() {
+        let tmp = std::env::temp_dir().join(format!("rh_study_restore_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let md = media_dir(&tmp);
+        std::fs::create_dir_all(&md).unwrap();
+        std::fs::write(md.join("a.mp3"), b"mine").unwrap();
+        let map = br#"{"0":"a.mp3","1":"b.jpg","2":"../evil"}"#;
+        let pkg = crate::epub::tests::make_zip(&[("media", map), ("0", b"AAAA"), ("1", b"BB"), ("2", b"x")]);
+        // only what is missing: a.mp3 stays as it was, the unsafe name is never written
+        let only: std::collections::HashSet<String> = ["b.jpg".to_string(), "../evil".to_string()].into_iter().collect();
+        let w = restore_apkg_media(&pkg, &tmp, Some(&only)).unwrap();
+        assert_eq!(w, vec![("b.jpg".to_string(), 2)]);
+        assert_eq!(std::fs::read(md.join("a.mp3")).unwrap(), b"mine");
+        assert_eq!(std::fs::read(md.join("b.jpg")).unwrap(), b"BB");
+        assert!(!tmp.join("study/evil").exists());
+        // everything, and nothing left behind as .tmp
+        let w = restore_apkg_media(&pkg, &tmp, None).unwrap();
+        assert_eq!(w.len(), 2);
+        assert!(std::fs::read_dir(&md).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".tmp")));
+        assert!(restore_apkg_media(b"not a zip", &tmp, None).is_err());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
 

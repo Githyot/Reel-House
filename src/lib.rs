@@ -64,6 +64,7 @@ pub mod richtext;
 pub mod settings;
 pub mod sitepass;
 pub mod sqlite;
+pub mod decksource;
 pub mod study;
 pub mod skipdb;
 pub mod streamlang;

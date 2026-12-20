@@ -281,7 +281,7 @@ impl Core {
         self.spawn(move |tx, _| {
             let r = std::fs::read(&path).map_err(|e| format!("Could not read the file: {}", e)).and_then(|bytes| {
                 let mut fresh = Collection::default();
-                study::import_apkg(&mut fresh, &bytes, &data).map(|_| fresh)
+                study::import_apkg(&mut fresh, &bytes, &data).map(|i| (fresh, i.media))
             });
             send(tx, Msg::StudyImported(r));
         });

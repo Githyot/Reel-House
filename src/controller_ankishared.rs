@@ -49,7 +49,13 @@ pub struct SharedState {
     pub info_error: String,
     info_gen: u64,
     pub dl: Option<SharedDl>,
+    /// The AnkiWeb deck whose media are being downloaded again (id, title), and the decks tried in this run.
+    pub restoring: Option<(u32, String)>,
+    pub restore_tried: std::collections::HashSet<u32>,
 }
+
+/// What an import made: the names of the decks with cards, and the media written (name, bytes).
+pub type ImportMade = (Vec<String>, Vec<(String, u64)>);
 
 fn n(v: f64) -> Json {
     Json::Num(v)
@@ -197,15 +203,78 @@ impl Core {
         self.events.push(Event::Study);
     }
 
-    /// Called after every import of a package: ends the add in progress, with a banner when it worked.
-    pub(super) fn shared_after_import(&mut self, ok: bool) {
+    /// Called after every import of a package: ends the add in progress, with a banner when it worked. A shared deck
+    /// is remembered in `study/sources.json` (`made`: the deck names and media of the package), so sync can send its
+    /// heavy media as a relation only and another device downloads them again from AnkiWeb.
+    pub(super) fn shared_after_import(&mut self, ok: bool, made: Option<ImportMade>) {
         let Some(d) = self.shared.dl.take_if(|d| d.stage == DlStage::Importing) else { return };
         let _ = std::fs::remove_file(ankishared::download_dir().join(format!("{}.apkg", d.id)));
+        if let (true, Some((decks, media))) = (ok, made) {
+            crate::decksource::record(&self.profile_dir, d.id, &d.title, &decks, &media, util::now_unix() as i64);
+        }
         if ok {
             let title = self.shared_tr("Deck added");
             self.banner("info", &title, &d.title, "happy", None);
         }
         self.events.push(Event::Study);
+    }
+
+    /// Called with the sync tick: when an AnkiWeb deck of the collection misses media (they came as a relation only,
+    /// or a backup without media was restored), downloads the deck again and writes only its media. One deck at a
+    /// time, each tried once per run of the app. With a sync account that carries media, only the heavy decks are
+    /// looked at (the light ones come with the other media of the sync).
+    pub(super) fn deck_media_tick(&mut self) {
+        if self.shared.restoring.is_some() || self.shared.dl.is_some() || self.study_importing {
+            return;
+        }
+        let all = crate::decksource::load(&self.profile_dir);
+        if all.is_empty() {
+            return;
+        }
+        let sync_media = self.sync.account.as_ref().map(|a| a.media).unwrap_or(false);
+        let mine: Vec<_> = all.into_iter().filter(|s| !sync_media || s.relation_only()).collect();
+        let decks: Vec<String> = self.study.decks.iter().map(|d| d.name.clone()).collect();
+        let media_dir = crate::study::media_dir(&self.profile_dir);
+        let Some((src, missing)) = crate::decksource::needing_media(&mine, &decks, &media_dir, &self.shared.restore_tried).into_iter().next() else { return };
+        let id = src.id;
+        self.shared.restoring = Some((id, src.title.clone()));
+        self.shared.restore_tried.insert(id);
+        let t = self.shared_tr("Downloading again from AnkiWeb the sounds and pictures of %1…").replace("%1", &src.title);
+        self.sync_note_pub(&t);
+        crate::debug::log("decksource", &format!("restoring {} media of shared deck {}", missing.len(), id));
+        let data = self.profile_dir.clone();
+        self.spawn(move |tx, http| {
+            let dir = ankishared::download_dir().join("restore");
+            let r = ankishared::deck_info(&*http, id)
+                .and_then(|info| ankishared::download(&*http, &info, &dir, &|_, _| {}))
+                .and_then(|path| {
+                    let b = std::fs::read(&path).map_err(|e| format!("Could not read the file: {}", e));
+                    let _ = std::fs::remove_file(&path);
+                    b
+                })
+                .and_then(|bytes| crate::study::restore_apkg_media(&bytes, &data, Some(&missing)).map(|w| w.len()));
+            send(tx, Msg::DeckMediaRestored(id, r));
+        });
+    }
+
+    pub(super) fn on_deck_media_restored(&mut self, id: u32, r: Result<usize, String>) {
+        let title = self.shared.restoring.take().filter(|x| x.0 == id).map(|x| x.1).unwrap_or_default();
+        match r {
+            Ok(n) => {
+                crate::debug::log("decksource", &format!("shared deck {}: {} media written", id, n));
+                let t = self.shared_tr("Sounds and pictures of %1 downloaded again from AnkiWeb.").replace("%1", &title);
+                self.sync_note_pub(&t);
+                if n > 0 {
+                    self.toast(&t);
+                    self.events.push(Event::Study);
+                }
+            }
+            Err(e) => {
+                crate::debug::log("decksource", &format!("shared deck {}: {}", id, e));
+                let t = self.shared_tr("Could not download again from AnkiWeb the sounds and pictures of %1: %2").replace("%1", &title).replace("%2", &self.shared_tr(&e));
+                self.sync_note_pub(&t);
+            }
+        }
     }
 
     /// Plays a sound of a sample note (only the site's preview files).
