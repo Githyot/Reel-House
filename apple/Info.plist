@@ -70,5 +70,28 @@
     <array>
         <string>audio</string>
     </array>
+    <!-- The backup file (.rhb, the same on Windows, Linux, Android and iPhone): a type of its own, so the Files picker
+         lets it be chosen and AirDrop/Files can hand it to the app -->
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>app.reelhouse.backup</string>
+            <key>UTTypeDescription</key>
+            <string>ReelHouse backup</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+                <string>public.archive</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>rhb</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>

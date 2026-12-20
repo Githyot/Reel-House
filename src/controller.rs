@@ -392,7 +392,8 @@ pub enum Msg {
     SyncAuth(String, String, Result<Option<crate::sync::Session>, String>),
     /// and a run (profile, what it did).
     SyncRun(String, Result<crate::sync::Outcome, String>),
-    Restored(Result<usize, String>),
+    /// files restored and the system the backup was made on
+    Restored(Result<(usize, String), String>),
     Cloud(crate::cloud::Done),
     Update(UpdateDone),
     DlStreams(u64, Vec<Stream>, Vec<String>),

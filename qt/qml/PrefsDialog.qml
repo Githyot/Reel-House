@@ -1107,15 +1107,20 @@ Popup {
         title: Core.tr(Core.uiLang, "Save backup")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "rhb"
-        nameFilters: [Core.tr(Core.uiLang, "Reelhouse backup") + " (*.rhb)"]
-        onAccepted: Core.cmd({cmd: "backup_now", path: decodeURIComponent(selectedFile.toString().replace(/^file:\/{2,3}/, Qt.platform.os === "windows" ? "" : "/"))})
+        // Android's picker knows files by type, and .rhb has none: every file is shown there
+        nameFilters: Qt.platform.os === "android" ? [] : [Core.tr(Core.uiLang, "Reelhouse backup") + " (*.rhb)"]
+        // Android gives a content:// document (Downloads, Drive…): written here first, then copied (CoreBridge)
+        onAccepted: Qt.platform.os === "android" ? Core.exportBackup(selectedFile.toString())
+                                                 : Core.cmd({cmd: "backup_now", path: decodeURIComponent(selectedFile.toString().replace(/^file:\/{2,3}/, Qt.platform.os === "windows" ? "" : "/"))})
     }
     FileDialog {
         id: openDlg
         title: Core.tr(Core.uiLang, "Open backup")
         fileMode: FileDialog.OpenFile
         // .proto.gz: backups of older versions
-        nameFilters: [Core.tr(Core.uiLang, "Reelhouse backup") + " (*.rhb *.proto.gz)", Core.tr(Core.uiLang, "All files") + " (*)"]
+        // a backup made on any version (Windows, Linux, Android, iPhone) opens here; Android's picker filters by type and
+        // .rhb has none, so every file is shown there
+        nameFilters: Qt.platform.os === "android" ? [] : [Core.tr(Core.uiLang, "Reelhouse backup") + " (*.rhb *.proto.gz)", Core.tr(Core.uiLang, "All files") + " (*)"]
         onAccepted: { restoreAsk.remoteId = ""; restoreAsk.remoteName = ""; restoreAsk.open() }
     }
     FileDialog {
@@ -1166,7 +1171,12 @@ Popup {
                 onAccepted: {
                     restoreAsk.close()
                     if (restoreAsk.remoteId !== "") Core.cmd({cmd: "cloud_restore", id: restoreAsk.remoteId, name: restoreAsk.remoteName})
-                    else Core.cmd({cmd: "restore_backup", path: decodeURIComponent(openDlg.selectedFile.toString().replace(/^file:\/{2,3}/, Qt.platform.os === "windows" ? "" : "/"))})
+                    else {
+                        // a local file as it is; an Android content:// document copied into the app first
+                        var f = Core.importFile(openDlg.selectedFile.toString(), "backups")
+                        if (f === "") Core.toast(Core.tr(Core.uiLang, "Could not read that file."))
+                        else Core.cmd({cmd: "restore_backup", path: f})
+                    }
                 }
             }
         }

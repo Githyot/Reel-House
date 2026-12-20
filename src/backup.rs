@@ -58,6 +58,10 @@ pub struct Manifest {
     pub bytes: u64,
     /// (section, files, bytes), e.g. ("study", 12, 40960).
     pub sections: Vec<(String, usize, u64)>,
+    /// The system the backup was made on ("windows", "linux", "android", "ios", "macos"; empty in a very old one). A
+    /// backup goes to every version of the app; on a restore, what belongs to one kind of device stays as it is
+    /// there (`device_settings_kept`, controller_backup.rs).
+    pub os: String,
 }
 
 impl Manifest {
@@ -69,7 +73,7 @@ impl Manifest {
             ("app_version", self.app_version.clone().into()),
             ("created", (self.created as f64).into()),
             ("created_utc", format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", y, mo, d, h, mi, s).into()),
-            ("os", std::env::consts::OS.into()),
+            ("os", if self.os.is_empty() { std::env::consts::OS.to_string() } else { self.os.clone() }.into()),
             ("study_media", self.media.into()),
             ("files", (self.files as f64).into()),
             ("bytes", (self.bytes as f64).into()),
@@ -92,6 +96,7 @@ impl Manifest {
             media: j.get("study_media").as_bool().unwrap_or(true),
             files: num("files") as usize,
             bytes: num("bytes") as u64,
+            os: j.get("os").str(),
             sections: j.get("sections").items().iter().map(|s| (s.get("name").str(), s.get("files").as_f64().unwrap_or(0.0) as usize, s.get("bytes").as_f64().unwrap_or(0.0) as u64)).collect(),
         })
     }
@@ -468,7 +473,27 @@ const SKIP_DIRS: &[&str] = &[
     "tor", "vpn",
     // sync between devices: the account's tokens and what was last synced (src/sync.rs), per device
     "sync",
+    // programs and models made for this system only, downloaded again when needed: the local voice (Whisper), the
+    // local AI (Ollama, gigabytes), the spoken pieces of the tutor, the ad blocker's lists, the X-Ray trivia cache
+    "whisper", "ollama", "voice", "adblock", "xray-trivia",
+    // iPhone: copies of files picked in Files (videos, decks) to open them
+    "imports",
 ];
+/// The manga extensions as installed by the Android host (`extensions/installed/*.apk`, `extensions/dex/`) or the
+/// iPhone's Java VM (`extensions/host/`, `extensions/downloads/`): built for that device. They stay out; the list of
+/// installed ones (`extensions-installed.json`) is kept, and a restore installs them again on any device. The app's
+/// own JavaScript extensions (`extensions/<id>/manifest.json`, appext.rs) work everywhere and are kept.
+fn device_bound(rel: &str) -> bool {
+    let mut parts = rel.split('/');
+    if parts.next() != Some("extensions") {
+        return false;
+    }
+    let second = parts.next().unwrap_or("").to_ascii_lowercase();
+    let more = parts.next().is_some();
+    (more && ["installed", "dex", "host", "downloads", "oat"].contains(&second.as_str()))
+        || ["apk", "dex", "jar", "odex", "vdex", "oat", "so", "dylib", "class"].contains(&ext_of(rel).as_str())
+}
+
 /// Folders skipped wherever they are (a web browser profile keeps its caches in these).
 const SKIP_ANYWHERE: &[&str] = &["cache", "caches", "code cache", "gpucache", "dawncache", "grshadercache", "shadercache", "service worker", "blob_storage", "thumbs", "thumbnails", "tmp", "temp"];
 /// Files of the top of the data folder that are kept: the app's own data (settings, lists, notes).
@@ -525,13 +550,15 @@ fn walk(base: &Path, rel: &str, opts: Options, out: &mut Vec<Item>) {
         if m.is_dir() {
             let skip = (rel.is_empty() && SKIP_DIRS.contains(&lower.as_str())) || SKIP_ANYWHERE.contains(&lower.as_str()) || lower.starts_with('.') || (!opts.media && is_study_media(&r))
                 // the Chromium profile of Research mode: caches and encrypted cookies, useless on another computer
-                || r == "browser/cef";
+                || r == "browser/cef"
+                || device_bound(&format!("{}/x", r));
             if !skip {
                 walk(base, &r, opts, out);
             }
         } else if m.is_file() {
             let ext = ext_of(&name);
             let keep = !skip_file(&name)
+                && !device_bound(&r)
                 && (!rel.is_empty() || TOP_EXTS.contains(&ext.as_str()))
                 && (!VIDEO_EXTS.contains(&ext.as_str()) || r.starts_with("study/"))
                 && m.len() <= MAX_FILE;
@@ -683,6 +710,35 @@ pub fn restore(dir: &Path, src: &Path) -> Result<usize, String> {
     r
 }
 
+/// A file of a backup that is put back here. Never the folders a backup leaves out (an older backup, or one made by
+/// another version, may still hold them: programs of another system, another device's sign-ins). On Windows, never
+/// a name Windows cannot hold (a backup made on Linux, Android or the iPhone may have one): that file is left out
+/// rather than the whole restore failing.
+fn restorable(rel: &str) -> bool {
+    let top = rel.split('/').next().unwrap_or("").to_ascii_lowercase();
+    // `imgcache` is a skipped folder too, but its pictures of the library are added apart (`plan`)
+    if rel.contains('/') && top != "imgcache" && SKIP_DIRS.contains(&top.as_str()) {
+        return false;
+    }
+    if device_bound(rel) || skip_file(rel.rsplit('/').next().unwrap_or(rel)) {
+        return false;
+    }
+    !cfg!(windows) || windows_name_ok(rel)
+}
+
+/// True when every part of `rel` is a name Windows accepts.
+pub fn windows_name_ok(rel: &str) -> bool {
+    const RESERVED: &[&str] = &["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"];
+    rel.split('/').all(|p| {
+        let stem = p.split('.').next().unwrap_or("").to_ascii_lowercase();
+        !p.is_empty()
+            && !p.ends_with('.')
+            && !p.ends_with(' ')
+            && !p.chars().any(|c| (c as u32) < 32 || "<>:\"|?*\\".contains(c))
+            && !RESERVED.contains(&stem.as_str())
+    })
+}
+
 /// Unpacks the data files of a backup into `stage`; gives their relative paths.
 fn unpack_to(stage: &Path, src: &Path) -> Result<Vec<String>, String> {
     let mut rels = Vec::new();
@@ -707,7 +763,7 @@ fn unpack_to(stage: &Path, src: &Path) -> Result<Vec<String>, String> {
         }
         for (i, name) in z.names().into_iter().enumerate() {
             let Some(rel) = name.strip_prefix("data/") else { continue };
-            if !safe_rel(rel) || rel.ends_with('/') {
+            if !safe_rel(rel) || rel.ends_with('/') || !restorable(rel) {
                 continue;
             }
             let data = z.read_at(i)?;
@@ -720,7 +776,7 @@ fn unpack_to(stage: &Path, src: &Path) -> Result<Vec<String>, String> {
             return Err("This backup has no settings in it.".to_string());
         }
         for e in &entries {
-            if safe_rel(&e.path) {
+            if safe_rel(&e.path) && restorable(&e.path.replace('\\', "/")) {
                 put(&e.path.replace('\\', "/"), &e.data)?;
             }
         }
@@ -1005,5 +1061,50 @@ mod tests {
         let p = free_name(&d, 5 * 86_400, PREFIX);
         assert!(p.ends_with("reelhouse-backup-19700106-0000-2.rhb"));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn backups_go_between_systems() {
+        // the manifest says where it was made, and an older app reads it (extra key)
+        let m = Manifest { format: FORMAT, created: 5, os: "ios".into(), ..Manifest::default() };
+        let back = Manifest::from_json(&Json::parse(&m.to_json().dump()).unwrap()).unwrap();
+        assert_eq!(back.os, "ios");
+        let here = Manifest { format: FORMAT, ..Manifest::default() };
+        assert_eq!(Manifest::from_json(&here.to_json()).unwrap().os, std::env::consts::OS);
+        // programs, models and extensions built for one system are never put back on another
+        for rel in ["extensions/installed/eu.kanade.apk", "extensions/host/a/b.jar", "extensions/x.apk", "whisper/ggml.bin", "ollama/models/blob", "sync/main/session.json", "imports/a.mkv"] {
+            assert!(!restorable(rel), "{}", rel);
+        }
+        for rel in ["settings.json", "extensions-installed.json", "study/media/a.png", "profiles/p1/manga.json", "plugins/x.js", "extensions/my-ext/main.js"] {
+            assert!(restorable(rel), "{}", rel);
+        }
+        // names Windows refuses (a backup from Linux, Android or the iPhone)
+        assert!(windows_name_ok("study/media/kana-a.mp3"));
+        for bad in ["study/media/a:b.png", "edits/what?.json", "x/con.txt", "x/end.", "study/media/a|b.jpg"] {
+            assert!(!windows_name_ok(bad), "{}", bad);
+        }
+    }
+
+    #[test]
+    fn a_backup_from_a_phone_restores_without_its_extensions() {
+        let a = tmp("phone-a");
+        let b = tmp("phone-b");
+        fs::create_dir_all(a.join("extensions")).unwrap();
+        fs::create_dir_all(a.join("study")).unwrap();
+        fs::write(a.join("settings.json"), b"{}").unwrap();
+        fs::write(a.join("extensions-installed.json"), b"[\"eu.kanade.tachiyomi.extension.pt.x\"]").unwrap();
+        fs::create_dir_all(a.join("extensions/installed")).unwrap();
+        fs::create_dir_all(a.join("extensions/hello")).unwrap();
+        fs::write(a.join("extensions/installed/x.apk"), b"dex").unwrap();
+        fs::write(a.join("extensions/hello/manifest.json"), b"{}").unwrap();
+        fs::write(a.join("study").join("collection.json"), b"{}").unwrap();
+        let f = a.join("b").join("phone.rhb");
+        write_backup(&a, &f, &[], 100, Options::default()).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        restore(&b, &f).unwrap();
+        assert!(b.join("study/collection.json").is_file());
+        assert!(b.join("extensions-installed.json").is_file());
+        assert!(!b.join("extensions/installed/x.apk").exists());
+        assert!(b.join("extensions/hello/manifest.json").is_file());
     }
 }

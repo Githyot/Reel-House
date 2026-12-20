@@ -119,6 +119,10 @@ public:
     // A file picked in a dialog as a path the core and mpv can open: a local file as it is; an Android content://
     // document is copied into <app data>/<dir>/ first (neither can read those). Empty when the copy failed.
     Q_INVOKABLE QString importFile(const QString &url, const QString &dir);
+    // "Export a backup" to the file picked in the save dialog. A local file is written by the core directly; an
+    // Android content:// document (the system's file picker: Downloads, Drive…) cannot be, so the backup is written
+    // in <app data>/backups first and copied there when the core has finished it.
+    Q_INVOKABLE void exportBackup(const QString &url);
     // The in-app browser (Android System WebView): its cookies for a page and its User-Agent, kept by the core after
     // a site's bot check so the text sources can read it (empty where there is no such browser).
     Q_INVOKABLE QString webCookies(const QString &url);

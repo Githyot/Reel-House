@@ -22,6 +22,7 @@
 #include <QRectF>
 #include <cstring>
 #include <thread>
+#include <memory>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
@@ -340,6 +341,40 @@ QString CoreBridge::importFile(const QString &url, const QString &dir) {
     if (!QFile::rename(out + ".part", out)) return QString();
     qInfo().noquote() << "[import]" << url << "->" << out;
     return out;
+}
+
+void CoreBridge::exportBackup(const QString &url) {
+    const QUrl u(url);
+    if (u.isLocalFile() || !url.startsWith(QLatin1String("content:"))) {
+        cmd({{"cmd", "backup_now"}, {"path", u.isLocalFile() ? u.toLocalFile() : url}});
+        return;
+    }
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/backups";
+    QDir().mkpath(base);
+    // write_backup (src/backup.rs) writes to a .tmp and renames it when done: the file appearing = finished
+    const QString local = base + "/export-" + QString::number(QDateTime::currentSecsSinceEpoch()) + ".rhb";
+    cmd({{"cmd", "backup_now"}, {"path", local}});
+    auto *timer = new QTimer(this);
+    auto waited = std::make_shared<int>(0);
+    timer->setInterval(1000);
+    connect(timer, &QTimer::timeout, this, [this, timer, waited, local, url] {
+        if (!QFileInfo::exists(local)) {
+            // a backup takes seconds to a few minutes (study media); after 30 minutes something went wrong
+            if (++*waited > 1800) { timer->deleteLater(); qWarning() << "[backup] export never finished" << local; }
+            return;
+        }
+        timer->deleteLater();
+        QFile in(local), out(url);
+        bool ok = in.open(QIODevice::ReadOnly) && out.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        QByteArray buf;
+        while (ok && !(buf = in.read(1 << 20)).isEmpty()) ok = out.write(buf) == buf.size();
+        out.close();
+        in.close();
+        QFile::remove(local);
+        qInfo().noquote() << "[backup] export to" << url << (ok ? "done" : "failed");
+        emit toast(ok ? QStringLiteral("Backup saved.") : QStringLiteral("The backup could not be written there."));
+    });
+    timer->start();
 }
 
 QVariantMap CoreBridge::cmd(const QVariantMap &c) {
