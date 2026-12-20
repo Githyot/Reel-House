@@ -39,7 +39,8 @@ Item {
             Image {
                 id: logo
                 width: parent.width; height: parent.height
-                source: "qrc:/icon/reelhouse-round-512.png"
+                // the night disc (golden ring, starry sky) in dark mode, the sunny one in light mode
+                source: Theme.scheme === "light" ? "qrc:/icon/reelhouse-round-512.png" : "qrc:/icon/reelhouse-round-dark-512.png"
                 sourceSize: Qt.size(512, 512)
                 smooth: true
                 mipmap: true

@@ -29,7 +29,7 @@ Popup {
                 id: appIcon
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 112; height: 112
-                source: "qrc:/icon/themes/reelhouse-" + (Theme.look || "gnome") + "-256.png"
+                source: "qrc:/icon/themes/reelhouse-" + (Theme.look || "gnome") + (Theme.scheme === "light" ? "" : "-dark") + "-256.png"
                 sourceSize: Qt.size(224, 224)
                 smooth: true
                 mipmap: true

@@ -27,8 +27,13 @@
     <true/>
     <key>UILaunchScreen</key>
     <dict>
+        <!-- the logo on its disc over cream (light) or the night colour (dark): Assets.xcassets, tools/app_icon.py -->
         <key>UIColorName</key>
-        <string></string>
+        <string>LaunchBackground</string>
+        <key>UIImageName</key>
+        <string>AppLogo</string>
+        <key>UIImageRespectsSafeAreaInsets</key>
+        <true/>
     </dict>
     <key>UIApplicationSceneManifest</key>
     <dict>
