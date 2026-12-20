@@ -27,9 +27,11 @@ final class TapAuditTests: XCTestCase {
         if app.buttons["keyboard-ok"].exists { app.buttons["keyboard-ok"].tap() }
         else {
             let key = app.keyboards.buttons.matching(NSPredicate(format: "label IN %@", ["OK", "Done", "done", "Concluído", "Listo", "Search", "search", "Buscar"])).firstMatch
-            if key.exists { key.tap() } else { app.typeText("\n") }
+            if key.exists && key.isEnabled { key.tap() } else { app.typeText("\n") }
         }
         sleep(1)
+        // an empty search box keeps its key grey (nothing to search): a tap outside the box closes the keyboard
+        if app.keyboards.firstMatch.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap(); sleep(1) }
     }
 
 

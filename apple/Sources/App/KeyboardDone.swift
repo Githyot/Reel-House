@@ -51,7 +51,6 @@ enum KeyboardDone {
         if let s = v as? UISearchTextField {
             // the keyboard's own key is the OK of a search box: "OK" in Portuguese (Done in English), and it searches
             s.returnKeyType = .done
-            s.enablesReturnKeyAutomatically = true
             // no autocorrect bubble ("Gin tama") over the search bar: names of shows are not dictionary words
             s.autocorrectionType = .no
             s.spellCheckingType = .no
