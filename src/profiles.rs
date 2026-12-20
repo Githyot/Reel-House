@@ -36,24 +36,27 @@ pub struct Profile {
     pub avatar: String,
     /// When it was made (unix seconds; 0 for the main profile).
     pub created: u64,
+    /// When its name or picture last changed (unix seconds; 0: never). Two devices that changed it: the newer wins.
+    pub updated: u64,
 }
 
 impl Profile {
     fn main() -> Profile {
-        Profile { id: MAIN.into(), name: String::new(), avatar: "preset:0".into(), created: 0 }
+        Profile { id: MAIN.into(), name: String::new(), avatar: "preset:0".into(), created: 0, updated: 0 }
     }
 
-    fn to_json(&self) -> Json {
+    pub fn to_json(&self) -> Json {
         Json::obj(vec![
             ("id", self.id.as_str().into()),
             ("name", self.name.as_str().into()),
             ("avatar", self.avatar.as_str().into()),
             ("created", (self.created as f64).into()),
+            ("updated", (self.updated as f64).into()),
         ])
     }
 
-    fn from_json(j: &Json) -> Profile {
-        Profile { id: j.get("id").str(), name: clean_name(&j.get("name").str()), avatar: j.get("avatar").str(), created: j.get("created").as_u64().unwrap_or(0) }
+    pub fn from_json(j: &Json) -> Profile {
+        Profile { id: j.get("id").str(), name: clean_name(&j.get("name").str()), avatar: j.get("avatar").str(), created: j.get("created").as_u64().unwrap_or(0), updated: j.get("updated").as_u64().unwrap_or(0) }
     }
 
     /// The number of its ready-made picture; one picked from the id when it has a photo (or a broken value), so a
@@ -173,6 +176,20 @@ impl Store {
         std::fs::rename(&tmp, data.join(FILE)).map_err(|e| e.to_string())
     }
 
+    /// The list as the sync account keeps it (`sync::PROFILES_DOC`): names and pictures, not which one is in use here.
+    pub fn shared_doc(&self) -> Json {
+        Json::obj(vec![("profiles", Json::Arr(self.list.iter().map(Profile::to_json).collect()))])
+    }
+
+    /// Takes the list the sync account brought (`shared_doc` merged with the other devices'). Returns the ids that
+    /// are gone from it (removed on another device). The profile in use stays in use while it is still there.
+    pub fn adopt(&mut self, doc: &Json) -> Vec<String> {
+        let before: Vec<String> = self.list.iter().map(|p| p.id.clone()).collect();
+        self.list = doc.get("profiles").items().iter().map(Profile::from_json).collect();
+        self.repair();
+        before.into_iter().filter(|id| self.get(id).is_none()).collect()
+    }
+
     pub fn get(&self, id: &str) -> Option<&Profile> {
         self.list.iter().find(|p| p.id == id)
     }
@@ -220,7 +237,7 @@ impl Store {
             n += 1;
         }
         let avatar = if avatar.is_empty() { format!("preset:{}", self.list.len() as u32 % PRESETS) } else { avatar.to_string() };
-        self.list.push(Profile { id: id.clone(), name, avatar, created: now });
+        self.list.push(Profile { id: id.clone(), name, avatar, created: now, updated: now });
         Ok(id)
     }
 
@@ -229,7 +246,9 @@ impl Store {
         if name.is_empty() {
             return Err("Type a name for the profile.".into());
         }
-        self.get_mut(id)?.name = name;
+        let p = self.get_mut(id)?;
+        p.name = name;
+        p.updated = crate::util::now_unix();
         Ok(())
     }
 
@@ -241,6 +260,7 @@ impl Store {
         let p = self.get_mut(id)?;
         let old = p.photo_name().map(|s| s.to_string());
         p.avatar = avatar.to_string();
+        p.updated = crate::util::now_unix();
         Ok(old.filter(|o| avatar != format!("file:{}", o)))
     }
 

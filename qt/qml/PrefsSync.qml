@@ -60,7 +60,7 @@ PrefGroup {
         FlatButton { anchors.verticalCenter: parent.verticalCenter; kind: "flat"; glyph: "edit"; implicitWidth: 34; implicitHeight: 34; ToolTip.visible: hovered; ToolTip.text: sg.tt("Server (Supabase)"); onClicked: sg.editServer = true }
     }
 
-    // ---- the account of the profile in use ----
+    // ---- the app's account (every profile goes with it) ----
     PrefEntry {
         id: mailField
         visible: sg.configured && !sg.signed
@@ -78,7 +78,8 @@ PrefGroup {
     PrefRow {
         visible: sg.configured && !sg.signed
         first: false
-        title: (sg.s.profiles || 1) > 1 ? sg.tt("Each profile signs in to its own account.") : sg.tt("Not signed in")
+        title: sg.tt("Not signed in")
+        subtitle: sg.tt("All profiles go with this account: sign in on another device and the same people appear there, each with their own library, progress and study.")
         FlatButton {
             anchors.verticalCenter: parent.verticalCenter; implicitHeight: 34
             text: sg.tt("Create account"); enabled: sg.busy === ""

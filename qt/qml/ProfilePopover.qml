@@ -113,6 +113,16 @@ Popover {
             text: pp.tr("Each profile has its own library, favorites, history and study.")
             color: Theme.c.textDim; font.pixelSize: 12; font.family: Theme.type.family
         }
+        // HP 2026-12-20: the profiles go with the sync account (Preferences > Backup > Sync between devices)
+        Text {
+            visible: pp.page === "list"
+            x: 4
+            width: parent.width - 8
+            wrapMode: Text.Wrap
+            text: (pp.st.account || "") !== "" ? pp.tr("Account: %1").arg(pp.st.account) + " · " + pp.tr("All profiles go with this account: sign in on another device and the same people appear there, each with their own library, progress and study.")
+                                               : pp.tr("Sign in to sync to keep the profiles on every device.")
+            color: Theme.c.textDim; font.pixelSize: 12; font.family: Theme.type.family
+        }
         Repeater {
             model: pp.page === "list" ? pp.people.length : 0
             delegate: Rectangle {
