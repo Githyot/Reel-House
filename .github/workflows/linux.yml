@@ -320,6 +320,13 @@ jobs:
           QT_QPA_PLATFORM=offscreen QT_LOGGING_RULES="qt.scenegraph.general=true;qt.rhi.general=true" timeout 40 /opt/reelhouse/bin/reelhouse-qt > run.log 2>&1 || echo "program ended with $?"
           echo "program output (last lines):"; tail -n 40 run.log | cut -c1-220
           echo "program output (warnings):"; grep -iE "not installed|is not a type|cannot|failed|error|warning|plugin" run.log | sort | uniq -c | sort -rn | cut -c1-220 | head -40
+          # the program writes its own log (not stderr): a QML file that does not compile stops the app at once
+          # (2026-12-20: a doubled onVisibleChanged in ModeBrowser.qml shipped in 0.9.0-38 and the app never opened)
+          LOG="$HOME/.config/reelhouse/debug/reelhouse-qt.log"
+          if [ -f "$LOG" ]; then echo "app log (last lines):"; tail -n 40 "$LOG" | cut -c1-220; cat "$LOG" >> run.log; else echo "::warning::no app log at $LOG"; fi
+          if grep -qE "QML failed to load|failed to load component" run.log; then
+            echo "::error::the window does not load: $(grep -E 'qrc:/qml/.*:[0-9]+:[0-9]+:' run.log | head -5 | tr '\n' ' ')"; exit 1
+          fi
           if grep -qiE "module \"[^\"]+\" is not installed" run.log; then echo "::error::a QML module is missing from the package"; exit 1; fi
           if [ -f /opt/reelhouse/bin/libcef.so ]; then
             echo "Chromium libraries missing on a bare Fedora (installed with the desktop):"
