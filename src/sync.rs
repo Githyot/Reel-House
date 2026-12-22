@@ -152,6 +152,8 @@ pub struct Account {
     pub expires_at: u64,
     pub auto: bool,
     pub media: bool,
+    /// The Study cards go to the tables Claude reads in the chat (src/tutor.rs).
+    pub tutor: bool,
     /// Unix time of the last run that ended well, and the last error ("" when it went well).
     pub last_ok: u64,
     pub last_error: String,
@@ -181,6 +183,7 @@ impl Account {
             expires_at: j.get("expires_at").as_u64().unwrap_or(0),
             auto: j.get("auto").as_bool().unwrap_or(true),
             media: j.get("media").as_bool().unwrap_or(true),
+            tutor: j.get("tutor").as_bool().unwrap_or(false),
             last_ok: j.get("last_ok").as_u64().unwrap_or(0),
             last_error: j.get("last_error").str(),
             last_note: j.get("last_note").str(),
@@ -231,6 +234,7 @@ impl Account {
             ("expires_at", (self.expires_at as f64).into()),
             ("auto", Json::Bool(self.auto)),
             ("media", Json::Bool(self.media)),
+            ("tutor", Json::Bool(self.tutor)),
             ("last_ok", (self.last_ok as f64).into()),
             ("last_error", self.last_error.as_str().into()),
             ("last_note", self.last_note.as_str().into()),

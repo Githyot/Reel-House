@@ -107,6 +107,8 @@ mod controller_profiles;
 // sync between devices through the person's Supabase project (src/sync.rs)
 #[path = "controller_sync.rs"]
 pub mod controller_sync;
+#[path = "controller_tutor.rs"]
+pub mod controller_tutor;
 #[path = "controller_tasks.rs"]
 mod controller_tasks;
 #[path = "controller_learn.rs"]
@@ -392,6 +394,8 @@ pub enum Msg {
     SyncAuth(String, String, Result<Option<crate::sync::Session>, String>),
     /// and a run (profile, what it did).
     SyncRun(String, Result<crate::sync::Outcome, String>),
+    /// Claude in the chat with the Study cards: a run (profile, what it did).
+    TutorRun(String, Result<crate::tutor::Outcome, String>),
     /// files restored and the system the backup was made on
     Restored(Result<(usize, String), String>),
     Cloud(crate::cloud::Done),
@@ -601,6 +605,8 @@ pub struct Core {
     pub manga_view: Option<MangaView>,
     /// Sync between devices (controller_sync.rs).
     pub sync: controller_sync::SyncLive,
+    /// Claude in the chat with the Study cards (controller_tutor.rs).
+    pub tutor: controller_tutor::TutorLive,
     pub manga_reader: Option<Reader>,
     manga_gen: u64,
     pub novels: crate::manga::State,
@@ -1736,6 +1742,7 @@ impl Core {
             novel_search: Default::default(),
             manga_view: None,
             sync: Default::default(),
+            tutor: Default::default(),
             manga_reader: None,
             manga_gen: 0,
             novels: novels_loaded.0,
@@ -2786,6 +2793,7 @@ impl Core {
             Msg::BackupDone(r, auto, now) => self.on_backup_done(r, auto, now),
             Msg::SyncAuth(p, email, r) => self.on_sync_auth(p, email, r),
             Msg::SyncRun(p, r) => self.on_sync_run(p, r),
+            Msg::TutorRun(p, r) => self.on_tutor_run(p, r),
             Msg::Restored(r) => self.on_restored(r),
             Msg::Cloud(d) => self.on_cloud(d),
             Msg::Update(d) => self.on_update(d),
