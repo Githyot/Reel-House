@@ -1,0 +1,11 @@
+# ReelHouse for Fedora (and other dnf systems): installed by the ReelHouse .rpm, so `dnf upgrade`, GNOME Software
+# and the package's own timer (reelhouse-update.timer) bring each new version. The list of packages lives in the
+# fedora-repo branch of the repository; the .rpm itself is a file of its fedora-latest release.
+[reelhouse]
+name=ReelHouse
+baseurl=https://raw.githubusercontent.com/Githyot/Reel-House/fedora-repo/
+enabled=1
+gpgcheck=0
+repo_gpgcheck=0
+metadata_expire=1h
+skip_if_unavailable=1
