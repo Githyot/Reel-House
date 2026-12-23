@@ -110,6 +110,16 @@ struct SyncScreen: View {
                 } footer: {
                     Text(T("Subtitles, novels and the text read on manga pages go to this Supabase project; ask Claude in the chat to translate the pending requests and they appear here."))
                 }
+                // Claude in the chat with the Study cards (core src/tutor.rs): reads them, grades answers, adds words
+                Section {
+                    Toggle(T("Study with Claude in the chat"), isOn: Binding(get: { s["tutor"].bool }, set: { run(["cmd": "sync_tutor", "on": $0]) }))
+                        .accessibilityIdentifier("sync-tutor")
+                    if s["tutor"].bool && !s["tutorNote"].str.isEmpty {
+                        Text(T(s["tutorNote"].str)).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                } footer: {
+                    Text(T("Your Study cards go to this Supabase project so Claude, in the chat, can read them, quiz you in conversation, mark what you got right or wrong and add the words it teaches to the deck Claude::Conversa."))
+                }
                 // the frequent action at the bottom, in thumb reach (HP 2026-12-03)
                 Section {
                     Button {

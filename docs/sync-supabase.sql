@@ -134,3 +134,170 @@ $$;
 
 -- only the dashboard / the connector (service role) answers; the app never does
 revoke all on function public.rh_translate_answer(bigint, jsonb) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Study with Claude in the chat (src/tutor.rs; guide docs/claude-chat-anki.md).
+-- The app keeps a readable copy of its Study cards (the Anki decks) in rh_cards. Claude, in a chat with the
+-- Supabase connector, reads them, quizzes the person, writes how they did into rh_card_answers (the app answers the
+-- card with its scheduler) and the words it taught into rh_card_inbox (the app makes cards of them).
+create table if not exists public.rh_cards (
+  user_id       uuid    not null default auth.uid() references auth.users (id) on delete cascade,
+  profile       text    not null default 'main',
+  card_id       bigint  not null,
+  note_id       bigint  not null,
+  deck          text    not null default '',
+  front         text    not null default '',
+  back          text    not null default '',
+  fields        jsonb   not null default '{}'::jsonb,
+  tags          text    not null default '',
+  state         text    not null default 'new' check (state in ('new', 'learning', 'review', 'relearning', 'suspended')),
+  due_on        date,
+  interval_days integer not null default 0,
+  ease          real    not null default 0,
+  reps          integer not null default 0,
+  lapses        integer not null default 0,
+  last_answer   timestamptz,
+  hash          text    not null default '',
+  updated_at    timestamptz not null default now(),
+  primary key (user_id, profile, card_id)
+);
+
+create index if not exists rh_cards_deck on public.rh_cards (user_id, profile, deck);
+create index if not exists rh_cards_due on public.rh_cards (user_id, profile, due_on) where state <> 'suspended';
+
+alter table public.rh_cards enable row level security;
+
+drop policy if exists "rh_cards: own rows" on public.rh_cards;
+create policy "rh_cards: own rows" on public.rh_cards
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+revoke all on public.rh_cards from anon;
+grant select, insert, update, delete on public.rh_cards to authenticated;
+
+-- How the person did on a card in the chat: ease 1 again, 2 hard, 3 good, 4 easy.
+create table if not exists public.rh_card_answers (
+  id         bigint generated always as identity primary key,
+  user_id    uuid    not null default auth.uid() references auth.users (id) on delete cascade,
+  profile    text    not null default 'main',
+  card_id    bigint  not null,
+  ease       smallint not null check (ease between 1 and 4),
+  said       text    not null default '',
+  note       text    not null default '',
+  status     text    not null default 'pending' check (status in ('pending', 'claimed', 'applied', 'error')),
+  device     text    not null default '',
+  result     text    not null default '',
+  created_at timestamptz not null default now(),
+  applied_at timestamptz
+);
+
+create index if not exists rh_card_answers_open on public.rh_card_answers (user_id, profile, id) where status in ('pending', 'claimed');
+
+alter table public.rh_card_answers enable row level security;
+
+drop policy if exists "rh_card_answers: own rows" on public.rh_card_answers;
+create policy "rh_card_answers: own rows" on public.rh_card_answers
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+revoke all on public.rh_card_answers from anon;
+grant select, insert, update, delete on public.rh_card_answers to authenticated;
+
+-- Words Claude taught, to become Basic cards (deck empty = 'Claude::Conversa').
+create table if not exists public.rh_card_inbox (
+  id         bigint generated always as identity primary key,
+  user_id    uuid    not null default auth.uid() references auth.users (id) on delete cascade,
+  profile    text    not null default 'main',
+  deck       text    not null default '',
+  front      text    not null check (char_length(front) between 1 and 500),
+  back       text    not null default '',
+  reading    text    not null default '',
+  example    text    not null default '',
+  context    text    not null default '',
+  tags       text    not null default 'claude-chat',
+  status     text    not null default 'pending' check (status in ('pending', 'claimed', 'added', 'duplicate', 'error')),
+  device     text    not null default '',
+  result     text    not null default '',
+  card_id    bigint,
+  created_at timestamptz not null default now(),
+  added_at   timestamptz
+);
+
+create index if not exists rh_card_inbox_open on public.rh_card_inbox (user_id, profile, id) where status in ('pending', 'claimed');
+
+alter table public.rh_card_inbox enable row level security;
+
+drop policy if exists "rh_card_inbox: own rows" on public.rh_card_inbox;
+create policy "rh_card_inbox: own rows" on public.rh_card_inbox
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+revoke all on public.rh_card_inbox from anon;
+grant select, insert, update, delete on public.rh_card_inbox to authenticated;
+
+-- For Claude: the account whose cards are in rh_cards for a profile (an error when there are several: pass p_user).
+create or replace function public.rh_card_owner(p_profile text default 'main', p_user uuid default null) returns uuid
+language plpgsql
+stable
+set search_path = public
+as $$
+declare
+  n int;
+  u uuid;
+begin
+  if p_user is not null then
+    return p_user;
+  end if;
+  select count(distinct user_id), min(user_id::text)::uuid into n, u from public.rh_cards where profile = p_profile;
+  if n = 0 then
+    select count(*), min(id::text)::uuid into n, u from auth.users;
+  end if;
+  if n <> 1 then
+    raise exception 'there are % accounts; pass p_user', n;
+  end if;
+  return u;
+end;
+$$;
+
+-- For Claude: how the person did on a card (1 again, 2 hard, 3 good, 4 easy). Returns the answer's id.
+create or replace function public.rh_card_grade(p_card_id bigint, p_ease int, p_said text default '', p_note text default '', p_profile text default 'main', p_user uuid default null) returns bigint
+language plpgsql
+set search_path = public
+as $$
+declare
+  u uuid := public.rh_card_owner(p_profile, p_user);
+  r bigint;
+begin
+  if not exists (select 1 from public.rh_cards where user_id = u and profile = p_profile and card_id = p_card_id) then
+    raise exception 'card % is not in rh_cards (profile %)', p_card_id, p_profile;
+  end if;
+  insert into public.rh_card_answers (user_id, profile, card_id, ease, said, note)
+  values (u, p_profile, p_card_id, p_ease, coalesce(p_said, ''), coalesce(p_note, ''))
+  returning id into r;
+  return r;
+end;
+$$;
+
+-- For Claude: a word it taught becomes a card (front = the word; back = meaning). Returns the request's id.
+create or replace function public.rh_card_teach(p_front text, p_back text default '', p_reading text default '', p_example text default '', p_context text default '', p_deck text default '', p_profile text default 'main', p_user uuid default null) returns bigint
+language plpgsql
+set search_path = public
+as $$
+declare
+  u uuid := public.rh_card_owner(p_profile, p_user);
+  r bigint;
+begin
+  insert into public.rh_card_inbox (user_id, profile, deck, front, back, reading, example, context)
+  values (u, p_profile, coalesce(p_deck, ''), trim(p_front), coalesce(p_back, ''), coalesce(p_reading, ''), coalesce(p_example, ''), coalesce(p_context, ''))
+  returning id into r;
+  return r;
+end;
+$$;
+
+-- only the dashboard / the connector (service role) uses these; the app never does
+revoke all on function public.rh_card_owner(text, uuid) from public, anon, authenticated;
+revoke all on function public.rh_card_grade(bigint, int, text, text, text, uuid) from public, anon, authenticated;
+revoke all on function public.rh_card_teach(text, text, text, text, text, text, text, uuid) from public, anon, authenticated;

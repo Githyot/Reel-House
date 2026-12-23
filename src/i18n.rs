@@ -3079,7 +3079,7 @@ fn maps() -> &'static Maps {
     static M: OnceLock<Maps> = OnceLock::new();
     M.get_or_init(|| {
         let mut m = Maps { forward: [HashMap::new(), HashMap::new()], back: HashMap::new() };
-        for (en, pt, es) in TABLE.iter().chain(crate::jlab::I18N.iter()).chain(SYNC_I18N.iter()).chain(crate::translate::chat::I18N.iter()).copied() {
+        for (en, pt, es) in TABLE.iter().chain(crate::jlab::I18N.iter()).chain(SYNC_I18N.iter()).chain(crate::translate::chat::I18N.iter()).chain(crate::tutor::I18N.iter()).copied() {
             m.forward[0].entry(en).or_insert(pt);
             m.forward[1].entry(en).or_insert(es);
             if pt != en {
