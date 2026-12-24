@@ -487,7 +487,7 @@ if(NOT REELHOUSE_MOBILE AND TARGET Qt6::TextToSpeech)
     target_compile_definitions(reelhouse-qt PRIVATE REELHOUSE_TTS)
     message(STATUS "Qt TextToSpeech found: the system voices (SAPI on Windows) are built in")
 elseif(NOT REELHOUSE_MOBILE)
-    message(WARNING "Qt TextToSpeech not found (MSYS2: mingw-w64-x86_64-qt6-speech): no system voices in this build")
+    message(WARNING "Qt TextToSpeech not found (MSYS2: mingw-w64-ucrt-x86_64-qt6-speech): no system voices in this build")
 endif()
 if(WIN32)
     # The program icon of the .exe (Explorer, taskbar, Alt+Tab).
