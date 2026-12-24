@@ -26,13 +26,24 @@ final class CloudBackup {
         // a folder from the picker is reachable even when this says no (already open): the bookmark decides
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
-            UserDefaults.standard.set(data, forKey: bookmarkKey)
-            return nil
-        } catch {
-            return T("Could not keep access to that folder.") + " " + error.localizedDescription
+        var why = ""
+        // the full bookmark first, Apple's minimal one (its sample for picked folders) if that one is refused
+        for opts in [URL.BookmarkCreationOptions(), .minimalBookmark] {
+            do {
+                let data = try url.bookmarkData(options: opts, includingResourceValuesForKeys: nil, relativeTo: nil)
+                var stale = false
+                // kept only if it opens again: otherwise the screen would still say "Not chosen" with no reason
+                guard (try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)) != nil else {
+                    why = T("The folder could not be opened again.")
+                    continue
+                }
+                UserDefaults.standard.set(data, forKey: bookmarkKey)
+                return nil
+            } catch {
+                why = error.localizedDescription
+            }
         }
+        return T("Could not keep access to that folder.") + " " + why
     }
 
     func forget() { UserDefaults.standard.removeObject(forKey: bookmarkKey) }
@@ -52,7 +63,8 @@ final class CloudBackup {
     func backupNow(done: (@MainActor (String) -> Void)? = nil) {
         write { file in
             guard let file else { done?(T("The backup could not be saved.")); return }
-            let msg = self.copyToCloud(file)
+            let files = self.copyToFiles(file)
+            let msg = self.resolve() == nil ? files : self.copyToCloud(file)
             self.pruneLocal()
             done?(msg)
         }
@@ -80,11 +92,30 @@ final class CloudBackup {
         }
     }
 
-    /// Once a day, when the app opens: a fresh backup in iCloud Drive (only once a folder was chosen).
+    /// Once a day (or as chosen), when the app opens: a fresh backup in Files (On My iPhone > ReelHouse > Backups),
+    /// and in the iCloud Drive folder when one was chosen.
     func dailyIfDue() {
-        guard resolve() != nil else { return }
         if let last, Date().timeIntervalSince(last) < Double(max(20, everyHours - 4)) * 3600 { return }
         backupNow()
+    }
+
+    /// The app's own folder in Files (Info.plist shares Documents): "On My iPhone > ReelHouse > Backups". It needs no
+    /// folder access, so it works where picking an iCloud folder does not (HP 2026-12-24: Open did nothing there);
+    /// from it a backup can be moved anywhere, AirDropped to a PC, or restored.
+    var filesDir: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Backups", isDirectory: true)
+    }
+
+    @discardableResult
+    func copyToFiles(_ file: URL) -> String {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: filesDir, withIntermediateDirectories: true)
+        let dst = filesDir.appendingPathComponent(file.lastPathComponent)
+        try? fm.removeItem(at: dst)
+        guard (try? fm.copyItem(at: file, to: dst)) != nil else { return T("Backup saved on the iPhone.") }
+        UserDefaults.standard.set(Date(), forKey: lastKey)
+        prune(filesDir)
+        return T("Backup saved in Files: On My iPhone > ReelHouse > Backups.")
     }
 
     @discardableResult
@@ -169,7 +200,7 @@ struct BackupScreen: View {
                         guard let url else { return }
                         if let why = cloud.setFolder(url) { status = why; refresh += 1; return }
                         refresh += 1
-                        busy = true; status = T("Saving the backup…")
+                        busy = true; status = T("Folder chosen:") + " " + url.lastPathComponent + ". " + T("Saving the backup…")
                         cloud.backupNow { msg in busy = false; status = msg; refresh += 1 }
                     }
                 }
@@ -177,7 +208,8 @@ struct BackupScreen: View {
                     Button(T("Stop copying to iCloud"), role: .destructive) { cloud.forget(); refresh += 1 }
                 }
             } footer: {
-                Text(T("When the app is opened, a backup of everything (settings, accounts and their keys, library, progress, addons, study cards) is saved in this folder."))
+                Text(T("When the app is opened, a backup of everything (settings, accounts and their keys, library, progress, addons, study cards) is saved in this folder.") + " "
+                     + T("It is also always saved in Files: On My iPhone > ReelHouse > Backups."))
             }
             Section(T("Options")) {
                 Picker(T("How often"), selection: $every) {
@@ -215,6 +247,17 @@ struct BackupScreen: View {
                     }
                 } label: { Label(T("Send the backup to another device…"), systemImage: "square.and.arrow.up") }
                 .disabled(busy)
+                // a copy saved where the user picks in Files (iCloud Drive included): needs no lasting folder access
+                Button {
+                    busy = true; status = T("Saving the backup…")
+                    cloud.write { file in
+                        busy = false
+                        guard let file else { status = T("The backup could not be saved."); return }
+                        status = cloud.copyToFiles(file)
+                        FilesPicker.export(file) { saved in if saved { status = T("Backup saved.") } }
+                    }
+                } label: { Label(T("Save a copy in iCloud Drive or Files…"), systemImage: "folder.badge.plus") }
+                .disabled(busy)
                 if let last = cloud.last {
                     LabeledContent(T("Last copy"), value: last.formatted(date: .abbreviated, time: .shortened))
                 }
@@ -242,6 +285,18 @@ enum FilesPicker {
         let d = Delegate { url in
             delegate = nil
             done(url)
+        }
+        delegate = d
+        p.delegate = d
+        top()?.present(p, animated: true)
+    }
+
+    /// "Save to Files": the user picks where the copy goes (iCloud Drive, On My iPhone, Drive…).
+    static func export(_ file: URL, done: @escaping @MainActor (Bool) -> Void) {
+        let p = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+        let d = Delegate { url in
+            delegate = nil
+            done(url != nil)
         }
         delegate = d
         p.delegate = d
