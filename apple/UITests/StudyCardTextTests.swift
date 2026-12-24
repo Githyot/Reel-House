@@ -29,17 +29,23 @@ final class StudyCardTextTests: XCTestCase {
         let end = Date().addingTimeInterval(timeout)
         var all = ""
         repeat {
-            let labels = app.staticTexts.allElementsBoundByIndex.map(\.label) + app.buttons.allElementsBoundByIndex.map(\.label)
-            all = labels.joined(separator: " | ")
+            // one snapshot of the whole tree (element by element, a toast that goes away midway fails the query)
+            all = app.debugDescription
             if all.contains(want) { return all }
             usleep(500_000)
         } while Date() < end
         return all
     }
 
+    /// The lines of the tree that hold card text (kana, kanji or the test's words), for the log.
+    static func lines(_ tree: String) -> String {
+        tree.split(separator: "\n").filter { l in ["恋", "こい", "rom", "japon", "Ã", "æ"].contains { l.contains($0) } }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.prefix(12).joined(separator: " || ")
+    }
+
     private func checkClean(_ text: String, _ side: String) {
         for bad in Self.mojibake {
-            XCTAssertFalse(text.contains(bad), "\(side): mojibake \"\(bad)\" in: \(text.prefix(400))")
+            XCTAssertFalse(text.contains(bad), "\(side): mojibake \"\(bad)\" in: \(Self.lines(text))")
         }
     }
 
@@ -54,13 +60,13 @@ final class StudyCardTextTests: XCTestCase {
         let web = app.webViews.firstMatch
         XCTAssertTrue(web.waitForExistence(timeout: 20), "the card's web view did not open")
         let f = screenText(waitingFor: Self.front)
-        print("STUDY CARD FRONT: \(f.prefix(300))")
-        XCTAssertTrue(f.contains(Self.front), "front not shown as written: \(f.prefix(400))")
+        print("STUDY CARD FRONT: \(Self.lines(f))")
+        XCTAssertTrue(f.contains(Self.front), "front not shown as written: \(Self.lines(f))")
         checkClean(f, "front")
         showAnswer()
         let b = screenText(waitingFor: Self.back)
-        print("STUDY CARD BACK: \(b.prefix(300))")
-        XCTAssertTrue(b.contains(Self.back), "back not shown as written: \(b.prefix(400))")
+        print("STUDY CARD BACK: \(Self.lines(b))")
+        XCTAssertTrue(b.contains(Self.back), "back not shown as written: \(Self.lines(b))")
         XCTAssertTrue(b.contains("japonês") && b.contains("romântico") && b.contains("恋") && b.contains("こい"))
         checkClean(b, "back")
     }
@@ -72,14 +78,14 @@ final class StudyCardTextTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label IN %@", ["Show answer", "Mostrar resposta", "Mostrar respuesta"]))
             .firstMatch.waitForExistence(timeout: 25), "the Jlab review did not open")
         let f = screenText(waitingFor: "恋", timeout: 5)
-        print("JLAB CARD FRONT: \(f.prefix(300))")
+        print("JLAB CARD FRONT: \(Self.lines(f))")
         checkClean(f, "Jlab front")
         showAnswer()
         // the back field is the card's translation line
         let b = screenText(waitingFor: "japonês")
-        print("JLAB CARD BACK: \(b.prefix(300))")
-        XCTAssertTrue(b.contains("japonês") && b.contains("romântico"), "Jlab back not as written: \(b.prefix(400))")
-        XCTAssertTrue(b.contains("恋"), "Jlab sentence has no 恋 on the answer side: \(b.prefix(400))")
+        print("JLAB CARD BACK: \(Self.lines(b))")
+        XCTAssertTrue(b.contains("japonês") && b.contains("romântico"), "Jlab back not as written: \(Self.lines(b))")
+        XCTAssertTrue(b.contains("恋"), "Jlab sentence has no 恋 on the answer side: \(Self.lines(b))")
         checkClean(b, "Jlab back")
     }
 }
