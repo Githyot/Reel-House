@@ -111,7 +111,10 @@ final class PlayerTapTests: XCTestCase {
         XCTAssertTrue(scene.waitForExistence(timeout: 4), "the X-Ray did not open")
         sleep(1)
         onScreen(scene, "X-Ray tabs")
-        onScreen(app.navigationBars.firstMatch, "X-Ray title bar")
+        let xbar = app.navigationBars.matching(NSPredicate(format: "identifier == %@", "X-Ray")).firstMatch
+        onScreen(xbar, "X-Ray title bar")
+        // not glued to the edge, under the Dynamic Island and the round corner of the lying phone
+        XCTAssertTrue(xbar.frame.minX >= 40, "the X-Ray drawer sits at the screen's edge (\(xbar.frame))")
         tapAt(app.buttons["player-xray"])
         XCTAssertTrue(wait("the X-Ray did not close") { !scene.exists }, "X-Ray closes")
 
@@ -147,14 +150,15 @@ final class PlayerTapTests: XCTestCase {
         XCTAssertTrue(statsItem.waitForExistence(timeout: 4), "the More menu did not open")
         if statsItem.exists {
             statsItem.tap()
-            let bar = app.navigationBars.firstMatch
+            // the sheet's own bar, by its title (the player's screen has a hidden bar of its own)
+            let bar = app.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["Statistics", "Estatísticas", "Estadísticas"])).firstMatch
             XCTAssertTrue(bar.waitForExistence(timeout: 4), "Statistics did not open")
             sleep(1)
             onScreen(bar, "Statistics title bar")
             let x = bar.buttons.firstMatch
             onScreen(x, "Statistics close button")
-            if x.exists { x.tap() }
-            XCTAssertTrue(wait("Statistics did not close") { !app.navigationBars.firstMatch.exists }, "Statistics closes")
+            if x.exists { tapAt(x) }
+            XCTAssertTrue(wait("Statistics did not close") { !bar.exists }, "Statistics closes")
             sleep(1)
         }
 
@@ -184,9 +188,14 @@ final class PlayerTapTests: XCTestCase {
         if one.waitForExistence(timeout: 4) {
             sleep(1)
             let at = one.frame
-            sleep(3)
-            XCTAssertTrue(one.exists && !at.isEmpty && one.frame == at, "the menu changed while the video played (\(at) → \(one.frame))")
-            print("PLAYER TAP: menu unchanged after 3 s: \(one.exists && one.frame == at)")
+            // watched 15 times over 3 s: a list rebuilt by the clock loses its item for a moment or moves it
+            var seen: [String] = []
+            for _ in 0..<15 {
+                usleep(200_000)
+                seen.append(one.exists ? (one.frame == at ? "=" : "moved \(one.frame)") : "gone")
+            }
+            print("PLAYER TAP: menu over 3 s: \(seen.joined(separator: " "))")
+            XCTAssertTrue(!at.isEmpty && seen.allSatisfy { $0 == "=" }, "the menu changed while the video played: \(seen)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             sleep(1)
         } else {

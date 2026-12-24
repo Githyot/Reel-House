@@ -694,10 +694,23 @@ struct PlayerScreen: View {
     }
 
     /// Qt's edge tabs: a glass tab in the middle of each side edge; a tap opens its drawer over that side.
+    private static var window: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+    }
+    private static var windowInsets: UIEdgeInsets { window?.safeAreaInsets ?? .zero }
+    private static var windowWidth: CGFloat { window?.bounds.width ?? UIScreen.main.bounds.width }
+
     @ViewBuilder private var drawers: some View {
         let hasEpisodes = p["isSeries"].bool && !p["episodes"].arr.isEmpty
         GeometryReader { geo in
-            let w = min(400, geo.size.width * 0.46)
+            // inside the screen's safe area with a margin, whatever the views around let through: the drawers sat
+            // glued to the edge, under the Dynamic Island and the round corners (HP 2026-12-24: "fora do eixo")
+            let g = geo.frame(in: .global)
+            let win = Self.windowInsets
+            let screenW = Self.windowWidth
+            let lead = max(8, win.left + 8 - g.minX)
+            let trail = max(8, win.right + 8 - (screenW - g.maxX))
+            let w = min(400, (geo.size.width - lead - trail) * 0.46)
             ZStack {
                 if xray {
                     XRaySheet(close: { withAnimation(.easeOut(duration: 0.25)) { xray = false; xrayAuto = false } })
@@ -707,6 +720,7 @@ struct PlayerScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .glassRect(22)
                         .padding(.vertical, 8)
+                        .padding(.leading, lead)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
@@ -718,6 +732,7 @@ struct PlayerScreen: View {
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .glassRect(22)
                         .padding(.vertical, 8)
+                        .padding(.trailing, trail)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
@@ -727,13 +742,13 @@ struct PlayerScreen: View {
                             withAnimation(.easeOut(duration: 0.25)) { xray.toggle(); xrayAuto = false; if xray { episodes = false } }
                             if xray, core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
                         }
-                        .padding(.leading, xray ? w + 6 : 0)
+                        .padding(.leading, xray ? lead + w + 6 : lead)
                         Spacer(minLength: 0)
                         if hasEpisodes {
                             edgeTab(icon: "list.bullet.rectangle", label: T("Episodes"), open: episodes, left: false, id: "player-episodes") {
                                 withAnimation(.easeOut(duration: 0.25)) { episodes.toggle(); if episodes { xray = false; xrayAuto = false } }
                             }
-                            .padding(.trailing, episodes ? w + 6 : 0)
+                            .padding(.trailing, episodes ? trail + w + 6 : trail)
                         }
                     }
                     .frame(maxHeight: .infinity)
