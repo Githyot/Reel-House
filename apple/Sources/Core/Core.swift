@@ -402,5 +402,3 @@ final class Core {
 
 /// Shorthand for the interface's words.
 @MainActor func T(_ s: String) -> String { Core.shared.tr(s) }
-
-}
