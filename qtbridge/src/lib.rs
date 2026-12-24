@@ -405,39 +405,10 @@ fn mal_json(c: &Core, m: &reelhouse::mal::MalData) -> Json {
         ("characters", Json::Arr(m.characters.iter().take(24).map(|x| Json::obj(vec![("name", s(&x.name)), ("role", s(&x.role)), ("image", s(&x.image)), ("actor", s(&x.actor)), ("actorLang", s(&x.actor_lang))])).collect())),
         ("staff", Json::Arr(m.staff.iter().take(20).map(|x| Json::obj(vec![("name", s(&x.name)), ("image", s(&x.image)), ("positions", s(&x.positions))])).collect())),
         ("recs", Json::Arr(m.recs.iter().map(|k| card_json(c, k)).collect())),
-        (
-            "reviews",
-            Json::Arr(
-                m.reviews
-                    .iter()
-                    .take(8)
-                    .map(|r| {
-                        Json::obj(vec![
-                            ("user", s(&r.user)),
-                            ("avatar", s(&r.avatar)),
-                            ("date", s(r.date.get(..10).unwrap_or(&r.date))),
-                            ("tag", s(&r.tag)),
-                            ("score", n(r.score as f64)),
-                            ("text", s(&r.text)),
-                            (
-                                "pieces",
-                                Json::Arr(
-                                    reelhouse::richtext::pieces(&r.text)
-                                        .into_iter()
-                                        .map(|p| match p {
-                                            reelhouse::richtext::Piece::Text(t) => Json::obj(vec![("text", Json::Str(t))]),
-                                            reelhouse::richtext::Piece::Image(u) => Json::obj(vec![("image", Json::Str(u))]),
-                                        })
-                                        .collect(),
-                                ),
-                            ),
-                            ("spoiler", Json::Bool(r.spoiler)),
-                            ("reactions", n(r.reactions as f64)),
-                        ])
-                    })
-                    .collect(),
-            ),
-        ),
+        ("reviews", Json::Arr(m.reviews.iter().take(8).map(review_json).collect())),
+        ("imdbReviews", Json::Arr(m.imdb_reviews.iter().map(review_json).collect())),
+        ("imdbUrl", s(&m.imdb_url)),
+        ("imdbLoading", Json::Bool(m.imdb_loading)),
         ("reviewCount", n(m.reviews.len() as f64)),
         (
             "my",
@@ -3995,4 +3966,31 @@ pub unsafe extern "C" fn rh_voice_free(c: *mut reelhouse::vad::Capture) {
     if !c.is_null() {
         drop(Box::from_raw(c));
     }
+}
+
+/// One review (MyAnimeList, TMDB or IMDb) for the title page.
+fn review_json(r: &reelhouse::mal::Review) -> Json {
+    Json::obj(vec![
+        ("user", s(&r.user)),
+        ("avatar", s(&r.avatar)),
+        ("date", s(r.date.get(..10).unwrap_or(&r.date))),
+        ("tag", s(&r.tag)),
+        ("score", n(r.score as f64)),
+        ("text", s(&r.text)),
+        (
+            "pieces",
+            Json::Arr(
+                reelhouse::richtext::pieces(&r.text)
+                    .into_iter()
+                    .map(|p| match p {
+                        reelhouse::richtext::Piece::Text(t) => Json::obj(vec![("text", Json::Str(t))]),
+                        reelhouse::richtext::Piece::Image(u) => Json::obj(vec![("image", Json::Str(u))]),
+                    })
+                    .collect(),
+            ),
+        ),
+        ("spoiler", Json::Bool(r.spoiler)),
+        ("reactions", n(r.reactions as f64)),
+        ("url", s(&r.url)),
+    ])
 }

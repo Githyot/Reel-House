@@ -289,6 +289,7 @@ Item {
             }
             SimilarRow { width: parent.width; recs: page.arr(page.mal.recs); tmdb: page.tmdb }
             ReviewsSection { width: parent.width; reviews: page.arr(page.mal.reviews); url: page.info && page.info.url ? page.info.url : ""; tmdb: page.tmdb }
+            ReviewsSection { width: parent.width; imdb: true; reviews: page.mal && page.mal.imdbReviews ? page.mal.imdbReviews : []; url: page.mal && page.mal.imdbUrl ? page.mal.imdbUrl : ""; loading: !!(page.mal && page.mal.imdbLoading) }
         }
     }
 }
