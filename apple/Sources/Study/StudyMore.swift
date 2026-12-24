@@ -498,13 +498,15 @@ struct AutoHeightWeb: UIViewRepresentable {
         guard context.coordinator.last != key else { return }
         context.coordinator.last = key
         let ink = scheme == .dark ? "#f2f2f7" : "#1c1c1e"
-        w.loadHTMLString("""
-        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        // the encoding is named twice (meta + load), so accents and kana never come out as Windows-1252 mojibake
+        let page = """
+        <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <style>html,body{margin:0;padding:0;background:transparent;color:\(ink);font:-apple-system-body;font-size:16px;word-wrap:break-word}
         .main{font-size:26px;font-weight:600;margin-bottom:8px}.f{margin:4px 0}.n{display:block;font-size:11px;opacity:.55}
         rt{font-size:.5em;opacity:.8}img{max-width:100%;height:auto;border-radius:8px;margin-top:8px;display:block}</style>
         </head><body>\(html)</body></html>
-        """, baseURL: nil)
+        """
+        w.load(Data(page.utf8), mimeType: "text/html", characterEncodingName: "utf-8", baseURL: URL(string: "about:blank")!)
     }
     final class Coordinator: NSObject, WKNavigationDelegate {
         var parent: AutoHeightWeb
