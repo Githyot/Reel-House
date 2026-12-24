@@ -120,6 +120,19 @@ PrefGroup {
         checked: sg.s.chat === true
         onToggled: function(on) { sg.run({cmd: "sync_chat", on: on}) }
     }
+    // Claude in the chat with the Study cards (src/tutor.rs): reads the cards, grades answers, adds the words it taught
+    PrefSwitch {
+        visible: sg.signed
+        title: sg.tt("Study with Claude in the chat"); subtitle: sg.tt("Your Study cards go to this Supabase project so Claude, in the chat, can read them, quiz you in conversation, mark what you got right or wrong and add the words it teaches to the deck Claude::Conversa.")
+        checked: sg.s.tutor === true
+        onToggled: function(on) { sg.run({cmd: "sync_tutor", on: on}) }
+    }
+    PrefRow {
+        visible: sg.signed && sg.s.tutor === true && (sg.s.tutorNote || "") !== ""
+        title: sg.tt("Claude in the chat")
+        subtitle: sg.tt(sg.s.tutorNote || "")
+        selectable: true
+    }
     PrefButton {
         visible: sg.signed
         title: sg.tt("Sign out")

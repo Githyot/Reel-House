@@ -290,6 +290,19 @@ jobs:
           body: |
             **Linux (x86_64):** o app instalado atualiza sozinho com `ReelHouse-linux-x86_64.zip` (só os arquivos que mudaram).
 
+  # Compiles every QML file with Qt's QML compiler (tools/qml_compile_check.py): a file that does not compile stops
+  # the window from loading, and the program in the container below aborts before it can show that.
+  qml-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the QML
+        run: |
+          sudo apt-get -y -q install libegl1 libgl1 libxkbcommon0 libfontconfig1 > /dev/null
+          python3 -m pip install -q --break-system-packages PySide6-Essentials
+          # no -I: pip put PySide6 in the user site, which -I leaves out
+          python3 tools/qml_compile_check.py qt/qml/*.qml
+
   # Installs the .rpm on a current Fedora and loads the system's libmpv the way the program does (its bundled
   # libraries first), so a bundled library that clashes with the system's fails here, not on the user's machine.
   fedora-check:
@@ -345,7 +358,7 @@ jobs:
   # `fedora-repo`, served by raw.githubusercontent.com: packaging/linux/reelhouse.repo points there.
   # Runs for a Release and for a manual run with `fedora` filled in.
   fedora-repo:
-    needs: [linux, fedora-check]
+    needs: [linux, fedora-check, qml-check]
     if: startsWith(inputs.release, 'v') || startsWith(github.ref, 'refs/tags/v') || inputs.fedora != ''
     runs-on: ubuntu-24.04
     concurrency:

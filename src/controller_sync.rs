@@ -149,6 +149,9 @@ impl Core {
             // every place of CHAT_PLACES translates through Claude in the chat
             ("chat", Json::Bool(CHAT_PLACES.iter().all(|u| self.settings.translate.choice(u) == "chat"))),
             ("profiles", ((self.profiles.list.len()) as f64).into()),
+            // Claude in the chat reads the Study cards and sends answers and words (controller_tutor.rs)
+            ("tutor", Json::Bool(signed && a.tutor)),
+            ("tutorNote", self.tutor.note.as_str().into()),
         ])
     }
 
@@ -199,6 +202,23 @@ impl Core {
                 self.sync_start(true);
                 Ok(())
             }
+            "sync_tutor" => {
+                let on = j.get("on").as_bool().unwrap_or(true);
+                let data = self.data_dir.clone();
+                match self.sync.account.as_mut() {
+                    Some(a) => {
+                        a.tutor = on;
+                        let r = a.save(&data);
+                        self.tutor.note.clear();
+                        if on {
+                            self.tutor.fingerprint = 0;
+                            self.tutor_tick();
+                        }
+                        r
+                    }
+                    None => Err("Sign in first.".into()),
+                }
+            }
             "sync_auto" | "sync_media" => {
                 let on = j.get("on").as_bool().unwrap_or(true);
                 let data = self.data_dir.clone();
@@ -242,7 +262,8 @@ impl Core {
         self.sync.busy = "";
         match r {
             Ok(Some(s)) => {
-                let mut a = Account { auto: true, media: true, ..Default::default() };
+                let tutor = self.sync.account.as_ref().map(|a| a.tutor).unwrap_or(false);
+                let mut a = Account { auto: true, media: true, tutor, ..Default::default() };
                 a.take_session(&s);
                 if a.email.is_empty() {
                     a.email = email;
@@ -274,6 +295,7 @@ impl Core {
         self.sync_ensure_loaded();
         self.sync_share();
         self.deck_media_tick();
+        self.tutor_tick();
         if self.sync.pending.is_some() {
             if self.sync_idle() {
                 if let Some((p, out)) = self.sync.pending.take() {
