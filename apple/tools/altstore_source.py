@@ -3,8 +3,9 @@
 
 HP 2026-12-19: a repository to paste in FlareStore (Repos > Add Repository) so the iPhone finds and updates ReelHouse
 by itself. FlareStore, AltStore, SideStore, Feather and ESign all read this format. apple.yml runs this after every
-green main build and puts apps.json next to ReelHouse.ipa on the ios-latest pre-release, so the address never changes:
-https://github.com/Githyot/Reel-House/releases/download/ios-latest/apps.json
+green main build and puts apps.json next to ReelHouse.ipa on the ios-latest pre-release and on the "flarestore" branch.
+The address to paste is the raw one (FlareStore treats any github.com address as a GitHub repository, not a source):
+https://raw.githubusercontent.com/Githyot/Reel-House/flarestore/apps.json
 
 Usage: altstore_source.py <app.ipa> <download URL> <icon URL> <commit> > apps.json
 Version, bundle id and minimum iOS come from the app's own Info.plist, so the store compares the same numbers the
