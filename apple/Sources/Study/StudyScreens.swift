@@ -295,6 +295,7 @@ struct CardView: UIViewRepresentable {
         w.isOpaque = false
         w.backgroundColor = .clear
         w.scrollView.backgroundColor = .clear
+        w.accessibilityIdentifier = "study-card-web"
         return w
     }
 
@@ -304,18 +305,20 @@ struct CardView: UIViewRepresentable {
         context.coordinator.last = key
         let ink = scheme == .dark ? "#f2f2f7" : "#1c1c1e"
         let page = """
-        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <style>html,body{background:transparent;color:\(ink);font:-apple-system-body;font-size:22px;text-align:center;
         margin:0;padding:24px 16px;word-wrap:break-word}img{max-width:100%;height:auto}hr{border:0;border-top:1px solid #8884;margin:20px 0}</style>
         </head><body class="card">\(html)</body></html>
         """
-        // written next to the data so the card's pictures (file paths in the media folder) can be read
+        // written next to the data so the card's pictures (file paths in the media folder) can be read. A file has
+        // no HTTP header to name its text's encoding: without the <meta charset> above WebKit read it as
+        // Windows-1252 ("romântico" came out "romÃ¢ntico", 恋 as "æ…‹"; HP 2026-12-24)
         let data = URL(fileURLWithPath: ProcessInfo.processInfo.environment["REELHOUSE_DATA"] ?? NSTemporaryDirectory())
         let file = data.appendingPathComponent("study-card.html")
         if (try? page.write(to: file, atomically: true, encoding: .utf8)) != nil {
             w.loadFileURL(file, allowingReadAccessTo: data)
         } else {
-            w.loadHTMLString(page, baseURL: data)
+            w.load(Data(page.utf8), mimeType: "text/html", characterEncodingName: "utf-8", baseURL: data)
         }
     }
 

@@ -138,8 +138,12 @@ final class Core {
         RunLoop.main.add(ping, forMode: .common)
         if let extra = ProcessInfo.processInfo.environment["REELHOUSE_TEST_CMDS"],
            let arr = try? JSONSerialization.jsonObject(with: Data(extra.utf8)) as? [[String: Any]] {
-            for (i, c) in arr.enumerated() {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i)) { Core.shared.cmd(c) }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                for c in arr {
+                    Core.shared.cmd(await Core.shared.testResolve(c))
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
             }
         }
         // the daily copy of everything to the user's iCloud Drive folder (BackupScreen)
@@ -193,6 +197,25 @@ final class Core {
             let r = s.withCString { Core.take(rh_cmd(b, $0)) }
             if let then { Task { @MainActor in then(r) } }
         }
+    }
+
+    /// Tests only (REELHOUSE_TEST_CMDS): ids the test cannot know ahead are named instead and found in the study
+    /// state when the command is sent: "$deck:Name" is that deck's id, "$model:Name" that note type's id.
+    func testResolve(_ c: [String: Any]) async -> [String: Any] {
+        guard c.values.contains(where: { ($0 as? String)?.hasPrefix("$") == true }) else { return c }
+        let st = await state("study")
+        var out = c
+        for (k, v) in c {
+            guard let s = v as? String else { continue }
+            if s.hasPrefix("$deck:") {
+                let name = String(s.dropFirst(6))
+                out[k] = st["decks"].arr.first { $0["name"].str == name }?["id"].int ?? 0
+            } else if s.hasPrefix("$model:") {
+                let name = String(s.dropFirst(7))
+                out[k] = st["models"].arr.first { $0["name"].str == name }?["id"].int ?? 0
+            }
+        }
+        return out
     }
 
     /// One state of the core, fetched now.
