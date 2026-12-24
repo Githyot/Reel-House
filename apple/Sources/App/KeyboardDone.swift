@@ -3,9 +3,15 @@ import UIKit
 /// Every text box of the app gets a way to put the keyboard away (HP, 2026-12-06): an "OK" bar above the
 /// keyboard, a tap outside the box, and a drag on any scrolling page. Done in UIKit once for the whole app,
 /// so SwiftUI fields, multi-line boxes (UITextView) and fields inside sheets all get it.
+/// HP 2026-12-20 (photo of the Search tab): the bar with OK sat between the floating search bar and the keyboard,
+/// pushing the search bar up over the posters, and its OK only closed the keyboard without searching. Search boxes
+/// get no extra bar now: the keyboard's own blue key reads "OK" and searches (then the keyboard goes). In the other
+/// boxes OK does what the keyboard's return does (sends the box, as its onSubmit) and then closes the keyboard.
 @MainActor
 enum KeyboardDone {
     private static var started = false
+    /// the box being typed in, for OK to send it
+    private static weak var editing: UIView?
 
     static func start() {
         guard !started else { return }
@@ -32,7 +38,7 @@ enum KeyboardDone {
     /// The bar with OK on the right, above the keyboard.
     private static func bar() -> UIToolbar {
         let t = UIToolbar(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 44))
-        let ok = UIBarButtonItem(title: T("OK"), style: .done, target: Closer.shared, action: #selector(Closer.close))
+        let ok = UIBarButtonItem(title: T("OK"), style: .done, target: Closer.shared, action: #selector(Closer.ok))
         ok.accessibilityIdentifier = "keyboard-ok"
         t.items = [UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil), ok]
         t.sizeToFit()
@@ -41,6 +47,18 @@ enum KeyboardDone {
 
     private static func attach(_ v: (UIView & UITextInput)?) {
         guard let v else { return }
+        editing = v
+        if let s = v as? UISearchTextField {
+            // the keyboard's own key is the OK of a search box: "OK" in Portuguese (Done in English), and it searches
+            s.returnKeyType = .done
+            // no autocorrect bubble ("Gin tama") over the search bar: names of shows are not dictionary words
+            s.autocorrectionType = .no
+            s.spellCheckingType = .no
+            s.inlinePredictionType = .no
+            s.inputAccessoryView = nil
+            s.reloadInputViews()
+            return
+        }
         if let f = v as? UITextField, f.inputAccessoryView == nil { f.inputAccessoryView = bar(); f.reloadInputViews() }
         if let t = v as? UITextView, t.isEditable, t.inputAccessoryView == nil { t.inputAccessoryView = bar(); t.reloadInputViews() }
     }
@@ -73,6 +91,13 @@ enum KeyboardDone {
     @MainActor
     final class Closer: NSObject, UIGestureRecognizerDelegate {
         static let shared = Closer()
+        /// OK above the keyboard: the box is sent as by the keyboard's return key, then the keyboard goes
+        @objc func ok() {
+            if let f = KeyboardDone.editing as? UITextField, f.isFirstResponder {
+                _ = f.delegate?.textFieldShouldReturn?(f)
+            }
+            close()
+        }
         @objc func close() {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }

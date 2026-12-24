@@ -20,6 +20,25 @@ final class TapAuditTests: XCTestCase {
     // MARK: helpers
 
     private func named(_ names: [String]) -> NSPredicate { NSPredicate(format: "label IN %@", names) }
+    /// Puts the keyboard away as a person does: OK above it in plain boxes, the keyboard's own OK/Done key in
+    /// search boxes (HP 2026-12-20: search boxes have no extra bar; their key searches).
+    private func closeKeyboard() {
+        guard app.keyboards.firstMatch.exists else { return }
+        if app.buttons["keyboard-ok"].exists { app.buttons["keyboard-ok"].tap() }
+        else {
+            let key = app.keyboards.buttons.matching(NSPredicate(format: "label IN %@", ["OK", "Done", "done", "Concluído", "Listo", "Search", "search", "Buscar"])).firstMatch
+            if key.exists && key.isEnabled { key.tap() } else { app.typeText("\n") }
+        }
+        sleep(1)
+        // an empty search box keeps its key grey (nothing to search): a tap outside the box closes the keyboard
+        // and the round X beside the search bar (iOS 26) leaves the search with its keyboard
+        if app.keyboards.firstMatch.exists {
+            let x = app.buttons.matching(named(["Close", "Fechar", "Cerrar", "Cancel", "Cancelar"])).firstMatch
+            if x.exists && x.isHittable { x.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
+            sleep(1)
+        }
+    }
+
 
     private var tabBarShown: Bool {
         let t = app.tabBars.firstMatch
@@ -41,7 +60,7 @@ final class TapAuditTests: XCTestCase {
 
     /// iOS 26 folds the tab bar into the search field while the search tab is open: back to the full bar.
     private func leaveSearch() {
-        if app.buttons["keyboard-ok"].exists { app.buttons["keyboard-ok"].tap(); sleep(1) }
+        closeKeyboard()
         for _ in 0..<3 where app.tabBars.buttons.count < 4 {
             let first = app.tabBars.buttons.firstMatch
             if first.exists { first.tap() } else { app.swipeDown() }
@@ -105,7 +124,7 @@ final class TapAuditTests: XCTestCase {
                 print("TAP NO RESPONSE \(screen): \"\(label.prefix(40))\"")
                 continue
             }
-            if app.keyboards.firstMatch.exists, app.buttons["keyboard-ok"].exists { app.buttons["keyboard-ok"].tap(); sleep(1) }
+            closeKeyboard()
             reopen()
         }
     }
@@ -119,8 +138,8 @@ final class TapAuditTests: XCTestCase {
         let field = app.searchFields.firstMatch
         if field.waitForExistence(timeout: 5) {
             field.tap(); field.typeText("abc")
-            if app.buttons["keyboard-ok"].waitForExistence(timeout: 5) { app.buttons["keyboard-ok"].tap() }
-            sleep(1)
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
+            closeKeyboard()
         }
         let modeNames = ["Video", "Vídeo", "Images", "Imagens", "Imágenes", "Text", "Texto", "Study", "Estudo", "Estudio"]
         for (mode, names) in [("video", ["Video", "Vídeo"]), ("images", ["Images", "Imagens", "Imágenes"]),
@@ -145,6 +164,29 @@ final class TapAuditTests: XCTestCase {
 
     // MARK: flows that must work
 
+    /// HP 2026-12-20: OK in the search box did not search, and an extra OK bar pushed the search bar over the
+    /// posters. The search box has no extra bar now, and the keyboard's OK key runs the search.
+    func testSearchOkSearches() {
+        _ = app.tabBars.firstMatch.waitForExistence(timeout: 120)
+        _ = setMode(["Video", "Vídeo"])
+        tab(3)
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "search field")
+        field.tap(); field.typeText("gintama")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard")
+        XCTAssertFalse(app.buttons["keyboard-ok"].exists, "TAP FLOW: the search box still has the extra OK bar")
+        let key = app.keyboards.buttons.matching(named(["OK", "Done", "done", "Concluído", "Listo"])).firstMatch
+        XCTAssertTrue(key.exists, "TAP FLOW: the keyboard key of the search is not OK/Done: \(app.keyboards.buttons.allElementsBoundByIndex.map(\.label).suffix(4))")
+        if key.exists { key.tap() } else { app.typeText("\n") }
+        sleep(2)
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "TAP FLOW: the keyboard stayed after OK")
+        // the search ran: the page shows the query (searching, results header or "nothing found" for it)
+        let ran = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] %@ OR label IN %@", "gintama",
+                    ["Searching…", "Pesquisando…", "Buscando…", "More addons are still answering…"])).firstMatch
+        XCTAssertTrue(ran.waitForExistence(timeout: 10), "TAP FLOW: OK did not run the search")
+        print("TAP FLOW: search OK ran the search")
+    }
+
     /// HP 2026-12-06 "novamente nenhum botão funciona": after the keyboard had been up once, the window kept a tap
     /// catcher that took the buttons' taps. Type in the search, close the keyboard (OK, then a tap outside), and the
     /// buttons must still open their pages.
@@ -157,7 +199,7 @@ final class TapAuditTests: XCTestCase {
             XCTAssertTrue(field.waitForExistence(timeout: 5), "search field")
             field.tap(); field.typeText("abc")
             _ = app.keyboards.firstMatch.waitForExistence(timeout: 5)
-            if close == "ok" { app.buttons["keyboard-ok"].tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
+            if close == "ok" { closeKeyboard() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
             sleep(1)
             XCTAssertFalse(app.keyboards.firstMatch.exists, "keyboard closed (\(close))")
             tab(2)
@@ -262,7 +304,7 @@ final class TapAuditTests: XCTestCase {
             let ok = prompts.contains(field.placeholderValue ?? "") || prompts.contains(field.label)
             XCTAssertTrue(ok, "TAP FLOW: the search of \(names[0]) says \"\(field.placeholderValue ?? field.label)\"")
             print("TAP FLOW: search in \(names[0]): \(field.placeholderValue ?? field.label)")
-            if app.keyboards.firstMatch.exists, app.buttons["keyboard-ok"].exists { app.buttons["keyboard-ok"].tap() }
+            closeKeyboard()
         }
         _ = setMode(["Video", "Vídeo"])
     }
