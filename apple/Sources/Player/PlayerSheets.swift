@@ -41,7 +41,10 @@ struct LoadingNumbers: View {
 
 /// The episodes of the season inside the player (the Qt side panel): the current one marked, the watched ones
 /// ticked; a tap plays it.
-struct EpisodesSheet: View {
+struct EpisodesSheet: View, Equatable {
+    /// the same panel whatever the player around it does: it reads the core itself, so the clock ticking in the
+    /// player (5 times a second) does not rebuild its list while it scrolls (HP 2026-12-24)
+    nonisolated static func == (a: EpisodesSheet, b: EpisodesSheet) -> Bool { true }
     @Environment(\.dismiss) private var dismiss
     /// set when it is a side panel over the video (Qt's edge drawers) instead of a sheet
     var close: (() -> Void)? = nil
@@ -53,7 +56,7 @@ struct EpisodesSheet: View {
         let p = core.playerSlow
         NavigationStack {
             ScrollViewReader { proxy in
-                List(p["episodes"].arr, id: \.self) { e in
+                List(p["episodes"].arr, id: \.["id"].str) { e in
                     Button {
                         let label = String(format: "S%02dE%02d", e["season"].int, e["episode"].int)
                         core.cmd(["cmd": "play_episode", "id": e["id"].str, "label": label])
@@ -102,7 +105,10 @@ struct EpisodesSheet: View {
 
 /// X-Ray (the Qt XRayPanel): who is in this scene, the whole cast, the music and the trivia, with the source and
 /// Fetch, more about a person on a tap, and the feedback note.
-struct XRaySheet: View {
+struct XRaySheet: View, Equatable {
+    /// the same panel whatever the player around it does: it reads the core itself, so the clock ticking in the
+    /// player (5 times a second) does not rebuild its list while it scrolls (HP 2026-12-24)
+    nonisolated static func == (a: XRaySheet, b: XRaySheet) -> Bool { true }
     @Environment(\.dismiss) private var dismiss
     /// set when it is a side panel over the video (Qt's edge drawers) instead of a sheet
     var close: (() -> Void)? = nil

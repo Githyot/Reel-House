@@ -1,29 +1,187 @@
-import GLKit
 import OpenGLES
+import QuartzCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The video: mpv inside the core draws into an OpenGL ES view (the same render path the Qt app uses on iOS:
-/// rh_video_init once with the context current, then rh_video_render into the view's framebuffer each frame).
+/// The video: mpv inside the core draws into an OpenGL ES layer (the same render path the Qt app uses on iOS:
+/// rh_video_init once with the context current, then rh_video_render into the layer's framebuffer each frame).
+///
+/// All of it runs on a thread of its own (HP 2026-12-24: "as listas do player travam ainda"). Before, every frame was
+/// drawn on the main thread by a GLKView, so each frame of a full-screen video (2556×1179 px on an iPhone 14 Pro)
+/// took the main thread away from the lists scrolling over it. Now the main thread only lays the view out.
 @MainActor
 final class Player {
     static let shared = Player()
-    let context: EAGLContext? = EAGLContext(api: .openGLES3) ?? EAGLContext(api: .openGLES2)
-    private(set) var ready = false
-    private(set) var error = ""
-    weak var view: GLKView?
 
     func prepare() {
-        guard !ready, let ctx = context, let b = Core.shared.bridge else { return }
-        EAGLContext.setCurrent(ctx)
-        rh_set_gl_loader { name in
-            guard let name else { return nil }
-            // RTLD_DEFAULT: OpenGL ES is linked into the app
-            return dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)
+        guard let b = Core.shared.bridge else { return }
+        VideoRenderer.shared.start(bridge: b)
+    }
+}
+
+/// The render thread: one GL context, the mpv render context made with it, and the framebuffer of the visible layer.
+/// mpv asks for a frame from its own thread (`requestFrame`); several asks before a draw make one draw.
+final class VideoRenderer: @unchecked Sendable {
+    static let shared = VideoRenderer()
+
+    private let cond = NSCondition()
+    // guarded by cond
+    private var jobs: [() -> Void] = []
+    private var frameWanted = false
+    private var thread: Thread?
+
+    // only touched on the render thread
+    private var context: EAGLContext?
+    private var bridge: OpaquePointer?
+    private(set) var ready = false
+    private var layer: CAEAGLLayer?
+    private var fbo: GLuint = 0
+    private var rbo: GLuint = 0
+    private var width: GLint = 0
+    private var height: GLint = 0
+    private var storedSize = CGSize.zero
+
+    func start(bridge b: OpaquePointer) {
+        cond.lock()
+        let first = thread == nil
+        if first {
+            let t = Thread { [unowned self] in self.loop() }
+            t.name = "reelhouse.video"
+            t.qualityOfService = .userInteractive
+            thread = t
+            t.start()
         }
-        ready = rh_video_init(b) == 0
-        if !ready, let e = rh_video_error(b) { error = String(cString: e); rh_free_str(e) }
-        Core.shared.frameHandler = { [weak self] in self?.view?.setNeedsDisplay() }
+        cond.unlock()
+        guard first else { return }
+        run { [self] in
+            guard let ctx = EAGLContext(api: .openGLES3) ?? EAGLContext(api: .openGLES2) else { return }
+            context = ctx
+            bridge = b
+            EAGLContext.setCurrent(ctx)
+            rh_set_gl_loader { name in
+                guard let name else { return nil }
+                // RTLD_DEFAULT: OpenGL ES is linked into the app
+                return dlsym(UnsafeMutableRawPointer(bitPattern: -2), name)
+            }
+            ready = rh_video_init(b) == 0
+            if !ready, let e = rh_video_error(b) { NSLog("video: %@", String(cString: e)); rh_free_str(e) }
+        }
+    }
+
+    /// from mpv's thread: a new frame is ready
+    func requestFrame() {
+        cond.lock()
+        frameWanted = true
+        cond.signal()
+        cond.unlock()
+    }
+
+    /// the layer to draw into (nil when the player goes away) and its size in pixels, from the main thread
+    func attach(_ l: CAEAGLLayer?, size: CGSize) {
+        run { [self] in
+            if l !== layer || size != storedSize {
+                layer = l
+                storedSize = size
+                makeStorage()
+            }
+        }
+        requestFrame()
+    }
+
+    private func run(_ job: @escaping () -> Void) {
+        cond.lock()
+        jobs.append(job)
+        cond.signal()
+        cond.unlock()
+    }
+
+    private func loop() {
+        while true {
+            cond.lock()
+            while jobs.isEmpty && !frameWanted { cond.wait() }
+            let todo = jobs
+            jobs.removeAll()
+            let draw = frameWanted
+            frameWanted = false
+            cond.unlock()
+            autoreleasepool {
+                for j in todo { j() }
+                if draw { self.draw() }
+            }
+        }
+    }
+
+    private func makeStorage() {
+        guard let ctx = context else { return }
+        EAGLContext.setCurrent(ctx)
+        if fbo == 0 { glGenFramebuffers(1, &fbo) }
+        if rbo == 0 { glGenRenderbuffers(1, &rbo) }
+        glBindRenderbuffer(GLenum(GL_RENDERBUFFER), rbo)
+        guard let layer, storedSize.width >= 1, storedSize.height >= 1 else {
+            // no layer: let the old picture's memory go
+            _ = ctx.renderbufferStorage(Int(GL_RENDERBUFFER), from: nil)
+            width = 0; height = 0
+            return
+        }
+        _ = ctx.renderbufferStorage(Int(GL_RENDERBUFFER), from: layer)
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), fbo)
+        glFramebufferRenderbuffer(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_RENDERBUFFER), rbo)
+        glGetRenderbufferParameteriv(GLenum(GL_RENDERBUFFER), GLenum(GL_RENDERBUFFER_WIDTH), &width)
+        glGetRenderbufferParameteriv(GLenum(GL_RENDERBUFFER), GLenum(GL_RENDERBUFFER_HEIGHT), &height)
+    }
+
+    private func draw() {
+        guard ready, let ctx = context, let b = bridge, layer != nil, width > 0, height > 0 else { return }
+        EAGLContext.setCurrent(ctx)
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), fbo)
+        glViewport(0, 0, width, height)
+        rh_video_render(b, GLint(fbo), width, height)
+        glBindRenderbuffer(GLenum(GL_RENDERBUFFER), rbo)
+        _ = ctx.presentRenderbuffer(Int(GL_RENDERBUFFER))
+    }
+}
+
+/// The layer mpv draws into, from the render thread.
+final class GLVideoView: UIView {
+    override class var layerClass: AnyClass { CAEAGLLayer.self }
+    private var gl: CAEAGLLayer { layer as! CAEAGLLayer }
+    private var sent = CGSize.zero
+    private var attached = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = true
+        backgroundColor = .black
+        contentScaleFactor = UIScreen.main.nativeScale
+        gl.isOpaque = true
+        gl.drawableProperties = [kEAGLDrawablePropertyRetainedBacking: false,
+                                 kEAGLDrawablePropertyColorFormat: kEAGLColorFormatRGBA8]
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        send()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            attached = false
+            sent = .zero
+            VideoRenderer.shared.attach(nil, size: .zero)
+        } else {
+            send()
+        }
+    }
+
+    private func send() {
+        guard window != nil else { return }
+        let s = CGSize(width: (bounds.width * contentScaleFactor).rounded(), height: (bounds.height * contentScaleFactor).rounded())
+        guard !attached || s != sent else { return }
+        attached = true
+        sent = s
+        VideoRenderer.shared.attach(gl, size: s)
     }
 }
 
@@ -31,8 +189,8 @@ final class Player {
 /// phone turns) and lays the flipped GL view out by bounds and centre, so its drawable always has the real size and
 /// the picture keeps its proportions instead of being stretched.
 final class VideoHolder: UIView {
-    let gl: GLKView
-    init(gl: GLKView) {
+    let gl: GLVideoView
+    init(gl: GLVideoView) {
         self.gl = gl
         super.init(frame: .zero)
         backgroundColor = .black
@@ -43,40 +201,22 @@ final class VideoHolder: UIView {
         super.layoutSubviews()
         gl.bounds = CGRect(origin: .zero, size: bounds.size)
         gl.center = CGPoint(x: bounds.midX, y: bounds.midY)
-        gl.setNeedsDisplay()
     }
 }
 
 struct VideoView: UIViewRepresentable {
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
     func makeUIView(context: Context) -> VideoHolder {
-        let v = GLKView(frame: .zero, context: Player.shared.context ?? EAGLContext(api: .openGLES2)!)
-        v.drawableColorFormat = .RGBA8888
-        v.drawableDepthFormat = .formatNone
-        v.enableSetNeedsDisplay = true
-        v.contentScaleFactor = UIScreen.main.nativeScale
-        v.isOpaque = true
-        v.backgroundColor = .black
-        v.delegate = context.coordinator
+        let v = GLVideoView(frame: .zero)
         // mpv draws an OpenGL framebuffer bottom-up (rh_video_render does not flip): turned upright here
         if ProcessInfo.processInfo.environment["REELHOUSE_VIDEO_NOFLIP"] != "1" {
             v.transform = CGAffineTransform(scaleX: 1, y: -1)
         }
-        Player.shared.view = v
         return VideoHolder(gl: v)
     }
 
-    func updateUIView(_ v: VideoHolder, context: Context) { v.setNeedsLayout() }
-
-    final class Coordinator: NSObject, GLKViewDelegate {
-        func glkView(_ view: GLKView, drawIn rect: CGRect) {
-            guard let b = MainActor.assumeIsolated({ Core.shared.bridge }) else { return }
-            var fbo: GLint = 0
-            glGetIntegerv(GLenum(GL_FRAMEBUFFER_BINDING), &fbo)
-            rh_video_render(b, fbo, Int32(view.drawableWidth), Int32(view.drawableHeight))
-        }
-    }
+    // nothing to do on SwiftUI's updates: the holder follows its frame by itself (asking for a layout here ran with
+    // every tick of the player's clock)
+    func updateUIView(_ v: VideoHolder, context: Context) {}
 }
 
 /// Turning the screen for the video: landscape while the player is open (as the Qt app does on phones), back to
@@ -561,6 +701,7 @@ struct PlayerScreen: View {
             ZStack {
                 if xray {
                     XRaySheet(close: { withAnimation(.easeOut(duration: 0.25)) { xray = false; xrayAuto = false } })
+                        .equatable()
                         .frame(width: w)
                         .frame(maxHeight: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -571,6 +712,7 @@ struct PlayerScreen: View {
                 }
                 if episodes && hasEpisodes {
                     EpisodesSheet(close: { withAnimation(.easeOut(duration: 0.25)) { episodes = false } })
+                        .equatable()
                         .frame(width: w)
                         .frame(maxHeight: .infinity)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

@@ -40,6 +40,14 @@ final class PlayerTapTests: XCTestCase {
         _ = pp.waitForExistence(timeout: 3)
     }
 
+    /// The whole element is on the screen (HP 2026-12-24: "janelas do player quando abre ficam fora do eixo").
+    private func onScreen(_ e: XCUIElement, _ what: String) {
+        let win = app.windows.firstMatch.frame
+        let f = e.frame
+        print("PLAYER TAP: \(what) at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))×\(Int(f.height)) in \(Int(win.width))×\(Int(win.height))")
+        XCTAssertTrue(e.exists && !f.isEmpty && win.insetBy(dx: -1, dy: -1).contains(f), "\(what) is off the screen: \(f) in \(win)")
+    }
+
     private func wait(_ what: String, timeout: Double = 4, _ ok: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {
@@ -102,6 +110,8 @@ final class PlayerTapTests: XCTestCase {
         let scene = app.buttons.matching(NSPredicate(format: "label IN %@", ["In this scene", "Nesta cena", "En esta escena"])).firstMatch
         XCTAssertTrue(scene.waitForExistence(timeout: 4), "the X-Ray did not open")
         sleep(1)
+        onScreen(scene, "X-Ray tabs")
+        onScreen(app.navigationBars.firstMatch, "X-Ray title bar")
         tapAt(app.buttons["player-xray"])
         XCTAssertTrue(wait("the X-Ray did not close") { !scene.exists }, "X-Ray closes")
 
@@ -128,6 +138,24 @@ final class PlayerTapTests: XCTestCase {
             showControls()
             tapAt(app.buttons["player-speed"])
             if app.buttons["1×"].waitForExistence(timeout: 4) { app.buttons["1×"].tap(); sleep(1) }
+        }
+
+        // Statistics (More menu): its window opens whole on the lying screen, and its Close closes it
+        showControls()
+        tapAt(app.buttons["player-more"])
+        let statsItem = app.buttons.matching(NSPredicate(format: "label IN %@", ["Statistics", "Estatísticas", "Estadísticas"])).firstMatch
+        XCTAssertTrue(statsItem.waitForExistence(timeout: 4), "the More menu did not open")
+        if statsItem.exists {
+            statsItem.tap()
+            let bar = app.navigationBars.firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 4), "Statistics did not open")
+            sleep(1)
+            onScreen(bar, "Statistics title bar")
+            let x = bar.buttons.firstMatch
+            onScreen(x, "Statistics close button")
+            if x.exists { x.tap() }
+            XCTAssertTrue(wait("Statistics did not close") { !app.navigationBars.firstMatch.exists }, "Statistics closes")
+            sleep(1)
         }
 
         // the screen: the player is lying down, and the scale button changes how the picture fills it
