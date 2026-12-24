@@ -173,6 +173,8 @@ qt_add_resources(reelhouse-qt "app" PREFIX "/" FILES
     qml/InfoPage.qml
     qml/KanaChart.qml
     qml/KanaTrace.qml
+    qml/StrokeCanvas.qml
+    qml/WritingPage.qml
     qml/KaraokeStudio.qml
     qml/LangButton.qml
     qml/Lbl.qml

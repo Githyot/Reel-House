@@ -1712,6 +1712,8 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
     let cmd = j.get("cmd").str();
     let mut ok = true;
     let mut msg = String::new();
+    // what a command answers besides ok/error (the writing practice), as "data"
+    let mut data = Json::Null;
     {
         let mut guard = match b.core.lock() {
             Ok(g) => g,
@@ -1721,7 +1723,7 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
         let mpv = b.mpv.lock().ok().and_then(|g| g.clone());
         // Study and Learn commands are the user at work: the study-time counter treats them as activity
         // (sounds are left out, as they also play by themselves when a card shows).
-        if (cmd.starts_with("study_") || cmd.starts_with("learn_")) && !cmd.contains("sounds") && cmd != "learn_play" {
+        if (cmd.starts_with("study_") || cmd.starts_with("learn_") || cmd.starts_with("write_")) && !cmd.contains("sounds") && cmd != "learn_play" {
             c.time_input();
         }
         // a track picked in the player's menus: the one saved for this episode is no longer put back over it
@@ -2527,6 +2529,14 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
                     msg = e;
                 }
             }
+            // the writing practice of Study (src/controller_writing.rs): write_session, write_check, write_suggest, write_grade
+            other if other.starts_with("write_") => match c.writing_cmd(other, j) {
+                Ok(d) => data = d,
+                Err(e) => {
+                    ok = false;
+                    msg = e;
+                }
+            },
             // local profiles: profile_switch, profile_add, profile_rename, profile_avatar, profile_delete
             other if other.starts_with("profile_") => {
                 if let Err(e) = c.profile_cmd(other, j) {
@@ -2540,7 +2550,11 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
             }
         }
     }
-    Json::obj(vec![("ok", Json::Bool(ok)), ("error", Json::Str(msg))])
+    let mut out = vec![("ok", Json::Bool(ok)), ("error", Json::Str(msg))];
+    if !matches!(data, Json::Null) {
+        out.push(("data", data));
+    }
+    Json::obj(out)
 }
 
 unsafe fn text<'a>(p: *const c_char) -> &'a str {
@@ -2816,6 +2830,7 @@ pub unsafe extern "C" fn rh_state(b: *mut Bridge, name: *const c_char) -> *mut c
             "manga" => state_manga(c),
             "study" => state_study(c),
             "learn" => c.learn_json(),
+            "writing" => c.writing_json(),
             "shared" => c.shared_json(),
             "studytime" => c.studytime_json(),
             "pomodoro" => c.pomo_json(),

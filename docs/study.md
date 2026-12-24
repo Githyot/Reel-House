@@ -33,3 +33,25 @@ Limits: matching is by text (a word is found when it appears as written, so conj
 ## Trim bar of the Editor
 
 `TrimTimeline.qml`: two round handles (start, end) on the bar, times down to the millisecond, playhead and time marks. The bar zooms by the length of the part: 10 s or more, the whole video (zoom 0); under 10 s, 30 s on the bar (zoom 1); under 5 s, 15 s (zoom 2); under 2 s, 6 s (zoom 3). While a handle is dragged the bar only zooms in, around the handle; it zooms out again when the handle is released. A handle held near an edge pans the view. Click or drag on the bar to seek; arrow keys move the last handle by one pixel of time (Shift: ten). The player keeps `clipStart` / `clipEnd`; the component gets `startTime`, `endTime`, `position`, `duration` and sends `startEdited`, `endEdited`, `seekRequested`. Test: `REELHOUSE_TEST_OPEN=player:editor:<start>:<end>`.
+
+## Writing practice (Study > Writing)
+Hiragana, katakana and kanji drawn with the finger, a pen or the mouse, checked stroke by stroke with no internet
+(`src/strokes.rs`, `src/writing.rs`, `src/controller_writing.rs`; Qt `WritingPage.qml` + `StrokeCanvas.qml`, iPhone
+`apple/Sources/Study/WritingScreens.swift`).
+- Strokes: KanjiVG (6,984 characters, CC BY-SA 3.0, credited in About), packed as `assets/strokes/kanjivg.txt.gz` by
+  `tools/kanjivg-convert.py`.
+- Check of a stroke: both strokes cut into 32 evenly spaced points in the 109 × 109 box; mean distance / 109 must be
+  ≤ 0.15 (Copy) or 0.18 (With hints, From memory) and smaller than against the stroke reversed. A miss says why:
+  backwards, a later stroke, the shape, or (From memory) a look-alike with the same stroke count fits better (シ/ツ,
+  ソ/ン, ぬ/ね, る/ろ, わ/れ…). Three misses on a stroke animate it.
+- Levels: a new character goes Copy → With hints → From memory in one session; a review starts From memory. Only
+  From memory is graded (1 revealed or 3 misses on a stroke, 2 hint or 2+ strokes missed, 3 one stroke missed, 4 none);
+  the grade can be changed before going on.
+- Cards: note type "Reelhouse writing" (Character, Reading, Meaning, Example, Mistakes) in Escrita::Hiragana,
+  Escrita::Katakana, Escrita::Kanji. Answered with the usual scheduler but apart from Study's history, daily goal and
+  XP; the reading cards never move. They travel to rh_cards like any card (Mistakes tells Claude what is missed).
+- My decks: the kanji of the user's cards, studied ones first, then the most frequent; `general.writing_new` new ones
+  a day (default 5, Preferences > Study).
+- Commands: write_session {set: row:h:0:3 | group:N | due | kanji | chars:…}, write_check {c, strokes, level},
+  write_suggest {errors, hints, revealed}, write_grade {c, ease, errors}; their answers come back in `data`.
+  State "writing".

@@ -66,6 +66,8 @@ pub mod sitepass;
 pub mod sqlite;
 pub mod decksource;
 pub mod study;
+pub mod strokes;
+pub mod writing;
 pub mod tutor;
 pub mod skipdb;
 pub mod streamlang;

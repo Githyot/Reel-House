@@ -868,6 +868,7 @@ Popup {
                         title: Core.tr(Core.uiLang, "Study")
                         description: Core.tr(Core.uiLang, "Decks, AnkiWeb and the cards shown while you watch")
                         PrefSwitch { first: true; title: Core.tr(Core.uiLang, "Unlimited hearts"); subtitle: Core.tr(Core.uiLang, "Learn lessons: mistakes never take hearts or stop a lesson"); checked: dlg.g.learn_unlimited_hearts === true; onToggled: function(on) { dlg.set("general.learn_unlimited_hearts", on) } }
+                        PrefSpin { title: Core.tr(Core.uiLang, "New kanji to write per day"); subtitle: Core.tr(Core.uiLang, "Writing practice, from the kanji of your decks; apart from the daily goal"); from: 0; to: 50; value: dlg.g.writing_new !== undefined ? dlg.g.writing_new : 5; onMoved: function(v) { dlg.set("general.writing_new", v) } }
                         PrefButton { title: Core.tr(Core.uiLang, "Where to start in Learn"); subtitle: Core.tr(Core.uiLang, "Lost your progress? Pick the unit and lesson where you were and the path picks up there"); label: Core.tr(Core.uiLang, "Choose…"); onActivated: learnStart.open() }
                         PrefButton { title: "AnkiWeb"; subtitle: dlg.services[1].state; label: Core.tr(Core.uiLang, "Open"); onActivated: dlg.openAccount("ankiweb") }
                     }
