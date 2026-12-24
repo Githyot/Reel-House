@@ -65,6 +65,13 @@ Popup {
             PrefRow { title: Core.tr(Core.uiLang, "Anime Skip") }
             PrefRow { title: Core.tr(Core.uiLang, "rqbit") }
             PrefRow { title: Core.tr(Core.uiLang, "Qt") }
+            // the strokes of the writing practice (assets/strokes/LICENSE.md): the licence asks for this credit and a link
+            PrefRow {
+                title: Core.tr(Core.uiLang, "KanjiVG by Ulrich Apel (stroke order of the writing practice)")
+                subtitle: "CC BY-SA 3.0 · https://creativecommons.org/licenses/by-sa/3.0/ · kanjivg.tagaini.net"
+                selectable: true
+                FlatButton { kind: "flat"; glyph: "external"; implicitWidth: 40; onClicked: Qt.openUrlExternally("https://creativecommons.org/licenses/by-sa/3.0/") }
+            }
         }
         Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: Core.tr(Core.uiLang, "GNU General Public License, version 3"); color: Theme.c.textDim; font.pixelSize: 12; font.family: Theme.type.family }
     }

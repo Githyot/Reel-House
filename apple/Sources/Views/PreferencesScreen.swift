@@ -292,6 +292,10 @@ struct StudyPrefs: View {
                 SwitchRow(title: T("Arara's cues"), subtitle: T("The mascot shows up when study mode hides what you already know"),
                           path: "general.study_mascot_cues", on: g["study_mascot_cues"].bool)
             }
+            // the writing practice (Study > Writing): new kanji of the user's decks per day, apart from the daily goal
+            Section(footer: Text(T("Writing practice, from the kanji of your decks; apart from the daily goal"))) {
+                StepRow(title: T("New kanji to write per day"), path: "general.writing_new", value: g["writing_new"].isNull ? 5 : g["writing_new"].int, range: 0...50, step: 1)
+            }
             if g["study_in_player"].bool {
                 Section {
                     StepRow(title: T("Questions"), path: "general.study_quiz_rate", value: g["study_quiz_rate"].int, range: 0...100, step: 10, unit: "%")

@@ -113,6 +113,9 @@ pub mod controller_tutor;
 mod controller_tasks;
 #[path = "controller_learn.rs"]
 pub mod controller_learn;
+// the writing practice of Study (strokes.rs, writing.rs)
+#[path = "controller_writing.rs"]
+mod controller_writing;
 // AnkiWeb's shared decks (the site's services) and the browser of them in the Study mode
 #[path = "ankishared.rs"]
 pub mod ankishared;

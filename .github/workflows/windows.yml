@@ -39,23 +39,23 @@ jobs:
         run: ./fetch-assets.ps1
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           # on the owner's PC: the MSYS2 already at C:\msys64 (build-qt.ps1 uses it), not a fresh copy each run
           release: ${{ runner.environment == 'github-hosted' }}
           update: ${{ runner.environment == 'github-hosted' }}
           install: >-
-            mingw-w64-x86_64-qt6-base mingw-w64-x86_64-qt6-declarative mingw-w64-x86_64-qt6-tools
-            mingw-w64-x86_64-qt6-imageformats mingw-w64-x86_64-qt6-svg mingw-w64-x86_64-qt6-multimedia mingw-w64-x86_64-qt6-speech mingw-w64-x86_64-rust mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja mingw-w64-x86_64-toolchain mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-libjpeg-turbo mingw-w64-x86_64-libwebp mingw-w64-x86_64-libpng mingw-w64-x86_64-libtiff
-            mingw-w64-x86_64-giflib tar bzip2 zip
+            mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-declarative mingw-w64-ucrt-x86_64-qt6-tools
+            mingw-w64-ucrt-x86_64-qt6-imageformats mingw-w64-ucrt-x86_64-qt6-svg mingw-w64-ucrt-x86_64-qt6-multimedia mingw-w64-ucrt-x86_64-qt6-speech mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libtiff
+            mingw-w64-ucrt-x86_64-giflib tar bzip2 zip
       - uses: actions/cache@v4
         with:
           path: |
             target-qt
             qt/third_party/cef
-          key: win-${{ hashFiles('qtbridge/Cargo.lock', 'Cargo.lock', 'msys-build-qt.sh') }}
-          restore-keys: win-
+          key: win-ucrt-${{ hashFiles('qtbridge/Cargo.lock', 'Cargo.lock', 'msys-build-qt.sh') }}
+          restore-keys: win-ucrt-
       - name: Test core
         shell: msys2 {0}
         run: |

@@ -19,7 +19,7 @@ if ($PSScriptRoot -match '[^\x00-\x7F]') {
 try {
 $msys = "C:\msys64"
 if (!(Test-Path "$msys\usr\bin\bash.exe")) { throw "MSYS2 was not found at $msys." }
-$env:MSYSTEM = "MINGW64"
+$env:MSYSTEM = "UCRT64"
 $env:CHERE_INVOKING = "1"
 & "$msys\usr\bin\bash.exe" -lc "bash msys-build-qt.sh"
 if ($LASTEXITCODE -ne 0) {

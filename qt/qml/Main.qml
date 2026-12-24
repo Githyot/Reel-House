@@ -255,7 +255,7 @@ ApplicationWindow {
         if (win.study) {
             const s = win.needStudy()
             if (!s) return
-            const ids = s.talkOk ? ["decks", "learn", "add", "browse", "stats", "time", "talk"] : ["decks", "learn", "add", "browse", "stats", "time"]
+            const ids = s.talkOk ? ["decks", "learn", "write", "add", "browse", "stats", "time", "talk"] : ["decks", "learn", "write", "add", "browse", "stats", "time"]
             const i = Math.max(0, ids.indexOf(s.view))
             if (win.studySession) Core.cmd({cmd: "study_close"})
             s.go(ids[(i + step + ids.length) % ids.length])

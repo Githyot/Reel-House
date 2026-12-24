@@ -239,6 +239,11 @@ struct AboutScreen: View {
                 .font(.footnote).foregroundStyle(.secondary)
             Section(T("Made with")) {
                 ForEach(["mpv / libmpv", "MPVKit", "FFmpeg", "libass", "Anime4K (MIT)", "rqbit", "QuickJS", "SQLite"], id: \.self) { Text($0).font(.footnote) }
+                // the strokes of the writing practice: the licence asks for this credit and a link
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(T("KanjiVG by Ulrich Apel (stroke order of the writing practice)")).font(.footnote)
+                    Link("CC BY-SA 3.0", destination: URL(string: "https://creativecommons.org/licenses/by-sa/3.0/")!).font(.footnote)
+                }
             }
             Section {
                 Text(T("GNU General Public License, version 3")).font(.footnote)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside MSYS2 MINGW64 (started by build-qt.ps1) from the project folder. Output also goes to build-qt.log.
+# Runs inside MSYS2 UCRT64 (started by build-qt.ps1) from the project folder. Output also goes to build-qt.log.
 set -e
 LOG="build-qt.log"
 : > "$LOG"
@@ -8,11 +8,11 @@ exec > >(tee -a "$LOG") 2>&1
 ROOT="$(pwd)"
 trap 'sleep 1; mkdir -p "$ROOT/qt/build/debug" 2>/dev/null; cp -f "$ROOT/$LOG" "$ROOT/qt/build/debug/build-qt.log" 2>/dev/null || true' EXIT
 echo "== Reelhouse Qt build, $(date)"
-pacman -S --needed --noconfirm mingw-w64-x86_64-qt6-base mingw-w64-x86_64-qt6-declarative mingw-w64-x86_64-qt6-tools \
-  mingw-w64-x86_64-qt6-imageformats mingw-w64-x86_64-qt6-svg mingw-w64-x86_64-qt6-multimedia mingw-w64-x86_64-qt6-speech mingw-w64-x86_64-rust mingw-w64-x86_64-cmake \
-  mingw-w64-x86_64-ninja mingw-w64-x86_64-toolchain mingw-w64-x86_64-pkgconf \
-  mingw-w64-x86_64-libjpeg-turbo mingw-w64-x86_64-libwebp mingw-w64-x86_64-libpng mingw-w64-x86_64-libtiff mingw-w64-x86_64-giflib
-rustc --version; cargo --version; pacman -Q mingw-w64-x86_64-qt6-base
+pacman -S --needed --noconfirm mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-declarative mingw-w64-ucrt-x86_64-qt6-tools \
+  mingw-w64-ucrt-x86_64-qt6-imageformats mingw-w64-ucrt-x86_64-qt6-svg mingw-w64-ucrt-x86_64-qt6-multimedia mingw-w64-ucrt-x86_64-qt6-speech mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-cmake \
+  mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-pkgconf \
+  mingw-w64-ucrt-x86_64-libjpeg-turbo mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-libtiff mingw-w64-ucrt-x86_64-giflib
+rustc --version; cargo --version; pacman -Q mingw-w64-ucrt-x86_64-qt6-base
 cd qt
 # Research mode draws web pages with Chromium: CEF (the Chromium Embedded Framework, BSD licence), its "minimal"
 # Windows build from the official CEF build server, downloaded once into qt/third_party/cef/ (include/ for the
@@ -75,25 +75,25 @@ cd build
 windeployqt6 --qmldir ../qml --no-translations reelhouse-qt.exe || true
 # The system voices (Qt TextToSpeech: LocalTts.qml): the QML module and the SAPI engine, copied by hand when
 # windeployqt6 left them out (the DLL itself comes with the objdump pass below).
-QT6SHARE=/mingw64/share/qt6
+QT6SHARE=/ucrt64/share/qt6
 if [ -d "$QT6SHARE/plugins/texttospeech" ]; then
   mkdir -p texttospeech && cp -n "$QT6SHARE"/plugins/texttospeech/qtexttospeech_sapi*.dll texttospeech/ 2>/dev/null || true
   [ -d qml/QtTextToSpeech ] || { mkdir -p qml && cp -r "$QT6SHARE/qml/QtTextToSpeech" qml/; }
-  [ -f Qt6TextToSpeech.dll ] || cp -n /mingw64/bin/Qt6TextToSpeech.dll . 2>/dev/null || true
+  [ -f Qt6TextToSpeech.dll ] || cp -n /ucrt64/bin/Qt6TextToSpeech.dll . 2>/dev/null || true
 fi
 for need in texttospeech/qtexttospeech_sapi.dll qml/QtTextToSpeech/qmldir Qt6TextToSpeech.dll; do
-  [ -f "$need" ] || echo "== WARNING: $need is missing: no system voices (install mingw-w64-x86_64-qt6-speech)"
+  [ -f "$need" ] || echo "== WARNING: $need is missing: no system voices (install mingw-w64-ucrt-x86_64-qt6-speech)"
 done
 for d in libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do cp -n "$(dirname "$(which gcc)")/$d" . 2>/dev/null || true; done
 # Every DLL that the program and the Qt plugins (pictures, platform, TLS…) need from MSYS2, found with objdump (it is
 # more reliable than ldd for plugins) and copied next to the program, again and again until nothing new shows up.
-export PATH="/mingw64/bin:$PATH"
+export PATH="/ucrt64/bin:$PATH"
 for round in 1 2 3 4 5 6; do
   added=0
   for f in *.dll */*.dll */*/*.dll; do
     [ -f "$f" ] || continue
     for dep in $(objdump -p "$f" 2>/dev/null | awk '/DLL Name:/ {print $3}'); do
-      if [ ! -f "$dep" ] && [ -f "/mingw64/bin/$dep" ]; then cp -n "/mingw64/bin/$dep" . && added=1 && echo "  + $dep (needed by $f)"; fi
+      if [ ! -f "$dep" ] && [ -f "/ucrt64/bin/$dep" ]; then cp -n "/ucrt64/bin/$dep" . && added=1 && echo "  + $dep (needed by $f)"; fi
     done
   done
   [ "$added" = 0 ] && break

@@ -106,13 +106,13 @@ Item {
         Dest { visible: !rl.modal && !rl.research; icon: "search"; label: Core.tr(Core.uiLang, "Search"); onActivated: rl.searchToggled() }
         Item { width: 1; height: 8 }
         Repeater {
-            model: rl.research ? [] : rl.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}].concat(rl.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : rl.modal
+            model: rl.research ? [] : rl.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}, {id: "write", label: Core.tr(Core.uiLang, "Writing"), icon: "edit"}].concat(rl.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : rl.modal
                 ? [{id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "bookmark"}, {id: "explore", label: Core.tr(Core.uiLang, "Explore"), icon: "compass"}, {id: "history", label: Core.tr(Core.uiLang, "History"), icon: "history"}]
                 : [{id: "discover", label: Core.tr(Core.uiLang, "Discover"), icon: "compass"}, {id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "star"}, {id: "calendar", label: Core.tr(Core.uiLang, "Calendar"), icon: "calendar"}]
             delegate: Dest {
                 required property var modelData
                 icon: modelData.icon; label: modelData.label
-                sel: rl.study ? (rl.studyView === "learn" || rl.studyView === "talk" || rl.studyView === "time" ? rl.studyView : "decks") === modelData.id : (rl.modal ? rl.mtab : rl.tab) === modelData.id
+                sel: rl.study ? (rl.studyView === "learn" || rl.studyView === "write" || rl.studyView === "talk" || rl.studyView === "time" ? rl.studyView : "decks") === modelData.id : (rl.modal ? rl.mtab : rl.tab) === modelData.id
                 onActivated: rl.modal ? rl.modeTabSelected(modelData.id) : rl.tabSelected(modelData.id)
             }
         }
