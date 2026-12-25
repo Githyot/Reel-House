@@ -1055,6 +1055,8 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Not set", "Não configurado", "Sin configurar"),
     ("Optional for LibreTranslate", "Opcional no LibreTranslate", "Opcional en LibreTranslate"),
     ("Play the sound again", "Tocar o som de novo", "Reproducir el sonido otra vez"),
+    ("Hide the reading", "Esconder a leitura", "Ocultar la lectura"),
+    ("How to say it", "Como se fala", "Cómo se dice"),
     ("Play the video clip of this card", "Tocar o trecho de vídeo deste card", "Reproducir el trozo de vídeo de esta tarjeta"),
     ("Public servers", "Servidores públicos", "Servidores públicos"),
     ("Pull", "Baixar", "Descargar"),
