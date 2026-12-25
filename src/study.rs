@@ -1329,8 +1329,13 @@ pub fn card_readings(fields: &[String], text: &str) -> (Vec<(String, String)>, V
     }
     let plain: Vec<String> = fields.iter().map(|f| strip_tags(f).trim().to_string()).collect();
     if let Some(i) = plain.iter().position(|w| has_kanji(w) && w.chars().count() <= 12 && !w.contains(char::is_whitespace) && !w.contains('[')) {
-        if let Some(r) = plain[i + 1..].iter().find(|r| !r.is_empty() && r.chars().count() <= 24 && r.chars().all(is_kana)) {
-            add(&plain[i].clone(), &r.clone(), &mut words);
+        // the kana field after the word, or a field whose first line is the kana (the words Claude sends from the
+        // chat: Back = "<b>こい</b><br>amor<br>…")
+        let first_line = |f: &String| strip_tags(f.split("<br").next().unwrap_or("").lines().next().unwrap_or("")).trim().to_string();
+        let short_kana = |r: &String| !r.is_empty() && r.chars().count() <= 24 && r.chars().all(is_kana);
+        let r = plain[i + 1..].iter().find(|r| short_kana(r)).cloned().or_else(|| fields[i + 1..].iter().map(first_line).find(|r| short_kana(r)));
+        if let Some(r) = r {
+            add(&plain[i].clone(), &r, &mut words);
         }
     }
     let all = format!("{} {}", plain.join(" "), strip_tags(text));
@@ -1364,6 +1369,87 @@ pub fn card_readings(fields: &[String], text: &str) -> (Vec<(String, String)>, V
         })
         .collect();
     (words, kanji)
+}
+
+/// How a word of the card's front is said, for the reading strip under the card (iPhone and Qt): the word, its
+/// hiragana, katakana and romaji. `kind` is "word" (a reading the card itself gives), "kana" (the front is kana
+/// already), or "kun" / "on" (a lone kanji with no reading on the card: the readings of the app's kanji table).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Say {
+    pub word: String,
+    pub hira: String,
+    pub kata: String,
+    pub roma: String,
+    pub kind: &'static str,
+}
+
+fn say(word: &str, kana: &str, kind: &'static str) -> Say {
+    let hira = crate::kanji::to_hiragana(kana);
+    Say { word: word.to_string(), kata: crate::kanji::to_katakana(&hira), roma: crate::jlab::romaji(&hira), hira, kind }
+}
+
+fn style_re() -> &'static regex::Regex {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| regex::Regex::new(r"(?is)<(style|script)[^>]*>.*?</(style|script)>").unwrap())
+}
+
+/// The readings of the Japanese words on the front of a card (`front_html`, as rendered), from `words` (the card's
+/// own [word, reading] list, card_readings), in the order they appear; at most six.
+pub fn pronunciation(front_html: &str, words: &[(String, String)]) -> Vec<Say> {
+    let t = strip_tags(&style_re().replace_all(front_html, "")).trim().to_string();
+    if !t.chars().any(|c| crate::kanji::is_kanji(c) || is_kana(c)) {
+        return Vec::new();
+    }
+    let mut found: Vec<(usize, Say)> = Vec::new();
+    let mut by_len: Vec<&(String, String)> = words.iter().collect();
+    by_len.sort_by_key(|(w, _)| std::cmp::Reverse(w.chars().count()));
+    for (w, r) in by_len {
+        let Some(at) = t.find(w.as_str()) else { continue };
+        // 日本 inside 日本語: the longer word already says it
+        if found.iter().any(|(_, x)| x.word.contains(w.as_str())) {
+            continue;
+        }
+        found.push((at, say(w, r, "word")));
+    }
+    let bare: String = t.chars().filter(|c| !c.is_whitespace() && !"。、！？!?・「」『』()（）.,~〜".contains(*c)).collect();
+    if found.is_empty() && !bare.is_empty() && bare.chars().count() <= 24 && bare.chars().all(is_kana) && bare.chars().any(|c| c != 'ー') {
+        found.push((0, say(&bare, &bare, "kana")));
+    }
+    if found.is_empty() {
+        let ks = crate::kanji::kanji_of(&t);
+        let kanji_only = bare.chars().all(|c| crate::kanji::is_kanji(c) || is_kana(c));
+        if !ks.is_empty() && ks.len() <= 2 && kanji_only && bare.chars().count() <= 6 {
+            for c in ks {
+                let Some(k) = crate::kanji::info(c) else { continue };
+                let at = t.find(c).unwrap_or(0);
+                let w = c.to_string();
+                for y in k.kun.iter().take(3) {
+                    let r: String = y.chars().filter(|c| *c != '.' && *c != '-').collect();
+                    if !r.is_empty() && !found.iter().any(|(_, x)| x.word == w && x.hira == crate::kanji::to_hiragana(&r)) {
+                        found.push((at, say(&w, &r, "kun")));
+                    }
+                }
+                for y in k.on.iter().take(2) {
+                    let r: String = y.chars().filter(|c| *c != '.' && *c != '-').collect();
+                    if !r.is_empty() && !found.iter().any(|(_, x)| x.word == w && x.hira == crate::kanji::to_hiragana(&r)) {
+                        found.push((at, say(&w, &r, "on")));
+                    }
+                }
+            }
+        }
+    }
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, x)| x).take(6).collect()
+}
+
+/// The reading strip as JSON for the screens: [{w, hira, kata, roma, kind}].
+pub fn pronunciation_json(front_html: &str, words: &[(String, String)]) -> Json {
+    Json::Arr(
+        pronunciation(front_html, words)
+            .into_iter()
+            .map(|x| Json::obj(vec![("w", Json::Str(x.word)), ("hira", Json::Str(x.hira)), ("kata", Json::Str(x.kata)), ("roma", Json::Str(x.roma)), ("kind", Json::Str(x.kind.to_string()))]))
+            .collect(),
+    )
 }
 
 fn is_kana(c: char) -> bool {
@@ -1818,6 +1904,28 @@ mod tests {
         assert_eq!(w, vec![("漢字".to_string(), "かんじ".to_string())]);
         assert!(!clean("<ruby>漢字<rt>かんじ</rt></ruby>", Path::new("/m")).contains("かんじ"));
         assert_eq!(clean("日本[にほん] 語[ご]を 勉[べん] 強[きょう]する [x]", Path::new("/m")), "日本語を勉強する [x]");
+    }
+
+    #[test]
+    fn reading_strip_of_the_front() {
+        let f = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // a word Claude sent from the chat: Back = "<b>こい</b><br>amor"
+        let (w, _) = card_readings(&f(&["恋", "<b>こい</b><br>amor<br><i>恋をする</i>"]), "");
+        assert!(w.contains(&("恋".to_string(), "こい".to_string())), "{:?}", w);
+        let p = pronunciation("<style>.card{color:red}</style><div>恋</div>", &w);
+        assert_eq!(p.len(), 1);
+        assert_eq!((p[0].hira.as_str(), p[0].kata.as_str(), p[0].roma.as_str(), p[0].kind), ("こい", "コイ", "koi", "word"));
+        // no reading on the card: the kanji table's kun and on readings
+        let p = pronunciation("恋", &[]);
+        assert!(p.iter().any(|x| x.kind == "kun" && x.hira == "こい" && x.roma == "koi"), "{:?}", p);
+        assert!(p.iter().any(|x| x.kind == "on" && x.kata == "レン"), "{:?}", p);
+        // kana fronts, longer words first, nothing for a front without Japanese
+        let p = pronunciation("コーヒー", &[]);
+        assert_eq!((p[0].hira.as_str(), p[0].kind), ("こーひー", "kana"));
+        let w = vec![("日本".to_string(), "にほん".to_string()), ("日本語".to_string(), "にほんご".to_string()), ("勉強".to_string(), "べんきょう".to_string())];
+        let p = pronunciation("日本語を勉強する", &w);
+        assert_eq!(p.iter().map(|x| x.word.as_str()).collect::<Vec<_>>(), vec!["日本語", "勉強"]);
+        assert!(pronunciation("love", &w).is_empty());
     }
 
     #[test]

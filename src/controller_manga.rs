@@ -952,6 +952,11 @@ impl Core {
 
     pub(super) fn on_manga_view(&mut self, gen: u64, details: Option<Series>, r: Result<Vec<Chapter>, String>) {
         let store = self.images_cache();
+        if let (Some(d), Some(v)) = (details.as_ref(), self.manga_view.as_ref().filter(|v| v.gen == gen)) {
+            let id = v.series.id.clone();
+            self.learn_series_age(&id, &d.tags);
+            self.events.push(Event::MangaView);
+        }
         let Some(v) = self.manga_view.as_mut().filter(|v| v.gen == gen) else { return };
         v.loading = false;
         v.refreshing = false;
@@ -1053,6 +1058,10 @@ impl Core {
     /// Opens a chapter of the series on screen.
     pub fn manga_read(&mut self, chapter: Chapter) {
         let Some(series) = self.manga_view.as_ref().map(|v| v.series.clone()) else { return };
+        if self.is_blocked(&series.id, &series.tags) {
+            self.toast(super::controller_age::BLOCKED);
+            return;
+        }
         self.manga_gen += 1;
         let gen = self.manga_gen;
         // Pages of the chapter that was left no longer wait for the upscaling, the text reading or the translation.

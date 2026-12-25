@@ -11,7 +11,12 @@
 //!   `pkexec apt-get`, and as a last resort it is opened with the system installer. An .rpm that brought the
 //!   ReelHouse dnf repository (`fedora_repo`) is updated with `pkexec dnf upgrade reelhouse` instead.
 //! - Android: the APK is put together (update_delta.rs) or downloaded and handed to the system installer.
-//! - macOS and iOS: the release page opens.
+//! - macOS: the release page opens.
+//! - iOS: the Swift app is not one of the vX.Y.Z releases (those are the Qt app, 0.x). It is built from main as
+//!   1.0.<run number> and published on the `ios-latest` pre-release and the FlareStore source (`IOS_SOURCE`), so
+//!   on iOS `check` reads that source and compares it with REELHOUSE_IOS_VERSION, stamped by apple.yml. A build
+//!   without that stamp never reports an update (it used to compare Cargo's 0.3.0 with the Qt releases and said
+//!   "new version" at every start).
 //!
 //! Only what changed is downloaded when the release has a zip of the program (update_delta.rs); otherwise the
 //! whole file. With "Update by itself" (Preferences > General) the startup check also downloads the update and
@@ -33,12 +38,27 @@ pub const RELEASES_PAGE: &str = "https://github.com/Githyot/Reel-House/releases"
 /// The version of this build: the release tag it was built for (REELHOUSE_RELEASE, set by the workflows), else the
 /// version of Cargo.toml.
 pub fn current_version() -> String {
+    if cfg!(target_os = "ios") {
+        return ios_version().unwrap_or_default();
+    }
     let tag = option_env!("REELHOUSE_RELEASE").unwrap_or("").trim();
     if tag.starts_with('v') && parse(tag).is_some() {
         return tag.trim_start_matches('v').to_string();
     }
     env!("CARGO_PKG_VERSION").to_string()
 }
+
+/// The iPhone app's own version (1.0.<run number>, the same as its CFBundleShortVersionString), stamped by
+/// apple.yml in REELHOUSE_IOS_VERSION; None in a build without it.
+pub fn ios_version() -> Option<String> {
+    let v = option_env!("REELHOUSE_IOS_VERSION").unwrap_or("").trim();
+    parse(v).map(|_| v.trim_start_matches('v').to_string())
+}
+
+/// The FlareStore/AltStore source the iPhone app is published in (apps.json, one commit per green main build).
+pub const IOS_SOURCE: &str = "https://raw.githubusercontent.com/Githyot/Reel-House/flarestore/apps.json";
+/// The page of the iPhone builds.
+pub const IOS_PAGE: &str = "https://github.com/Githyot/Reel-House/releases/tag/ios-latest";
 
 /// (major, minor, patch, prerelease) of "v1.2.3", "1.2", "1.2.3-beta.1+build"; None when it is not a version.
 pub fn parse(v: &str) -> Option<(u64, u64, u64, String)> {
@@ -290,6 +310,9 @@ fn failure(r: &Response) -> String {
 /// Reads the releases of the repository: anonymously (it is public), then with the token of the online backup
 /// when GitHub refused the anonymous request (its hourly limit).
 pub fn check(http: &dyn Http, token: &str) -> Result<Found, String> {
+    if cfg!(target_os = "ios") {
+        return check_ios(http, ios_version().is_some());
+    }
     let url = format!("{}/repos/{}/releases?per_page=30", API, REPO);
     let r = http.send(&api_req(&url, ""))?;
     if r.ok() {
@@ -305,6 +328,30 @@ pub fn check(http: &dyn Http, token: &str) -> Result<Found, String> {
         }
     }
     Err(if r.status == 404 { NOT_FOUND.into() } else { failure(&r) })
+}
+
+/// The newest iPhone build in the FlareStore source. `stamped` false (a build that does not know its own version)
+/// answers "no release" without asking, so it can never claim an update.
+pub fn check_ios(http: &dyn Http, stamped: bool) -> Result<Found, String> {
+    if !stamped {
+        return Ok(Found { latest: None, with_token: false });
+    }
+    let r = http.send(&Request::get(IOS_SOURCE).header("User-Agent", "Reelhouse").timeout(30))?;
+    if !r.ok() {
+        return Err(format!("GitHub answered {}.", r.status));
+    }
+    let j = r.json().map_err(|e| format!("GitHub did not return valid JSON ({})", e))?;
+    Ok(Found { latest: ios_release_of(&j), with_token: false })
+}
+
+/// The app of an apps.json source as a release (its newest entry of `versions`, else the old top-level `version`).
+pub fn ios_release_of(source: &Json) -> Option<Release> {
+    let app = source.get("apps").items().iter().next()?;
+    let entry = app.get("versions").items().iter().next();
+    let version = entry.as_ref().map(|e| e.get("version").str()).filter(|v| parse(v).is_some()).unwrap_or_else(|| app.get("version").str());
+    let (a, b, c, _) = parse(&version)?;
+    let notes = entry.as_ref().map(|e| e.get("localizedDescription").str()).unwrap_or_default();
+    Some(Release { tag: version.clone(), version: format!("{}.{}.{}", a, b, c), name: format!("ReelHouse {}", version), notes, page: IOS_PAGE.into(), assets: Vec::new() })
 }
 
 /// A request for a release file: its public address when known (anonymous), else the API with octet-stream.
@@ -703,6 +750,30 @@ mod tests {
         let missing = Fake::new().route("GET https://api.github.com/repos/", 404, r#"{"message":"Not Found"}"#);
         assert_eq!(check(&missing, "tok").unwrap_err(), NOT_FOUND);
         assert_eq!(missing.requests().len(), 1);
+    }
+
+    const SOURCE: &str = r#"{"name":"ReelHouse","apps":[{"name":"ReelHouse","version":"1.0.170",
+        "versions":[{"version":"1.0.174","buildVersion":"174","localizedDescription":"Build da main","downloadURL":"x"}]}]}"#;
+
+    #[test]
+    fn iphone_reads_its_own_source_not_the_qt_releases() {
+        let f = Fake::new().route("GET https://raw.githubusercontent.com/Githyot/Reel-House/flarestore/apps.json", 200, SOURCE);
+        let found = check_ios(&f, true).unwrap();
+        assert_eq!(found.latest.as_ref().unwrap().version, "1.0.174");
+        assert_eq!(found.latest.as_ref().unwrap().page, IOS_PAGE);
+        // the installed build is the newest: no update (the bug: Cargo's 0.3.0 against the Qt v0.9.x releases)
+        assert!(found.update("1.0.174").is_none());
+        assert!(found.update("1.0.175").is_none());
+        assert_eq!(found.update("1.0.171").unwrap().version, "1.0.174");
+        assert_eq!(f.requests().len(), 1);
+        // without its own version stamped the iPhone build never asks and never claims an update
+        let none = Fake::new();
+        assert!(check_ios(&none, false).unwrap().update("").is_none());
+        assert!(none.requests().is_empty());
+        // the old top-level field when there is no versions list
+        let old = Json::parse(r#"{"apps":[{"version":"1.0.9"}]}"#).unwrap();
+        assert_eq!(ios_release_of(&old).unwrap().version, "1.0.9");
+        assert!(ios_release_of(&Json::parse("{}").unwrap()).is_none());
     }
 
     #[test]

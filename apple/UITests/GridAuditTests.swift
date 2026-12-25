@@ -48,7 +48,7 @@ final class GridAuditTests: XCTestCase {
             app.swipeUp()
             sleep(1)
             shot("04-pagina-do-titulo-episodios")
-            audit("pagina-do-titulo-episodios")
+            audit("pagina-do-titulo-episodios", scrolled: true)
             detailChecks("pagina-do-titulo-episodios")
             let back = app.navigationBars.buttons.element(boundBy: 0)
             if back.exists { back.tap(); sleep(1) }
@@ -149,7 +149,9 @@ final class GridAuditTests: XCTestCase {
     }
 
     /// Measures the buttons and texts of the screen as it is now.
-    private func audit(_ where_: String) {
+    /// `scrolled`: the screen was scrolled, so a text of the page may sit wholly above the safe-area edge, under the
+    /// blurred top (2026-12-25: the "IMDb reviews" heading scrolled to y 5 and was taken for a text placed there).
+    private func audit(_ where_: String, scrolled: Bool = false) {
         var buttons: [(String, CGRect, Int)] = []
         let items = app.buttons.allElementsBoundByIndex.map { ("button", $0) } + app.staticTexts.allElementsBoundByIndex.map { ("text", $0) }
         for (kind, e) in items {
@@ -161,6 +163,8 @@ final class GridAuditTests: XCTestCase {
             // scrolled content passing under the top bar and the Dynamic Island (iOS blurs it there): it crosses the
             // safe-area edge; anything placed up there for good sits wholly above it or in a bar and is still checked
             if f.minY < 59 && f.maxY > 59 + 8 && !isIn(app.navigationBars, e) { continue }
+            // on a scrolled page a text wholly above that edge is page content that scrolled there (buttons still count)
+            if scrolled && kind == "text" && f.maxY <= 59 + 8 && !isIn(app.navigationBars, e) { continue }
             let label = e.label.isEmpty ? e.identifier : e.label
             let name = "\(where_): \(kind) \"\(label.prefix(40))\" at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
             let fullWidth = f.width >= screen.width - 1

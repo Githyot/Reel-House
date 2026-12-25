@@ -61,8 +61,6 @@ final class Core {
     @ObservationIgnored private var polling = false
     @ObservationIgnored private var tasksRaw = ""
     @ObservationIgnored private var trCache: [String: String] = [:]
-    @ObservationIgnored var frameHandler: (() -> Void)?
-    nonisolated static let framePending = FrameFlag()
     /// the extensions page is open: their list lives in the prefs state but changes with the "manga" events
     nonisolated(unsafe) static var watchPrefs = false
     /// Learn is on screen (or a lesson is open): its state changes with the "study" events
@@ -103,15 +101,9 @@ final class Core {
     private func afterStart() {
         guard let b = bridge else { toast = "The core could not start."; return }
         ImageLoader.shared.setProxyPort(Int(rh_privacy_port()))
-        // one redraw asked of the main thread at a time: mpv calls this for every frame, and a queue of redraws there
-        // left the touches waiting (the player's buttons seemed dead)
-        rh_set_frame_callback(b, { _ in
-            guard Core.framePending.testAndSet() else { return }
-            DispatchQueue.main.async {
-                Core.framePending.clear()
-                MainActor.assumeIsolated { Core.shared.frameHandler?() }
-            }
-        }, nil)
+        // mpv's frames go straight to the video thread: the main thread no longer draws them, so the lists over the
+        // video keep scrolling (HP 2026-12-24); several frames before a draw make one draw there
+        rh_set_frame_callback(b, { _ in VideoRenderer.shared.requestFrame() }, nil)
         refresh(["settings", "prefs", "notices", "profiles", "manga", "library", "study", "net"])
         cmd(["cmd": "load_home"])
         Player.shared.prepare()
@@ -370,7 +362,7 @@ final class Core {
 
     private func handle(_ e: JSON) {
         switch e["e"].str {
-        case "toast": toast = e["text"].text
+        case "toast": toast = e["text"].text.map { tr($0) }
         case "banner": banner = e
         case "open_detail": detailOpened += 1; refresh(["detail"])
         case "open_url": if let u = e["url"].url { UIApplication.shared.open(u) }
@@ -410,12 +402,3 @@ final class Core {
 
 /// Shorthand for the interface's words.
 @MainActor func T(_ s: String) -> String { Core.shared.tr(s) }
-
-/// A flag set from mpv's thread and cleared on the main thread (one pending redraw at a time).
-final class FrameFlag: @unchecked Sendable {
-    private var on = false
-    private let lock = NSLock()
-    /// true when it was off (and is on now)
-    func testAndSet() -> Bool { lock.lock(); defer { lock.unlock() }; if on { return false }; on = true; return true }
-    func clear() { lock.lock(); on = false; lock.unlock() }
-}

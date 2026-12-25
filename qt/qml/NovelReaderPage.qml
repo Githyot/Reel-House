@@ -553,7 +553,9 @@ Rectangle {
                 done: rp.trBusy ? (pg ? pg[0] : 0) : (rp.trError !== "" ? 0 : 1)
                 busy: rp.trBusy
                 error: rp.trError
-                detail: rp.trBusy ? rp.tr("Several parts at the same time; what is already translated is kept for next time.") : (rp.trError === "" ? rp.tr("Done") : "")
+                // which translator works on it (HP 2026-12-25: say whether it is moving and through what)
+                readonly property string via: rp.pt.trNames && rp.pt.trNames.text ? " · " + rp.tr(rp.pt.trNames.text) : ""
+                detail: (rp.trBusy ? rp.tr("Several parts at the same time; what is already translated is kept for next time.") : (rp.trError === "" ? rp.tr("Done") : "")) + via
             }
             FlatButton { visible: rp.trError !== ""; x: 14; kind: "plain"; implicitHeight: 30; text: rp.tr("Try again"); onClicked: { rp.trKey = ""; rp.askTranslation() } }
         }

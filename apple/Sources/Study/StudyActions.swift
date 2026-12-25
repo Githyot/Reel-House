@@ -6,11 +6,15 @@ struct ReviewMoreMenu: View {
     let card: JSON
     @Binding var editing: Bool
     @State private var confirmDelete = false
+    @AppStorage("studyShowReading") private var showReading = true
     private var core: Core { Core.shared }
 
     var body: some View {
         Menu {
             Button { replay() } label: { Label(T("Play the sound again"), systemImage: "speaker.wave.2") }
+            Button { showReading.toggle() } label: {
+                Label(showReading ? T("Hide the reading") : T("Show the reading"), systemImage: "character.bubble")
+            }
             Button { editing = true } label: { Label(T("Edit"), systemImage: "pencil") }
             Button { act("mark") } label: {
                 Label(card["marked"].bool ? T("Unmark") : T("Mark"), systemImage: card["marked"].bool ? "star.slash" : "star")

@@ -194,20 +194,22 @@ pub fn parse_region(d: &Json, media: &str, imdb: &str, region: &str) -> Bundle {
     let first = if movie { d.get("release_date").str() } else { d.get("first_air_date").str() };
     let last = d.get("last_air_date").str();
 
-    // Age rating: the American one when there is one.
+    // Age rating: the Brazilian one (ClassInd, the app is Brazilian), else the app's country's, else the American one.
+    let cert_of = |country: &str| -> String {
+        if movie {
+            d.path("release_dates.results").items().iter().filter(|c| c.get("iso_3166_1").str() == country).flat_map(|c| c.get("release_dates").items().to_vec()).map(|r| r.get("certification").str()).find(|s| !s.trim().is_empty()).unwrap_or_default()
+        } else {
+            d.path("content_ratings.results").items().iter().filter(|c| c.get("iso_3166_1").str() == country).map(|c| c.get("rating").str()).find(|s| !s.trim().is_empty()).unwrap_or_default()
+        }
+    };
     let mut rating = String::new();
-    if movie {
-        for c in d.path("release_dates.results").items() {
-            if c.get("iso_3166_1").str() == "US" {
-                rating = c.get("release_dates").items().iter().map(|r| r.get("certification").str()).find(|s| !s.is_empty()).unwrap_or_default();
-            }
+    for country in ["BR", region, "US"] {
+        if rating.is_empty() {
+            rating = cert_of(country);
         }
-    } else {
-        for c in d.path("content_ratings.results").items() {
-            if c.get("iso_3166_1").str() == "US" {
-                rating = c.get("rating").str();
-            }
-        }
+    }
+    if rating.is_empty() && d.get("adult").as_bool().unwrap_or(false) {
+        rating = "18".into();
     }
 
     let trailer = {

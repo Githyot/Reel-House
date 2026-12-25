@@ -25,6 +25,7 @@ Item {
                 readonly property var item: g.model[index] || ({})
                 title: item.title || ""
                 cover: item.cover || ""
+                age: item.age || null
                 unread: g.showUnread ? (item.unread || 0) : -1
                 inLibrary: !!item.inLibrary || !!g.libraryIds[item.id]
                 onClicked: g.opened(item)

@@ -83,6 +83,63 @@ fn page(http: &dyn Http, imdb: &str) -> Result<Vec<Review>, String> {
     Ok(collect(&data, imdb))
 }
 
+/// The age certificate of a title: the Brazilian one when IMDb has it, else the one IMDb shows ("R", "TV-MA", "16").
+/// None when IMDb does not answer or the title has none. Tries GraphQL, then the `contentRating` of the title page.
+pub fn certificate(http: &dyn Http, imdb: &str) -> Option<String> {
+    let full = format!("query {{ title(id: \"{}\") {{ certificate {{ rating }} certificates(first: 250) {{ edges {{ node {{ rating country {{ id }} }} }} }} }} }}", imdb);
+    let short = format!("query {{ title(id: \"{}\") {{ certificate {{ rating }} }} }}", imdb);
+    for q in [full, short] {
+        let body = Json::obj(vec![("query", Json::Str(q))]).dump();
+        let req = Request::post(GRAPHQL)
+            .header("Accept", "application/json")
+            .header("User-Agent", UA)
+            .header("Origin", "https://www.imdb.com")
+            .header("Referer", "https://www.imdb.com/")
+            .header("x-imdb-client-name", "imdb-web-next-localized")
+            .header("x-imdb-user-language", "pt-BR")
+            .header("x-imdb-user-country", "BR")
+            .json_body(body)
+            .timeout(15);
+        let Ok(r) = http.send(&req) else { break };
+        if !r.ok() {
+            continue;
+        }
+        let Ok(j) = r.json() else { continue };
+        let t = j.path("data.title");
+        if t.is_null() {
+            continue;
+        }
+        if let Some(c) = cert_of(t) {
+            return Some(c);
+        }
+        return None;
+    }
+    // The title page carries the certificate in its JSON-LD ("contentRating").
+    let req = Request::get(&format!("https://www.imdb.com/title/{}/", imdb)).header("User-Agent", UA).header("Accept", "text/html").header("Accept-Language", "pt-BR,en;q=0.8").timeout(15);
+    let r = http.send(&req).ok().filter(|r| r.ok())?;
+    content_rating(&r.text())
+}
+
+/// The certificate in a GraphQL `title`: Brazil's first, then the one for the asking country.
+pub fn cert_of(title: &Json) -> Option<String> {
+    let edges = title.path("certificates.edges").items();
+    let br = edges.iter().map(|e| e.get("node")).find(|n| n.path("country.id").str() == "BR" && !n.get("rating").str().trim().is_empty());
+    if let Some(n) = br {
+        return Some(n.get("rating").str().trim().to_string());
+    }
+    let c = title.path("certificate.rating").str();
+    (!c.trim().is_empty()).then(|| c.trim().to_string())
+}
+
+/// `"contentRating":"R"` of a page.
+fn content_rating(html: &str) -> Option<String> {
+    let at = html.find("\"contentRating\"")?;
+    let rest = &html[at + "\"contentRating\"".len()..];
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let v = &rest[..rest.find('"')?];
+    (!v.trim().is_empty()).then(|| v.trim().to_string())
+}
+
 /// The JSON of `<script id="__NEXT_DATA__" …>…</script>`.
 fn next_data(html: &str) -> Option<Json> {
     let at = html.find("id=\"__NEXT_DATA__\"")?;
@@ -177,9 +234,12 @@ fn clean(s: &str) -> String {
     let s = s.replace("<br/>", "\n").replace("<br />", "\n").replace("<br>", "\n");
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
-    for c in s.chars() {
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
-            '<' => in_tag = true,
+            // only a real tag ("<p", "</b", "<!--"): "<3" or "a < b" in a review is text, and taking it for a tag
+            // dropped the rest of the review up to the next ">"
+            '<' if !in_tag && chars.peek().is_some_and(|n| n.is_ascii_alphabetic() || *n == '/' || *n == '!') => in_tag = true,
             '>' if in_tag => in_tag = false,
             _ if !in_tag => out.push(c),
             _ => {}
@@ -230,6 +290,24 @@ mod tests {
     fn says_why_when_nothing_answers() {
         let h = Fake::new().route("POST https://caching.graphql.imdb.com/", 403, "{}").route("GET https://www.imdb.com", 503, "");
         assert!(reviews(&h, "tt1").unwrap_err().contains("403"));
+    }
+
+    #[test]
+    fn a_less_than_sign_is_text() {
+        assert_eq!(clean("I <3 this.<br/>Also 2 < 5 and <b>bold</b> &amp; more."), "I <3 this.\nAlso 2 < 5 and bold & more.");
+    }
+
+    #[test]
+    fn reads_the_certificate() {
+        let gql = r#"{"data":{"title":{"certificate":{"rating":"R"},"certificates":{"edges":[{"node":{"rating":"16","country":{"id":"BR"}}},{"node":{"rating":"R","country":{"id":"US"}}}]}}}}"#;
+        let h = Fake::new().route("POST https://caching.graphql.imdb.com/", 200, gql);
+        assert_eq!(certificate(&h, "tt1").as_deref(), Some("16"));
+        let only = r#"{"data":{"title":{"certificate":{"rating":"TV-MA"},"certificates":{"edges":[]}}}}"#;
+        let h = Fake::new().route("POST https://caching.graphql.imdb.com/", 200, only);
+        assert_eq!(certificate(&h, "tt1").as_deref(), Some("TV-MA"));
+        let page = r#"<script type="application/ld+json">{"@type":"Movie","contentRating": "NC-17","name":"X"}</script>"#;
+        let h = Fake::new().route("POST https://caching.graphql.imdb.com/", 403, "{}").route("GET https://www.imdb.com/title/tt2/", 200, page);
+        assert_eq!(certificate(&h, "tt2").as_deref(), Some("NC-17"));
     }
 
     #[test]

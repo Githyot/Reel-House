@@ -17,6 +17,8 @@ pub enum MalPart {
     Source(String),
     /// User reviews from IMDb and the link to all of them.
     Imdb(Vec<Review>, String),
+    /// IMDb's age certificate of the title.
+    Cert(String),
     Error(String),
     Done,
 }
@@ -136,7 +138,18 @@ impl Core {
         let Some(d) = self.detail.as_mut() else { return };
         let (gen, mut meta, season) = (d.gen, d.meta.clone(), d.season);
         meta.videos.clear();
+        // The IMDb reviews belong to the whole title, not to a season: a season change keeps the ones already loaded.
+        let imdb_kept = (!d.mal.imdb_loading && !d.mal.imdb_url.is_empty()).then(|| (std::mem::take(&mut d.mal.imdb_reviews), d.mal.imdb_url.clone()));
         d.mal = MalData { loading: true, started: Some(std::time::Instant::now()), ..Default::default() };
+        let imdb_tt = crate::imdb::title_id(&meta.imdb_id, &meta.id);
+        let imdb_again = match (&imdb_kept, &imdb_tt) {
+            (Some((v, url)), Some(tt)) if *url == crate::imdb::reviews_url(tt) => {
+                d.mal.imdb_reviews = v.clone();
+                d.mal.imdb_url = url.clone();
+                false
+            }
+            _ => true,
+        };
         self.events.push(Event::Mal);
         let cache = self.mal_cache.clone();
         // Saved titles (library or favourites) keep their MyAnimeList page on disk.
@@ -146,7 +159,7 @@ impl Core {
         let lang = self.ui_lang();
         let rkey = resolve_key(&meta.id, season);
         // IMDb reviews come on their own, beside MyAnimeList / TMDB (no key needed).
-        if let Some(tt) = crate::imdb::title_id(&meta.imdb_id, &meta.id) {
+        if let Some(tt) = imdb_tt.filter(|_| imdb_again) {
             if let Some(d) = self.detail.as_mut() {
                 d.mal.imdb_loading = true;
                 d.mal.imdb_url = crate::imdb::reviews_url(&tt);
@@ -160,6 +173,9 @@ impl Core {
                     }
                 };
                 send(tx, Msg::Mal(gen, MalPart::Imdb(v, crate::imdb::reviews_url(&tt))));
+                if let Some(c) = crate::imdb::certificate(&*http, &tt) {
+                    send(tx, Msg::Mal(gen, MalPart::Cert(c)));
+                }
             });
         }
         self.spawn(move |tx, http| {
@@ -326,6 +342,7 @@ impl Core {
 
     pub(super) fn on_mal(&mut self, gen: u64, part: MalPart) {
         let mut found_id = false;
+        let mut age = false;
         {
             let Some(d) = self.detail.as_mut().filter(|d| d.gen == gen) else { return };
             match part {
@@ -337,7 +354,14 @@ impl Core {
                     d.mal.id = Some(i);
                     found_id = true;
                 }
-                MalPart::Info(i) => d.mal.info = Some(i),
+                MalPart::Info(i) => {
+                    d.mal.info = Some(i);
+                    age = true;
+                }
+                MalPart::Cert(c) => {
+                    d.mal.cert = c;
+                    age = true;
+                }
                 MalPart::Recs(v) => d.mal.recs = v,
                 MalPart::Reviews(v) => d.mal.reviews = v,
                 MalPart::Characters(v) => d.mal.characters = v,
@@ -358,6 +382,9 @@ impl Core {
         }
         if found_id {
             self.refresh_external_watched();
+        }
+        if age {
+            self.learn_detail_age();
         }
         self.events.push(Event::Mal);
     }

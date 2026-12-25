@@ -38,6 +38,8 @@ struct NovelReaderScreen: View {
     @State private var trKey = ""
     @State private var showOriginal: Set<Int> = []
     @State private var nextTrId = 200000
+    /// When the chapter's translation was asked (the status says how long it has been going)
+    @State private var trStart: Date?
     @State private var quizClosed: Set<Int> = []
     @State private var editing = false
     @State private var draft = ""
@@ -63,12 +65,55 @@ struct NovelReaderScreen: View {
     private var trTexts: [String]? { trId > 0 ? PageText.translations(trId) : nil }
     private var trError: String { trId > 0 ? core.manga["pagetools"]["translations"][String(trId)]["error"].str : "" }
 
+    /// The chapter's translation as [done, total] paragraphs, while it goes on.
+    private var trProgress: (Int, Int)? {
+        let pg = core.manga["pagetools"]["trProgress"][String(trId)].arr
+        return pg.count == 2 ? (pg[0].int, pg[1].int) : nil
+    }
+    private var trBusy: Bool { trId > 0 && trTexts == nil && trError.isEmpty }
+    private var trChat: Bool { core.manga["pagetools"]["chat"]["text"].bool || core.settings["chatTranslate"]["text"].bool }
+    private var trPercent: Int {
+        if trTexts != nil { return 100 }
+        guard let pg = trProgress, pg.1 > 0 else { return 0 }
+        return min(99, pg.0 * 100 / pg.1)
+    }
+    /// One line for the translate menu: how far the translation is, through which translator, and since when
+    /// (HP 2026-12-25: tapping the button must say the percentage and whether it is moving or stuck).
+    private var trStatus: String {
+        let via = core.manga["pagetools"]["trNames"]["text"].str
+        let viaPart = via.isEmpty ? "" : " · " + T(via)
+        if trTarget.isEmpty { return T("Translation is off.") }
+        if !trError.isEmpty { return T("Translation failed") + ": " + T(trError) }
+        if let t = trTexts {
+            let same = zip(t, paras).filter { !$0.0.isEmpty && $0.0 == $0.1["text"].str }.count
+            let note = same > 0 && same == t.filter({ !$0.isEmpty }).count ? " · " + T("the translator gave back the original text") : ""
+            return T("Translated") + ": 100%" + viaPart + note
+        }
+        guard trId > 0 else { return T("Not started yet.") }
+        let mins = trStart.map { Int(Date().timeIntervalSince($0) / 60) } ?? 0
+        let since = " · " + T("%1 min").replacingOccurrences(of: "%1", with: String(mins))
+        if trChat { return T("Waiting for Claude in the chat…") + since }
+        let (d, total) = trProgress ?? (0, paras.count)
+        return T("Translating") + ": \(trPercent)% (\(d)/\(total))" + viaPart + since
+    }
+
+    /// Asks the chapter again (after an error, or "now" past Claude in the chat).
+    private func retryTranslation(now: Bool) {
+        guard !trTarget.isEmpty, !paras.isEmpty else { return }
+        nextTrId += 1
+        trId = nextTrId
+        trStart = Date()
+        core.cmd(["cmd": "translate_texts", "kind": "novel", "use": now ? "now:readers_text" : "readers_text", "id": trId, "source": "auto", "target": trTarget,
+                  "texts": paras.map { $0["image"].isNull ? $0["text"].str : "" }])
+    }
+
     private func askTranslation() {
         let key = r["title"].str + "|\(paras.count)|" + (paras.first?["text"].str.prefix(40).description ?? "") + "|" + trTarget
         guard !trTarget.isEmpty, !paras.isEmpty, trKey != key else { if trTarget.isEmpty { trId = 0; trKey = "" }; return }
         trKey = key
         nextTrId += 1
         trId = nextTrId
+        trStart = Date()
         showOriginal = []
         core.cmd(["cmd": "translate_texts", "kind": "novel", "id": trId, "source": "auto", "target": trTarget,
                   "texts": paras.map { $0["image"].isNull ? $0["text"].str : "" }])
@@ -428,14 +473,32 @@ struct NovelReaderScreen: View {
             Spacer()
             // translate the chapter, always in sight (HP 2026-12-06: "não consigo ver")
             Menu {
+                // how the translation is going: percentage, translator, minutes, and what to do when it is stuck
+                if !trTarget.isEmpty {
+                    Section(trStatus) {
+                        if trBusy && trChat {
+                            Button { retryTranslation(now: true) } label: { Label(T("Translate now"), systemImage: "bolt") }
+                        }
+                        if !trError.isEmpty || trBusy {
+                            Button { retryTranslation(now: false) } label: { Label(T("Try again"), systemImage: "arrow.clockwise") }
+                        }
+                    }
+                }
                 Picker(T("Translate the chapter into"), selection: Binding(get: { core.g["novel_translate"].str }, set: { core.set("general.novel_translate", $0) })) {
                     Text(T("Off")).tag("")
                     ForEach(PageText.targets, id: \.0) { code, name in Text(T(name)).tag(code) }
                 }
             } label: {
-                Image(systemName: "translate").font(.system(size: 17, weight: .semibold))
-                    .frame(width: Grid.touch, height: Grid.touch)
+                // while it translates, the percentage stays in sight under the icon
+                VStack(spacing: 0) {
+                    Image(systemName: trError.isEmpty ? "translate" : "exclamationmark.triangle").font(.system(size: trBusy ? 14 : 17, weight: .semibold))
+                    if trBusy {
+                        Text(trChat ? "…" : "\(trPercent)%").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    }
+                }
+                .frame(width: Grid.touch, height: Grid.touch)
             }
+            .accessibilityIdentifier("novel-translate")
             .foregroundStyle(trTarget.isEmpty ? ink : Color.accentColor)
             .glassCircle()
             .accessibilityLabel(T("Translate the chapter"))

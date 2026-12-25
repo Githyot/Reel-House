@@ -75,6 +75,13 @@ Item {
         height: 20
         Text { anchors.centerIn: parent; text: Core.tr(Core.uiLang, "WATCHED"); color: "#1a1a1a"; font.pixelSize: 10; font.weight: Font.ExtraBold; font.family: Theme.type.family }
     }
+    // 18 (adult content): the Brazilian rating square in the top right corner of the cover
+    AgeBadge {
+        age: card.item && card.item.age && card.item.age.adult === true ? card.item.age : null
+        size: 22
+        scale: pic.scale
+        anchors { right: pic.right; top: pic.top; margins: 8 }
+    }
     Text {
         anchors { left: parent.left; right: parent.right; top: pic.bottom; topMargin: 10 }
         text: card.item && card.item.name ? card.item.name : ""

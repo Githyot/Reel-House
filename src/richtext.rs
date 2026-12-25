@@ -10,7 +10,51 @@ pub enum Piece {
 fn is_image_url(u: &str) -> bool {
     let l = u.to_lowercase();
     let path = l.split(['?', '#']).next().unwrap_or("");
-    l.starts_with("http") && (path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg") || path.ends_with(".gif") || path.ends_with(".webp") || l.contains("i.imgur.com/"))
+    l.starts_with("http")
+        && (path.ends_with(".png")
+            || path.ends_with(".jpg")
+            || path.ends_with(".jpeg")
+            || path.ends_with(".gif")
+            || path.ends_with(".gifv")
+            || path.ends_with(".webp")
+            || l.contains("i.imgur.com/")
+            || l.contains("media.tenor.com/")
+            || l.contains(".giphy.com/media/"))
+}
+
+/// The address a picture is shown from: imgur's `.gifv` (a video page) has the same animation as a `.gif`.
+fn image_address(u: &str) -> String {
+    let u = u.trim().to_string();
+    let (base, tail) = match u.find(['?', '#']) {
+        Some(i) => (u[..i].to_string(), u[i..].to_string()),
+        None => (u.clone(), String::new()),
+    };
+    if base.to_lowercase().ends_with(".gifv") {
+        return format!("{}{}", &base[..base.len() - 1], tail);
+    }
+    u
+}
+
+/// The `src` of an `<img>` tag; pages that load pictures late keep the real one in `data-src`.
+fn img_tag_src(tag: &str) -> Option<String> {
+    let attr = |name: &str| -> Option<String> {
+        let lower = tag.to_ascii_lowercase();
+        let mut from = 0;
+        while let Some(rel) = lower[from..].find(name) {
+            let at = from + rel;
+            let before_ok = at == 0 || matches!(lower.as_bytes()[at - 1], b' ' | b'\t' | b'\n');
+            let after = &tag[at + name.len()..];
+            if before_ok && after.starts_with('=') {
+                let v = &after[1..];
+                let q = v.chars().next()?;
+                return Some(if q == '"' || q == '\'' { v[1..].split(q).next()?.to_string() } else { v.split([' ', '>']).next()?.to_string() });
+            }
+            from = at + name.len();
+        }
+        None
+    };
+    let real = |v: Option<String>| v.filter(|s| s.starts_with("http"));
+    real(attr("data-src")).or_else(|| real(attr("src")))
 }
 
 /// Finds `name(url)` forms such as `img550(...)`, `img(...)`, `Img220(...)`. Returns (start, end, url).
@@ -21,7 +65,15 @@ fn find_img_call(s: &str) -> Option<(usize, usize, String)> {
         let start = from + rel;
         let mut i = start + 3;
         let b = lower.as_bytes();
-        while i < b.len() && b[i].is_ascii_digit() {
+        // `img550(...)`, AniList's `img70%(...)`, and the `img 500(...)` some writers type
+        let mut j = i;
+        while j < b.len() && b[j] == b' ' {
+            j += 1;
+        }
+        if j > i && j < b.len() && b[j].is_ascii_digit() {
+            i = j;
+        }
+        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'%') {
             i += 1;
         }
         // Not the end of another word ("aimg(").
@@ -145,21 +197,20 @@ pub fn pieces(raw: &str) -> Vec<Piece> {
     loop {
         let a = find_img_call(&rest);
         let b = find_md_image(&rest);
-        let c = rest.find("<img").and_then(|st| {
+        let c = rest.to_ascii_lowercase().find("<img").and_then(|st| {
             let end = rest[st..].find('>')? + st + 1;
-            let tag = &rest[st..end];
-            let src = tag.split("src=").nth(1)?;
-            let q = src.chars().next()?;
-            let url = src[1..].split(q).next()?.to_string();
-            Some((st, end, url))
+            Some((st, end, img_tag_src(&rest[st..end]).unwrap_or_default()))
         });
         let first = [a, b, c].into_iter().flatten().min_by_key(|x| x.0);
         match first {
             Some((s, e, url)) => {
                 text.push_str(&rest[..s]);
                 flush(&mut text, &mut out);
-                if is_image_url(&url) {
-                    out.push(Piece::Image(url));
+                // Marked as a picture by the writer: any web address will do (`.jpg:large`, addresses without an
+                // extension); only `javascript:` and the like are dropped.
+                let l = url.to_ascii_lowercase();
+                if l.starts_with("http://") || l.starts_with("https://") {
+                    out.push(Piece::Image(image_address(&url)));
                 }
                 rest = rest[e..].to_string();
             }
@@ -173,7 +224,7 @@ pub fn pieces(raw: &str) -> Vec<Piece> {
     // A line that is only an image address.
     out.into_iter()
         .map(|p| match p {
-            Piece::Text(t) if is_image_url(t.trim()) && !t.trim().contains(' ') => Piece::Image(t.trim().to_string()),
+            Piece::Text(t) if is_image_url(t.trim()) && !t.trim().contains(' ') => Piece::Image(image_address(&t)),
             other => other,
         })
         .collect()
@@ -218,6 +269,18 @@ mod tests {
         assert_eq!(pieces("a word(not an image) and aimg(x) here"), vec![Piece::Text("a word(not an image) and aimg(x) here".into())]);
         assert_eq!(pieces("img(javascript:alert)"), vec![]);
         assert_eq!(plain("one\n\nimg(https://i.imgur.com/a.png)\n\ntwo"), "one\n\ntwo");
+    }
+
+    #[test]
+    fn gifs_and_late_pictures() {
+        assert_eq!(pieces("img220(https://i.imgur.com/abc.gifv)"), vec![Piece::Image("https://i.imgur.com/abc.gif".into())]);
+        assert_eq!(pieces("http://media.tenor.com/x/y.gif"), vec![Piece::Image("http://media.tenor.com/x/y.gif".into())]);
+        assert_eq!(pieces("img 500(https://media.giphy.com/media/E/giphy.gif)"), vec![Piece::Image("https://media.giphy.com/media/E/giphy.gif".into())]);
+        assert_eq!(pieces("img70%(https://pbs.twimg.com/media/G.jpg:large)"), vec![Piece::Image("https://pbs.twimg.com/media/G.jpg:large".into())]);
+        assert_eq!(pieces(r#"a <Img src="https://i.gifer.com/M2.gif" height="250"> b"#)[1], Piece::Image("https://i.gifer.com/M2.gif".into()));
+        let p = pieces(r#"Hi <img class="userimg" data-src="https://a.b/c.gif" src="data:image/gif;base64,R0"> there"#);
+        assert_eq!(p[1], Piece::Image("https://a.b/c.gif".into()));
+        assert_eq!(pieces("<img src='https://a.b/d.png'>"), vec![Piece::Image("https://a.b/d.png".into())]);
     }
 
     #[test]

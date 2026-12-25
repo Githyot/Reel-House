@@ -74,6 +74,26 @@ pub fn split_id(id: &str) -> Option<(&str, &str)> {
     Some((&rest[..at], &rest[at + 1..]))
 }
 
+/// The address of a page on a plugin's site: the path when it is already a whole address, else the site joined with
+/// it (LNReader keeps paths relative to `site`). Empty when neither says where.
+pub fn web_url(site: &str, path: &str) -> String {
+    let path = path.trim();
+    if path.starts_with("http://") || path.starts_with("https://") {
+        return path.to_string();
+    }
+    if path.starts_with("//") {
+        return format!("https:{}", path);
+    }
+    let site = site.trim().trim_end_matches('/');
+    if !site.starts_with("http") {
+        return String::new();
+    }
+    if path.is_empty() {
+        return format!("{}/", site);
+    }
+    format!("{}/{}", site, path.trim_start_matches('/'))
+}
+
 // ----- what plugins answer -----
 
 /// popularNovels / searchNovels: `[{name, path, cover}]`
@@ -497,6 +517,17 @@ pub fn to_html(blocks: &[Block]) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn web_url_joins_site_and_path() {
+        assert_eq!(web_url("https://s.org/", "/novel/re-zero/"), "https://s.org/novel/re-zero/");
+        assert_eq!(web_url("https://s.org", "novel/1"), "https://s.org/novel/1");
+        assert_eq!(web_url("https://s.org", "https://other.org/b/2"), "https://other.org/b/2");
+        assert_eq!(web_url("https://s.org", "//cdn.org/x"), "https://cdn.org/x");
+        assert_eq!(web_url("", "novel/1"), "");
+        assert_eq!(web_url("https://s.org", ""), "https://s.org/");
+    }
+
     use super::*;
 
     #[test]

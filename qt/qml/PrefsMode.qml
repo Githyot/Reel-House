@@ -54,7 +54,7 @@ Column {
     readonly property var shown: allItems.filter(function(e) {
         const code = images ? e.code : (e.lang || "").toLowerCase().replace("_", "-")
         if (langsOn.length > 0 && code !== "all" && code !== "multi" && langsOn.indexOf(code) < 0) return false
-        if (images && e.nsfw && !g.show_nsfw) return false
+        if (images && e.nsfw && (!g.show_nsfw || g.block_adult === true)) return false
         const q = query.toLowerCase()
         return q === "" || (e.name + " " + (e.lang || "")).toLowerCase().indexOf(q) >= 0
     })
@@ -229,7 +229,9 @@ Column {
             LangButton { options: pm.itemLangs; selected: pm.langsOn; onChanged: function(list) { pm.set(pm.images ? "general.manga_langs" : "general.novel_langs", list) } }
             FlatButton {
                 visible: pm.images
-                kind: pm.g.show_nsfw ? "suggested" : "plain"
+                // "Block content rated 18+" (Preferences > Connection & privacy) wins over this
+                enabled: pm.g.block_adult !== true
+                kind: pm.g.show_nsfw && pm.g.block_adult !== true ? "suggested" : "plain"
                 implicitHeight: 34
                 text: "18+"
                 ToolTip.visible: hovered
