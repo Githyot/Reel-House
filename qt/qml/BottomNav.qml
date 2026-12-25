@@ -81,14 +81,14 @@ Rectangle {
         anchors { left: parent.left; right: parent.right; top: parent.top }
         readonly property int n: bn.study ? (bn.talkTab ? 5 : 4) : (bn.modal ? 4 : 5)
         Repeater {
-            model: bn.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}, {id: "write", label: Core.tr(Core.uiLang, "Writing"), icon: "edit"}].concat(bn.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : bn.modal
+            model: bn.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}].concat(bn.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : bn.modal
                 ? [{id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "bookmark"}, {id: "explore", label: Core.tr(Core.uiLang, "Explore"), icon: "compass"}, {id: "history", label: Core.tr(Core.uiLang, "History"), icon: "history"}]
                 : [{id: "discover", label: Core.tr(Core.uiLang, "Discover"), icon: "compass"}, {id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "star"}, {id: "calendar", label: Core.tr(Core.uiLang, "Calendar"), icon: "calendar"}]
             delegate: Dest {
                 required property var modelData
                 width: bn.width / row.n
                 icon: modelData.icon; label: modelData.label
-                sel: bn.study ? (bn.studyView === "learn" || bn.studyView === "write" || bn.studyView === "talk" || bn.studyView === "time" ? bn.studyView : "decks") === modelData.id : (bn.modal ? bn.mtab : bn.tab) === modelData.id
+                sel: bn.study ? (bn.studyView === "learn" || bn.studyView === "talk" || bn.studyView === "time" ? bn.studyView : "decks") === modelData.id : (bn.modal ? bn.mtab : bn.tab) === modelData.id
                 onActivated: bn.modal ? bn.modeTabSelected(modelData.id) : bn.tabSelected(modelData.id)
             }
         }

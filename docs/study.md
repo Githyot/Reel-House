@@ -34,10 +34,15 @@ Limits: matching is by text (a word is found when it appears as written, so conj
 
 `TrimTimeline.qml`: two round handles (start, end) on the bar, times down to the millisecond, playhead and time marks. The bar zooms by the length of the part: 10 s or more, the whole video (zoom 0); under 10 s, 30 s on the bar (zoom 1); under 5 s, 15 s (zoom 2); under 2 s, 6 s (zoom 3). While a handle is dragged the bar only zooms in, around the handle; it zooms out again when the handle is released. A handle held near an edge pans the view. Click or drag on the bar to seek; arrow keys move the last handle by one pixel of time (Shift: ten). The player keeps `clipStart` / `clipEnd`; the component gets `startTime`, `endTime`, `position`, `duration` and sends `startEdited`, `endEdited`, `seekRequested`. Test: `REELHOUSE_TEST_OPEN=player:editor:<start>:<end>`.
 
-## Writing practice (Study > Writing)
+## Writing practice (Learn > Characters)
 Hiragana, katakana and kanji drawn with the finger, a pen or the mouse, checked stroke by stroke with no internet
 (`src/strokes.rs`, `src/writing.rs`, `src/controller_writing.rs`; Qt `WritingPage.qml` + `StrokeCanvas.qml`, iPhone
 `apple/Sources/Study/WritingScreens.swift`).
+- One chart (HP 2026-12-25): Learn > Characters holds the lessons and the writing practice. Sections (basic,
+  dakuten, combinations, small characters) and rows; a cell is coloured by the stronger of the lessons and the
+  writing card, a character written from memory counts as learned, an orange ring = writing review due. A tap writes
+  that row from the character tapped; Review today on top; look-alikes and My decks (kanji) below. The lessons'
+  tracing exercise uses the same stroke check (Copy level). No separate Writing tab or Decks entry any more.
 - Strokes: KanjiVG (6,984 characters, CC BY-SA 3.0, credited in About), packed as `assets/strokes/kanjivg.txt.gz` by
   `tools/kanjivg-convert.py`.
 - Check of a stroke: both strokes cut into 32 evenly spaced points in the 109 × 109 box; mean distance / 109 must be

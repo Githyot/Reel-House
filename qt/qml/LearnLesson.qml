@@ -245,7 +245,7 @@ Item {
                 visible: ll.ch !== null && ll.ch.new_word === true
                 spacing: 6
                 LearnGlyph { name: "sparkles"; size: 18; color: "#ce82ff"; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: ll.tr("New word"); color: "#ce82ff"; font.pixelSize: 14; font.weight: Font.Black; font.family: Theme.type.family; font.capitalization: ll.playful ? Font.AllUppercase : Font.MixedCase; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: ll.kind.indexOf("kana") === 0 ? ll.tr("New character") : ll.tr("New word"); color: "#ce82ff"; font.pixelSize: 14; font.weight: Font.Black; font.family: Theme.type.family; font.capitalization: ll.playful ? Font.AllUppercase : Font.MixedCase; anchors.verticalCenter: parent.verticalCenter }
             }
             Text {
                 width: parent.width
@@ -651,21 +651,67 @@ Item {
                 Text { text: ll.ch ? ll.ch.reading : ""; color: Theme.c.textDim; font.pixelSize: 22; font.weight: Font.Bold; font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
                 Speaker { visible: (ll.ch ? ll.ch.audio : "") !== ""; anchors.verticalCenter: parent.verticalCenter }
             }
-            KanaTrace {
+            // the real stroke check of the writing practice (Copy level: grey character, numbered strokes, each
+            // stroke checked by the core), so a lesson and Learn > Characters agree; a character without stroke data
+            // keeps the loose tracing (KanaTrace)
+            Item {
                 id: tracer
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(300, parent.width); height: width
-                kana: ll.ch ? ll.ch.prompt : ""
-                ink: ll.answered ? (ll.verdict && ll.verdict.correct ? ll.cGood : ll.cBad) : Theme.c.accent
-                locked: ll.answered
+                readonly property string glyph: ll.ch ? ll.ch.prompt : ""
+                property var model: []
+                property var raw: []
+                property var fitted: []
+                property bool done: false
+                property int misses: 0
+                readonly property bool strokesOk: model.length > 0
+                readonly property bool drawn: strokesOk ? done : loose.drawn
                 onDrawnChanged: ll.traced = drawn
-                Component.onCompleted: ll.tracer = tracer
+                function load() {
+                    raw = []; fitted = []; done = false; misses = 0; model = []
+                    if (glyph.length !== 1) return
+                    const r = Core.cmd({cmd: "write_session", set: "chars:" + glyph})
+                    if (r && r.ok !== false && r.data && r.data.items && r.data.items.length === 1) model = r.data.items[0].strokes
+                }
+                onGlyphChanged: load()
+                Component.onCompleted: { load(); ll.tracer = tracer }
                 Component.onDestruction: if (ll.tracer === tracer) ll.tracer = null
+                function verdict() { return strokesOk ? (done ? "ok" : "no") : loose.verdict() }
+                function clear() { raw = []; fitted = []; done = false; misses = 0; pad.clear(); loose.clear() }
+                StrokeCanvas {
+                    id: pad
+                    visible: tracer.strokesOk
+                    anchors.fill: parent
+                    model: tracer.model
+                    level: "copy"
+                    fitted: tracer.fitted
+                    locked: ll.answered || tracer.done
+                    onDrawn: function(pts) {
+                        const r = Core.cmd({cmd: "write_check", c: tracer.glyph, strokes: tracer.raw.concat([pts]), level: "copy"})
+                        if (!r || r.ok === false || !r.data) return
+                        if (r.data.ok) {
+                            tracer.raw = tracer.raw.concat([pts]); tracer.fitted = tracer.fitted.concat([r.data.fit]); tracer.misses = 0
+                            if (r.data.done) { tracer.done = true; pad.playOrder() }
+                        } else {
+                            pad.flashWrong(pts)
+                            tracer.misses++
+                            if (tracer.misses >= 3) pad.playStroke(r.data.index)
+                        }
+                    }
+                }
+                KanaTrace {
+                    id: loose
+                    visible: !tracer.strokesOk
+                    anchors.fill: parent
+                    kana: tracer.glyph
+                    ink: ll.answered ? (ll.verdict && ll.verdict.correct ? ll.cGood : ll.cBad) : Theme.c.accent
+                    locked: ll.answered
+                }
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: ll.tr("Clear")
-                visible: !ll.answered && ll.traced
+                visible: !ll.answered && (ll.traced || (tracer.fitted || []).length > 0)
                 color: Theme.c.accentText; font.pixelSize: 14; font.weight: Font.Bold; font.family: Theme.type.family
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: tracer.clear() }
             }

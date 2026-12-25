@@ -1,111 +1,88 @@
 import SwiftUI
 
-/// Study > Writing on the iPhone, like the Qt app's WritingPage: the choice of what to practise (the hiragana and
-/// katakana charts by row, coloured by what is known; the look-alikes; the kanji of the user's decks; what is due
-/// today), then the square where each stroke is drawn and checked by the core as the finger lifts (state "writing";
-/// write_session / write_check / write_suggest / write_grade; src/strokes.rs, src/writing.rs). A new character goes
+/// The writing practice inside Learn > Characters (HP 2026-12-25: one chart for the Learn lessons and the writing
+/// cards, only in Learn): what is due today ("Review today"), the look-alikes and the kanji of the user's decks, under
+/// the chart (`learn` state, `kana.writing`). A tap on a character of the chart opens the drawing screen on its row.
+/// write_session / write_check / write_suggest / write_grade; src/strokes.rs, src/writing.rs. A new character goes
 /// through Copy, With hints and From memory in the same session; only From memory counts for the review (the decks
 /// Escrita::*). The tools and the grades sit at the bottom, under the thumb.
-struct WritingScreen: View {
-    private var core: Core { Core.shared }
-    @State private var ws: JSON = .null
-    @State private var script = "h"
-    @State private var session: WritingSession?
-    @State private var note = ""
-
-    private func load() async { ws = await core.state("writing") }
-    private func start(_ set: String) {
-        core.cmd(["cmd": "write_session", "set": set]) { r in
-            if r["ok"].bool, !r["data"]["items"].arr.isEmpty {
-                session = WritingSession(items: r["data"]["items"].arr)
-            } else {
-                note = T(r["error"].str)
-            }
+enum Writing {
+    /// Opens a practice ("row:…", "chars:…", "due", "group:N", "kanji"); `done` gets the items, or nothing.
+    @MainActor static func start(_ set: String, _ done: @escaping @MainActor ([JSON]) -> Void) {
+        Core.shared.cmd(["cmd": "write_session", "set": set]) { r in
+            done(r["ok"].bool ? r["data"]["items"].arr : [])
         }
     }
+}
 
+/// Review today, the look-alikes and the kanji of the user's decks, under the chart of Learn > Characters.
+struct WritingExtras: View {
+    enum Part { case review, rest }
+    let w: JSON
+    let part: Part
+    let start: (String) -> Void
     var body: some View {
-        List {
-            Section {
-                let due = ws["due"].arr.count
-                AraraSays(mood: due > 0 ? "wave" : "happy",
-                          text: note.isEmpty ? (due > 0 ? T("Arara kept %1 characters for you to write today.").replacingOccurrences(of: "%1", with: "\(due)")
-                                                        : T("Writing helps you remember the shape. Pick a row to start.")) : note)
-                if due > 0 {
-                    Button { start("due") } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(T("Review today")).font(.headline)
-                                Text(ws["due"].arr.map(\.str).joined(separator: " ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer()
-                            Text(T("Write") + " (\(due))").bold()
+        VStack(alignment: .leading, spacing: 16) {
+            let due = w["due"].arr
+            if part == .review && !due.isEmpty {
+                Button { start("due") } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "pencil.and.scribble").font(.title2).foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(T("Review today")).font(.headline)
+                            Text(due.map(\.str).joined(separator: " ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        .frame(minHeight: Grid.touch)
+                        Spacer(minLength: 0)
+                        Text(T("Write") + " (\(due.count))").bold()
                     }
+                    .padding(14)
+                    .frame(minHeight: Grid.touch)
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+            }
+            if part == .rest {
+            Text(T("Look-alikes")).font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: Grid.gutter)], spacing: Grid.gutter) {
+                ForEach(Array(w["similar"].arr.enumerated()), id: \.offset) { i, g in
+                    Button { start("group:\(i)") } label: {
+                        Text(g["chars"].arr.map(\.str).joined(separator: " "))
+                            .font(.title3)
+                            .frame(maxWidth: .infinity, minHeight: Grid.touch)
+                            .background(Color(.secondarySystemFill), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            Section {
-                Picker("", selection: $script) {
-                    Text(T("Hiragana")).tag("h")
-                    Text(T("Katakana")).tag("k")
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
-            }
-            ForEach(Array((script == "h" ? ws["hiragana"] : ws["katakana"]).arr.enumerated()), id: \.offset) { si, sec in
-                Section(T(sec["name"].str)) {
-                    ForEach(Array(sec["rows"].arr.enumerated()), id: \.offset) { ri, row in
-                        Button { start("row:\(script):\(si):\(ri)") } label: {
-                            HStack(spacing: Grid.gutter) {
-                                ForEach(Array(row.arr.enumerated()), id: \.offset) { _, cell in
-                                    WritingCell(cell: cell)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(T("My decks")).font(.headline)
+            let kanji = w["kanji"].arr
+            if kanji.isEmpty {
+                Text(T("The kanji of your Study cards show up here.")).font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
+                    ForEach(Array(kanji.enumerated()), id: \.offset) { _, k in
+                        Button { start("chars:" + k["c"].str) } label: {
+                            Text(k["c"].str).font(.title3)
+                                .foregroundStyle(k["s"].num > 0.5 ? Color.white : Color.primary)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(k["s"].num > 0 ? Color.accentColor.opacity(0.18 + 0.72 * min(1, k["s"].num)) : Color(.secondarySystemFill),
+                                            in: RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(k["due"].bool ? Color.orange : .clear, lineWidth: 2))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(T("Practise this row"))
                     }
                 }
-            }
-            Section(T("Look-alikes")) {
-                ForEach(Array(ws["similar"].arr.enumerated()), id: \.offset) { i, g in
-                    Button { start("group:\(i)") } label: {
-                        Text(g["chars"].arr.map(\.str).joined(separator: "  ")).font(.title3).frame(minHeight: Grid.touch)
+                if w["kanjiNext"].int > 0 {
+                    Button { start("kanji") } label: {
+                        Text(T("Practise %1 kanji").replacingOccurrences(of: "%1", with: "\(w["kanjiNext"].int)")).bold().frame(maxWidth: .infinity, minHeight: Grid.touch)
                     }
+                    .buttonStyle(.borderedProminent)
                 }
             }
-            Section {
-                if ws["kanji"].arr.isEmpty {
-                    Text(T("The kanji of your Study cards show up here.")).foregroundStyle(.secondary)
-                } else {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Grid.gutter), count: 6), spacing: Grid.gutter) {
-                        ForEach(Array(ws["kanji"].arr.enumerated()), id: \.offset) { _, k in
-                            Button { start("chars:" + k["c"].str) } label: { WritingCell(cell: k, showReading: false) }
-                                .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    if ws["kanjiNext"].int > 0 {
-                        Button { start("kanji") } label: {
-                            Text(T("Practise %1 kanji").replacingOccurrences(of: "%1", with: "\(ws["kanjiNext"].int)")).bold().frame(minHeight: Grid.touch)
-                        }
-                    }
-                }
-            } header: {
-                Text(T("My decks"))
-            } footer: {
-                Text(T("%1 new kanji a day (Preferences > Study), apart from the daily goal.").replacingOccurrences(of: "%1", with: "\(ws["newPerDay"].isNull ? 5 : ws["newPerDay"].int)")
-                     + "\n" + T("Stroke data: KanjiVG by Ulrich Apel, CC BY-SA 3.0"))
+            Text(T("%1 new kanji a day (Preferences > Study), apart from the daily goal.").replacingOccurrences(of: "%1", with: "\(w["newPerDay"].isNull ? 5 : w["newPerDay"].int)")
+                 + "\n" + T("Stroke data: KanjiVG by Ulrich Apel, CC BY-SA 3.0"))
+                .font(.footnote).foregroundStyle(.secondary)
             }
-        }
-        .navigationTitle(T("Writing"))
-        .task { await load() }
-        .refreshable { await load() }
-        .fullScreenCover(item: $session, onDismiss: { Task { await load() } }) { s in
-            WritingDrawScreen(items: s.items)
         }
     }
 }
@@ -113,29 +90,6 @@ struct WritingScreen: View {
 struct WritingSession: Identifiable {
     let id = UUID()
     let items: [JSON]
-}
-
-/// One cell of a chart: the character and its reading, coloured by how well it is known; an orange ring when due.
-private struct WritingCell: View {
-    let cell: JSON
-    var showReading = true
-    var body: some View {
-        let s = cell["s"].num
-        ZStack {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(cell.isNull ? Color.clear : (s > 0 ? Color.accentColor.opacity(0.18 + 0.72 * min(1, s)) : Color(.tertiarySystemFill)))
-            if !cell.isNull {
-                VStack(spacing: 0) {
-                    Text(cell["c"].str).font(.system(size: 22))
-                    if showReading { Text(cell["r"].str).font(.caption2).foregroundStyle(s > 0.5 ? Color.white : Color.secondary).lineLimit(1).minimumScaleFactor(0.6) }
-                }
-                .foregroundStyle(s > 0.5 ? Color.white : Color.primary)
-            }
-        }
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(cell["due"].bool ? Color.orange : .clear, lineWidth: 2))
-        .frame(maxWidth: 56)
-        .aspectRatio(1, contentMode: .fit)
-    }
 }
 
 /// The drawing screen: the prompt at the top, the square in the middle, the tools and the grades at the bottom.

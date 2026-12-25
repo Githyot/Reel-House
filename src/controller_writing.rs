@@ -2,8 +2,9 @@
 //! screen. The engine is `strokes.rs` (the shapes and the check of a stroke) and `writing.rs` (the writing decks).
 //! This file is part of `controller`.
 //!
-//! - state "writing": the hiragana and katakana charts, the look-alike groups, the kanji of the user's decks, what is
-//!   due today and how many new kanji are left for today.
+//! - state "writing" (also inside the `learn` state's `kana.writing`, since the writing practice lives in Learn >
+//!   Characters, on the same chart as the lessons): the look-alike groups, the kanji of the user's decks, what is due
+//!   today and how many new kanji are left for today.
 //! - write_session {set}: the characters to practise ("row:h:0:3", "group:2", "due", "kanji", "chars:…").
 //! - write_check {c, strokes, level}: the last stroke of `strokes` (in KanjiVG's 109 box) checked.
 //! - write_suggest {errors, hints, revealed}: the grade a character written from memory earns.
@@ -22,8 +23,9 @@ impl Core {
         let (next, kanji) = writing::kanji_plan(col, now, left);
         let due = writing::due(col, now);
         Json::obj(vec![
-            ("hiragana", writing::chart('h', col, now)),
-            ("katakana", writing::chart('k', col, now)),
+            // the small characters (っ, ゃ…), a section of the chart the Learn lessons do not have
+            ("small_h", writing::chart('h', col, now).at(2).clone()),
+            ("small_k", writing::chart('k', col, now).at(2).clone()),
             ("similar", writing::look_alike_groups(col)),
             ("kanji", kanji),
             ("kanjiNext", Json::Num(next.len() as f64)),

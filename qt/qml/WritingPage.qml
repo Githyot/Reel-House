@@ -2,23 +2,20 @@ import QtQuick
 import QtQuick.Controls
 import Reelhouse 1.0
 
-// Study > Writing: drawing hiragana, katakana and kanji stroke by stroke, checked by the core as each stroke ends
-// (src/strokes.rs, src/writing.rs, src/controller_writing.rs). First the choice of what to practise (the charts by
-// row, coloured by what is known; the look-alikes; the kanji of the user's decks; what is due today), then the
-// square (StrokeCanvas). A new character goes through three levels in the same session: Copy (the whole character
-// in grey, numbered), With hints (only the start of the next stroke) and From memory (an empty square); only From
-// memory counts for the review, as a card of the decks Escrita::*. A review starts at From memory.
+// The writing practice: drawing hiragana, katakana and kanji stroke by stroke, checked by the core as each stroke
+// ends (src/strokes.rs, src/writing.rs, src/controller_writing.rs). It is opened from Learn > Characters (the chart
+// shared with the lessons, KanaChart.qml) and covers that page while a practice runs: start(set) with "row…",
+// "chars:…", "due", "group:N" or "kanji". A new character goes through three levels in the same session: Copy (the
+// whole character in grey, numbered), With hints (only the start of the next stroke) and From memory (an empty
+// square); only From memory counts for the review, as a card of the decks Escrita::*. A review starts at From memory.
 Item {
     id: wp
     function tr(s) { return Core.tr(Core.uiLang, s) }
     function quip(m) { const r = Core.state("mascot:" + Core.uiLang + ":" + m); return r && r.text ? r.text : "" }
-    property var ws: ({})
-    function refresh() { ws = Core.state("writing") || ({}) }
-    onVisibleChanged: if (visible) refresh()
-    Component.onCompleted: refresh()
+    // the practice ended (or was left): the page under it reads its state again
+    signal closed()
     readonly property real cw: Math.min(820, width - (Theme.mobile ? 24 : Theme.spacing.page * 2))
     readonly property real x0: (width - cw) / 2
-    property string script: "h"
 
     // ---- the session ----
     property var items: []
@@ -41,7 +38,7 @@ Item {
 
     function start(set) {
         const r = Core.cmd({cmd: "write_session", set: set})
-        if (!r || r.ok === false || !r.data) { msg = r && r.error ? tr(r.error) : ""; return }
+        if (!r || r.ok === false || !r.data) return
         items = r.data.items
         idx = 0; lvl = 0
         resetChar()
@@ -56,12 +53,11 @@ Item {
         if (it && it.audio && it.audio !== "") Qt.callLater(play)
     }
     function play() { if (it && it.audio) Core.cmd({cmd: "learn_play", url: it.audio, slow: false}) }
-    function leave() { items = []; refresh() }
+    function leave() { items = []; closed() }
     function next() {
         if (lvl < levels.length - 1) { lvl++; resetChar(); return }
         if (idx + 1 < items.length) { idx++; lvl = 0; resetChar(); return }
         leave()
-        msg = tr("Well done! Practice finished.")
     }
     function onStroke(pts) {
         if (!it || finished) return
@@ -106,199 +102,11 @@ Item {
         pad.showStart = level === "hint"
     }
     function clearAll() { if (finished) return; raw = []; fitted = []; msg = ""; pad.clear(); pad.showStart = level === "hint" }
-    function cellColor(s) {
-        if (!(s > 0)) return Theme.c.fill
-        const a = Theme.c.accent
-        return Qt.rgba(a.r, a.g, a.b, 0.18 + 0.72 * Math.min(1, s))
-    }
     property StrokeCanvas pad: null
 
-    // ================= the choice =================
-    Flickable {
-        anchors.fill: parent
-        visible: !wp.inSession
-        contentWidth: width
-        contentHeight: choice.height + 48
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        Column {
-            id: choice
-            x: wp.x0
-            y: 4
-            width: wp.cw
-            spacing: 14
-
-            StudyHeader {
-                backButton: false
-                title: wp.tr("Writing")
-                subtitle: wp.tr("Draw with your finger, a pen or the mouse; each stroke is checked as you lift it")
-            }
-
-            Row {
-                spacing: 12
-                width: parent.width
-                Mascot { id: arara; mood: (wp.ws.due || []).length > 0 ? "wave" : "happy"; size: 72; anchors.verticalCenter: parent.verticalCenter }
-                Lbl {
-                    width: parent.width - arara.width - 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    wrapMode: Text.Wrap
-                    text: wp.msg !== "" ? wp.msg : ((wp.ws.due || []).length > 0 ? wp.tr("Arara kept %1 characters for you to write today.").replace("%1", (wp.ws.due || []).length) : wp.tr("Writing helps you remember the shape. Pick a row to start."))
-                }
-            }
-
-            // what is due today
-            StudySurface {
-                visible: (wp.ws.due || []).length > 0
-                width: parent.width
-                height: dueRow.implicitHeight + 28
-                Row {
-                    id: dueRow
-                    x: 16; y: 14
-                    width: parent.width - 32
-                    spacing: 12
-                    Column {
-                        width: parent.width - dueBtn.width - 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        Lbl { text: wp.tr("Review today"); bold: true }
-                        Lbl { width: parent.width; elide: Text.ElideRight; dim: true; text: (wp.ws.due || []).join(" ") }
-                    }
-                    FlatButton { id: dueBtn; kind: "suggested"; text: wp.tr("Write") + " (" + (wp.ws.due || []).length + ")"; anchors.verticalCenter: parent.verticalCenter; onClicked: wp.start("due") }
-                }
-            }
-
-            Segmented {
-                model: [{id: "h", label: wp.tr("Hiragana")}, {id: "k", label: wp.tr("Katakana")}]
-                current: wp.script
-                fitWidth: Theme.mobile ? parent.width : 0
-                onPicked: function(id) { wp.script = id }
-            }
-
-            // the chart of the script: tap a row to practise it
-            Repeater {
-                model: wp.script === "h" ? (wp.ws.hiragana || []) : (wp.ws.katakana || [])
-                delegate: Column {
-                    id: sec
-                    required property var modelData
-                    required property int index
-                    width: choice.width
-                    spacing: 6
-                    readonly property real cell: Math.min(64, Math.floor((width - 4 * 6) / 5))
-                    Lbl { text: wp.tr(sec.modelData.name); bold: true; dim: true }
-                    Repeater {
-                        model: sec.modelData.rows
-                        delegate: Item {
-                            id: rowItem
-                            required property var modelData
-                            required property int index
-                            width: sec.width
-                            height: sec.cell
-                            Rectangle {
-                                anchors.fill: rowCells
-                                anchors.margins: -3
-                                radius: 10
-                                color: rowMa.containsMouse ? Theme.c.hover : "transparent"
-                            }
-                            Row {
-                                id: rowCells
-                                spacing: 6
-                                Repeater {
-                                    model: rowItem.modelData
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        width: sec.cell; height: sec.cell
-                                        radius: Theme.look === "android" ? 14 : 8
-                                        color: modelData ? wp.cellColor(modelData.s) : "transparent"
-                                        border.color: modelData && modelData.due ? Theme.c.warning : "transparent"
-                                        border.width: 2
-                                        Column {
-                                            anchors.centerIn: parent
-                                            visible: parent.modelData !== null
-                                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: parent.parent.modelData ? parent.parent.modelData.c : ""; color: (parent.parent.modelData && parent.parent.modelData.s > 0.5) ? Theme.c.accentFg : Theme.c.text; font.pixelSize: Math.round(sec.cell * 0.42); font.family: Theme.type.family }
-                                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: parent.parent.modelData ? parent.parent.modelData.r : ""; color: (parent.parent.modelData && parent.parent.modelData.s > 0.5) ? Theme.c.accentFg : Theme.c.textDim; font.pixelSize: Math.max(10, Math.round(sec.cell * 0.17)); font.family: Theme.type.family }
-                                        }
-                                    }
-                                }
-                            }
-                            MouseArea {
-                                id: rowMa
-                                anchors.fill: rowCells
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: wp.start("row:" + wp.script + ":" + sec.index + ":" + rowItem.index)
-                                ToolTip.visible: containsMouse; ToolTip.delay: 600; ToolTip.text: wp.tr("Practise this row")
-                            }
-                        }
-                    }
-                }
-            }
-
-            // characters that are easily confused
-            Lbl { text: wp.tr("Look-alikes"); bold: true; dim: true }
-            Flow {
-                width: parent.width
-                spacing: 8
-                Repeater {
-                    model: wp.ws.similar || []
-                    delegate: FlatButton {
-                        required property var modelData
-                        required property int index
-                        kind: "plain"; pill: true
-                        text: modelData.chars.join(" ")
-                        font.pixelSize: 18
-                        onClicked: wp.start("group:" + index)
-                    }
-                }
-            }
-
-            // the kanji of the user's own cards
-            Lbl { text: wp.tr("My decks"); bold: true; dim: true }
-            StudySurface {
-                width: parent.width
-                height: kcol.implicitHeight + 28
-                Column {
-                    id: kcol
-                    x: 16; y: 14
-                    width: parent.width - 32
-                    spacing: 10
-                    Lbl {
-                        width: parent.width; wrapMode: Text.Wrap; dim: true
-                        text: (wp.ws.kanji || []).length === 0 ? wp.tr("The kanji of your Study cards show up here.")
-                            : wp.tr("%1 new kanji a day (Preferences > Study), apart from the daily goal.").replace("%1", wp.ws.newPerDay !== undefined ? wp.ws.newPerDay : 5)
-                    }
-                    Flow {
-                        width: parent.width
-                        spacing: 6
-                        Repeater {
-                            model: wp.ws.kanji || []
-                            delegate: Rectangle {
-                                required property var modelData
-                                width: 44; height: 44
-                                radius: 8
-                                color: wp.cellColor(modelData.s)
-                                border.color: modelData.due ? Theme.c.warning : "transparent"
-                                border.width: 2
-                                Text { anchors.centerIn: parent; text: parent.modelData.c; font.pixelSize: 22; font.family: Theme.type.family; color: parent.modelData.s > 0.5 ? Theme.c.accentFg : Theme.c.text }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: wp.start("chars:" + parent.modelData.c) }
-                            }
-                        }
-                    }
-                    FlatButton {
-                        visible: (wp.ws.kanjiNext || 0) > 0
-                        kind: "suggested"
-                        text: wp.tr("Practise %1 kanji").replace("%1", wp.ws.kanjiNext || 0)
-                        onClicked: wp.start("kanji")
-                    }
-                }
-            }
-            Lbl {
-                width: parent.width; wrapMode: Text.Wrap; dim: true; size: 12
-                text: wp.tr("Stroke data: KanjiVG by Ulrich Apel, CC BY-SA 3.0")
-            }
-        }
-    }
-
     // ================= the square =================
+    // the practice covers the page under it (Learn > Characters)
+    Rectangle { anchors.fill: parent; visible: wp.inSession; color: Theme.c.window; MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; onWheel: function(w) { w.accepted = true } } }
     Flickable {
         id: drawView
         anchors.fill: parent

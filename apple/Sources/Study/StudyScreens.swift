@@ -24,10 +24,6 @@ struct StudyDecksScreen: View {
                     AraraSays(mood: decks.contains(where: { $0["new"].int + $0["learn"].int + $0["review"].int > 0 }) ? "wave" : "happy",
                               moment: "study_hello")
                 }
-                // writing practice: hiragana, katakana and kanji drawn stroke by stroke (WritingScreens.swift)
-                Section {
-                    NavigationLink { WritingScreen() } label: { Label(T("Writing"), systemImage: "pencil.and.scribble") }
-                }
                 let g = core.study["game"]
                 if !g.isNull {
                     Section {

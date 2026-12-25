@@ -5,7 +5,7 @@ import Reelhouse 1.0
 
 // The Study mode (flashcards, in the way of Anki): the list of decks with what is due, and the review of a deck.
 // Decks come from Anki packages (.apkg), from AnkiWeb, or are made here. Each card is answered Again / Hard / Good / Easy and comes back later.
-// Pages: decks (home), learn, write (writing practice), add, browse, stats; the review (StudyReview) sits on top of them while a session is open.
+// Pages: decks (home), learn (with the writing practice in Characters), add, browse, stats; the review (StudyReview) sits on top of them while a session is open.
 Item {
     id: pg
     readonly property var st: Core.study
@@ -41,7 +41,7 @@ Item {
         if (v === "stats") Core.cmd({cmd: "study_stats", did: d})
     }
     onVisibleChanged: {
-        if (!visible && view !== "decks" && view !== "learn" && view !== "write" && view !== "talk") go("decks")
+        if (!visible && view !== "decks" && view !== "learn" && view !== "talk") go("decks")
         if (visible) openedAt = Date.now()
     }
     // how long opening the mode took, up to the first frame drawn after it ("[study] opened in N ms" in the debug
@@ -479,8 +479,6 @@ Item {
         onLoaded: opened = true
     }
     LazyView { id: learnPage; shown: !pg.inSession && pg.view === "learn"; sourceComponent: LearnPage { onSwitchTo: function(v) { pg.go(v) } } }
-    // writing practice: hiragana, katakana and kanji drawn stroke by stroke (WritingPage.qml)
-    LazyView { shown: !pg.inSession && pg.view === "write"; sourceComponent: WritingPage {} }
     LazyView { shown: !pg.inSession && pg.view === "add"; sourceComponent: StudyAdd { decks: pg.decks; models: pg.st.models !== undefined ? pg.st.models : []; startDeck: pg.viewDeck; onBack: pg.go("decks") } }
     LazyView { shown: !pg.inSession && pg.view === "browse"; sourceComponent: StudyBrowse { browse: pg.st.browse !== undefined ? pg.st.browse : null; models: pg.st.models !== undefined ? pg.st.models : []; decks: pg.decks; onBack: pg.go("decks") } }
     // time spent studying, with the Pomodoro (StudyTime.qml)

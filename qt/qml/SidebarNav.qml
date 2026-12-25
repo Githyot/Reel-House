@@ -196,13 +196,13 @@ Item {
 
         // the places
         Repeater {
-            model: sb.research ? [] : sb.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}, {id: "write", label: Core.tr(Core.uiLang, "Writing"), icon: "edit"}].concat(sb.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : sb.modal
+            model: sb.research ? [] : sb.study ? [{id: "decks", label: Core.tr(Core.uiLang, "Decks"), icon: "study"}, {id: "learn", label: Core.tr(Core.uiLang, "Learn"), icon: "puzzle"}].concat(sb.talkTab ? [{id: "talk", label: Core.tr(Core.uiLang, "Conversation"), icon: "message"}] : []).concat([{id: "time", label: Core.tr(Core.uiLang, "Time"), icon: "stats"}]) : sb.modal
                 ? [{id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "bookmark"}, {id: "explore", label: Core.tr(Core.uiLang, "Explore"), icon: "compass"}, {id: "history", label: Core.tr(Core.uiLang, "History"), icon: "history"}]
                 : [{id: "discover", label: Core.tr(Core.uiLang, "Discover"), icon: "compass"}, {id: "library", label: Core.tr(Core.uiLang, "Library"), icon: "star"}, {id: "calendar", label: Core.tr(Core.uiLang, "Calendar"), icon: "calendar"}]
             delegate: Rectangle {
                 id: row
                 required property var modelData
-                readonly property bool sel: sb.study ? (sb.studyView === "learn" || sb.studyView === "write" || sb.studyView === "talk" || sb.studyView === "time" ? sb.studyView : "decks") === modelData.id : (sb.modal ? sb.mtab : sb.tab) === modelData.id
+                readonly property bool sel: sb.study ? (sb.studyView === "learn" || sb.studyView === "talk" || sb.studyView === "time" ? sb.studyView : "decks") === modelData.id : (sb.modal ? sb.mtab : sb.tab) === modelData.id
                 width: col.width; height: Theme.spacing.navRowH; radius: Theme.shape.control
                 color: sel ? Theme.c.sidebarSelected : (rowArea.containsMouse ? Theme.c.hover : "transparent")
                 Behavior on color { ColorAnimation { duration: Theme.motion.fast } }
