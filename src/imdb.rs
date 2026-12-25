@@ -177,9 +177,12 @@ fn clean(s: &str) -> String {
     let s = s.replace("<br/>", "\n").replace("<br />", "\n").replace("<br>", "\n");
     let mut out = String::with_capacity(s.len());
     let mut in_tag = false;
-    for c in s.chars() {
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
-            '<' => in_tag = true,
+            // only a real tag ("<p", "</b", "<!--"): "<3" or "a < b" in a review is text, and taking it for a tag
+            // dropped the rest of the review up to the next ">"
+            '<' if !in_tag && chars.peek().is_some_and(|n| n.is_ascii_alphabetic() || *n == '/' || *n == '!') => in_tag = true,
             '>' if in_tag => in_tag = false,
             _ if !in_tag => out.push(c),
             _ => {}
@@ -230,6 +233,11 @@ mod tests {
     fn says_why_when_nothing_answers() {
         let h = Fake::new().route("POST https://caching.graphql.imdb.com/", 403, "{}").route("GET https://www.imdb.com", 503, "");
         assert!(reviews(&h, "tt1").unwrap_err().contains("403"));
+    }
+
+    #[test]
+    fn a_less_than_sign_is_text() {
+        assert_eq!(clean("I <3 this.<br/>Also 2 < 5 and <b>bold</b> &amp; more."), "I <3 this.\nAlso 2 < 5 and bold & more.");
     }
 
     #[test]
