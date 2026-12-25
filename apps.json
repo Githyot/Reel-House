@@ -1,0 +1,49 @@
+{
+  "name": "ReelHouse",
+  "identifier": "org.reelhouse.source",
+  "subtitle": "O app do iPhone do ReelHouse",
+  "description": "Veja séries, filmes, anime, mangá e novels enquanto estuda o idioma que você escolher, com a Arara acompanhando. Sem fontes pré-instaladas: você adiciona as suas extensões.",
+  "iconURL": "https://raw.githubusercontent.com/Githyot/Reel-House/main/apple/Assets.xcassets/AppIcon.appiconset/reelhouse-ios-1024.png",
+  "website": "https://github.com/Githyot/Reel-House",
+  "tintColor": "E8A33D",
+  "featuredApps": [
+    "org.reelhouse.app"
+  ],
+  "apps": [
+    {
+      "name": "ReelHouse",
+      "bundleIdentifier": "org.reelhouse.app",
+      "developerName": "Githyot",
+      "subtitle": "Assistir e ler estudando",
+      "localizedDescription": "Veja séries, filmes, anime, mangá e novels enquanto estuda o idioma que você escolher, com a Arara acompanhando. Sem fontes pré-instaladas: você adiciona as suas extensões.",
+      "iconURL": "https://raw.githubusercontent.com/Githyot/Reel-House/main/apple/Assets.xcassets/AppIcon.appiconset/reelhouse-ios-1024.png",
+      "tintColor": "E8A33D",
+      "category": "entertainment",
+      "screenshots": [],
+      "versions": [
+        {
+          "version": "1.0.201",
+          "buildVersion": "201",
+          "date": "2026-12-25T23:58:28Z",
+          "localizedDescription": "Build automática da main (commit 13cea8b).",
+          "downloadURL": "https://github.com/Githyot/Reel-House/releases/download/ios-latest/ReelHouse.ipa",
+          "size": 129141195,
+          "minOSVersion": "18.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSMicrophoneUsageDescription": "Conversation practice records what you say to transcribe it.",
+          "NSPhotoLibraryUsageDescription": "To pick a picture as a cover."
+        }
+      },
+      "version": "1.0.201",
+      "versionDate": "2026-12-25T23:58:28Z",
+      "versionDescription": "Build automática da main (commit 13cea8b).",
+      "downloadURL": "https://github.com/Githyot/Reel-House/releases/download/ios-latest/ReelHouse.ipa",
+      "size": 129141195
+    }
+  ],
+  "news": []
+}
