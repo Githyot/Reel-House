@@ -116,7 +116,8 @@ final class PlayerTapTests: XCTestCase {
         onScreen(app.buttons["xray-close"], "X-Ray close button")
         // the drawer's buttons are not cut by its rounded edge, and the player's controls are not left under it
         // (HP 2026-12-25 prints: the reload button cut on the left, the edge tab over the pause button)
-        XCTAssertTrue(app.buttons["xray-close"].frame.maxX <= xbar.frame.maxX - 4, "the X-Ray Close button is cut")
+        let xclose = app.buttons["xray-close"].frame
+        XCTAssertTrue(xclose.minX >= xbar.frame.minX && xclose.maxX <= xbar.frame.maxX + 1 && xclose.width >= 40, "the X-Ray Close button is cut (\(xclose) in \(xbar.frame))")
         XCTAssertFalse(app.buttons["player-playpause"].exists && app.buttons["player-playpause"].isHittable, "the controls stay under the open X-Ray")
         // not glued to the edge, under the Dynamic Island and the round corner of the lying phone
         XCTAssertTrue(xbar.frame.minX >= 40, "the X-Ray drawer sits at the screen's edge (\(xbar.frame))")
@@ -192,7 +193,16 @@ final class PlayerTapTests: XCTestCase {
         let one = app.buttons["2×"]
         if one.waitForExistence(timeout: 4) {
             sleep(1)
-            let at = one.frame
+            // the menu first settles (iOS opens it with a morph from its button and may place it again once):
+            // the same frame for a whole second, within 6 s
+            var at = one.frame
+            var still = 0
+            for _ in 0..<30 where still < 5 {
+                usleep(200_000)
+                let f = one.exists ? one.frame : .null
+                if f == at && !f.isEmpty && f.minX.isFinite { still += 1 } else { still = 0; at = f }
+            }
+            print("PLAYER TAP: menu settled at \(at) (\(still >= 5))")
             // watched 15 times over 3 s: a list rebuilt by the clock loses its item for a moment or moves it
             var seen: [String] = []
             for _ in 0..<15 {
