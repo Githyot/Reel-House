@@ -522,18 +522,19 @@ fn view_extras(st: &reelhouse::manga::State, series_id: &str, chapters: &[reelho
     let prog = st.progress.get(series_id).cloned();
     let read_ids: Vec<String> = prog.as_ref().map(|p| p.read.clone()).unwrap_or_default();
     let at = |id: &str| chapters.iter().position(|c| c.id == id);
-    let cur_idx = prog.as_ref().and_then(|p| if p.chapter.is_empty() { None } else { at(&p.chapter) }).or_else(|| read_ids.iter().filter_map(|r| at(r)).max());
+    let cur_idx = prog.as_ref().and_then(|p| if p.chapter.is_empty() || !reelhouse::manga::started(p) { None } else { at(&p.chapter) }).or_else(|| read_ids.iter().filter_map(|r| at(r)).max());
     let in_lib = st.in_library(series_id);
     for (i, row) in rows.iter_mut().enumerate() {
         let ch = &chapters[i];
         let read = read_ids.contains(&ch.id);
-        let current = prog.as_ref().map(|p| p.chapter == ch.id && !read).unwrap_or(false);
+        // only a chapter really under way is marked (one opened and left on page 1 is not)
+        let current = prog.as_ref().map(|p| p.chapter == ch.id && !read && reelhouse::manga::started(p)).unwrap_or(false);
         row.set("current", Json::Bool(current));
         row.set("page", n(if current { prog.as_ref().map(|p| p.page as f64 + 1.0).unwrap_or(0.0) } else { 0.0 }));
         row.set("new", Json::Bool(in_lib && !read && cur_idx.map(|c| i > c).unwrap_or(false)));
     }
     let next = reelhouse::manga::next_to_read(chapters, prog.as_ref()).map(|c| c.id.clone()).unwrap_or_default();
-    let started = prog.as_ref().map(|p| !p.read.is_empty() || !p.chapter.is_empty()).unwrap_or(false);
+    let started = prog.as_ref().map(reelhouse::manga::started).unwrap_or(false);
     let unread = chapters.iter().filter(|c| !read_ids.contains(&c.id)).count();
     let last = chapters.last().map(|c| c.published.chars().take(10).collect::<String>()).unwrap_or_default();
     (rows, vec![("next", s(&next)), ("started", Json::Bool(started)), ("unread", n(unread as f64)), ("lastUpdate", s(&last))])

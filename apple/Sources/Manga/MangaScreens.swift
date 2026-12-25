@@ -715,11 +715,14 @@ struct SeriesScreen: View {
             Button(T("Cancel"), role: .cancel) { chapterTitle = "" }
         }
         .safeAreaInset(edge: .bottom) {
-            let cur = chapters.first { $0["current"].bool } ?? chapters.last { !$0["read"].bool } ?? chapters.last
+            // the core picks it (same as the Qt app): never read = chapter 1; started = where it stopped, or the next one
+            // (HP 2026-12-25: it opened the newest chapter, the chapters come oldest first)
+            let next = v["next"].str
+            let cur = chapters.first { !next.isEmpty && $0["id"].str == next } ?? chapters.first { !$0["read"].bool } ?? chapters.first
             if let cur {
                 VStack(spacing: 0) {
                     Divider()
-                    PrimaryButton(title: (chapters.contains { $0["read"].bool } ? T("Continue") : T("Read")) + "  ·  " + (cur["label"].text ?? cur["title"].str),
+                    PrimaryButton(title: (v["started"].bool ? T("Continue") : T("Read")) + "  ·  " + (cur["label"].text ?? cur["title"].str),
                                   systemImage: "book.fill") {
                         core.cmd(["cmd": shelf.cmd("read"), "id": cur["id"].str])
                     }
