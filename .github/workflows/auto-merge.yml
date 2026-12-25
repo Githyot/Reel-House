@@ -1,9 +1,15 @@
 # Merges the finished, green PRs into main by itself and starts one iPhone build for the batch (HP, 2026-12-25).
 # The rules live in .github/scripts/automerge.sh. Put the label "segurar" on a PR to keep it out.
+# GitHub's cron is best effort (it skipped hours on 2026-12-25), so PR activity also starts it, and a run keeps
+# watching every 10 min while some PR is still on its way (quiet period, build running), up to about 5 h.
 name: Auto-merge PRs
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
+  # pull_request_target runs this file from main with main's script: the PR's own code is never checked out here.
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    branches: [main]
   workflow_run:
     workflows: ["Build iOS (Swift)"]
     types: [completed]
@@ -20,20 +26,30 @@ permissions:
   actions: write
   checks: read
   statuses: read
+# One at a time; a new event waits (it is not lost) and the running watch already sees every PR.
 concurrency:
   group: auto-merge
   cancel-in-progress: false
 jobs:
   merge:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 320
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           sparse-checkout: .github/scripts
-      - name: Merge the ready PRs and start the iPhone build
+      - name: Merge the ready PRs and start the iPhone build (watching while some PR is on its way)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DRY_RUN: ${{ inputs.dry_run || '0' }}
-        run: bash .github/scripts/automerge.sh
+          WAITING_FILE: ${{ runner.temp }}/waiting
+        run: |
+          for round in $(seq 1 30); do
+            : >"$WAITING_FILE"
+            bash .github/scripts/automerge.sh
+            if [ ! -s "$WAITING_FILE" ] || [ "$DRY_RUN" = 1 ]; then echo "nothing on its way, done"; break; fi
+            echo "round $round: waiting on $(sort -u "$WAITING_FILE" | tr '\n' ' ')- next look in 10 min"
+            sleep 600
+          done

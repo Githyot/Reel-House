@@ -24,6 +24,9 @@ HOLD_LABEL="${HOLD_LABEL:-segurar}"
 FOOTER=$'\n\n_Rotina automática de merge (`.github/workflows/auto-merge.yml`)._'
 
 say() { echo "[automerge] $*" >&2; }
+# Something will be ready later (quiet period, checks running, re-run started): the workflow comes back for it.
+WAITING_FILE="${WAITING_FILE:-}"
+waiting() { [ -n "$WAITING_FILE" ] && echo "$1" >>"$WAITING_FILE"; return 0; }
 run() { if [ "$DRY_RUN" = 1 ]; then say "DRY: $*"; else "$@"; fi; }
 
 # Comment once per (PR, commit, kind): a hidden marker in the body says it was already said.
@@ -98,7 +101,7 @@ while IFS=$'\t' read -r pr sha ref draft labels; do
 
   committed=$(gh api "repos/$REPO/commits/$sha" --jq '.commit.committer.date')
   age_min=$(( (now - $(date -u -d "$committed" +%s)) / 60 ))
-  if [ "$age_min" -lt "$QUIET_MIN" ]; then say "#$pr: last commit ${age_min} min ago, waiting"; continue; fi
+  if [ "$age_min" -lt "$QUIET_MIN" ]; then say "#$pr: last commit ${age_min} min ago, waiting"; waiting "$pr"; continue; fi
 
   # Folded into another open PR: that one is merged instead, and this one is closed afterwards.
   joint=$(covered_by "$pr" "$sha")
@@ -106,10 +109,10 @@ while IFS=$'\t' read -r pr sha ref draft labels; do
 
   state=$(checks_state "$sha")
   case "$state" in
-    pending) say "#$pr: checks still running"; continue ;;
+    pending) say "#$pr: checks still running"; waiting "$pr"; continue ;;
     cancelled)
       # GitHub cancels Mac jobs when the queue is full: run the cancelled jobs again instead of calling it a failure.
-      if [ "$reruns" -ge "$MAX_RERUNS" ]; then say "#$pr: a check was cancelled; re-run on a later run"; continue; fi
+      if [ "$reruns" -ge "$MAX_RERUNS" ]; then say "#$pr: a check was cancelled; re-run on a later run"; waiting "$pr"; continue; fi
       reruns=$((reruns + 1))
       say "#$pr: a check was cancelled, running it again"
       for id in $(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '.check_runs[]
@@ -117,6 +120,7 @@ while IFS=$'\t' read -r pr sha ref draft labels; do
                     | capture("/actions/runs/(?<id>[0-9]+)").id' | sort -u); do
         run gh api -X POST "repos/$REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null || true
       done
+      waiting "$pr"
       continue ;;
     fail:*)
       say "#$pr: checks failed (${state#fail:})"
@@ -130,7 +134,7 @@ while IFS=$'\t' read -r pr sha ref draft labels; do
     comment_once "$pr" "$sha" conflict "Este PR está pronto, mas tem conflito com a \`main\`. Traga a \`main\` para o ramo \`$ref\`, resolva o conflito e faça push; a rotina mescla sozinha depois."
     continue
   fi
-  [ "$m" = null ] && { say "#$pr: GitHub has not computed mergeability yet"; continue; }
+  [ "$m" = null ] && { say "#$pr: GitHub has not computed mergeability yet"; waiting "$pr"; continue; }
 
   if [ "$draft" = true ]; then run gh pr ready "$pr" --repo "$REPO"; fi
   say "#$pr: merging $sha"
@@ -139,6 +143,7 @@ while IFS=$'\t' read -r pr sha ref draft labels; do
     comment_once "$pr" "$sha" merged "Mesclado na \`main\` automaticamente (build verde, sem conflito). O .ipa novo sai no link fixo https://github.com/$REPO/releases/download/ios-latest/ReelHouse.ipa quando a build do iPhone na \`main\` terminar."
   else
     say "#$pr: merge refused (main moved or a conflict appeared), next run tries again"
+    waiting "$pr"
   fi
 done <<<"$prs"
 
