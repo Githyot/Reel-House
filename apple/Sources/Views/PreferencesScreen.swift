@@ -238,7 +238,8 @@ struct ReadingPrefs: View {
                 SwitchRow(title: T("Data saver"), subtitle: T("Smaller pictures of the pages, when the source has them"),
                           path: "general.manga_saver", on: g["manga_saver"].bool)
                 SwitchRow(title: T("Read the text as the pages appear"), path: "general.reader_ocr", on: g["reader_ocr"].bool)
-                SwitchRow(title: T("Show adult content"), path: "general.show_nsfw", on: g["show_nsfw"].bool)
+                SwitchRow(title: T("Show adult content"), path: "general.show_nsfw", on: g["show_nsfw"].bool && !g["block_adult"].bool)
+                    .disabled(g["block_adult"].bool)
                 SwitchRow(title: T("Tap the page sides to turn pages"), path: "general.reader_taps", on: g["reader_taps"].isNull || g["reader_taps"].bool)
             }
             Section {
@@ -368,6 +369,14 @@ struct NetworkPrefs: View {
             Section {
                 Toggle(T("Offline mode"), isOn: Binding(get: { core.g["offline_mode"].bool },
                                                          set: { on in core.cmd(["cmd": "offline_mode", "on": on]) { _ in Core.shared.refresh(["prefs"]) } }))
+            }
+            // age ratings (core controller_age.rs): titles rated 18 and adult sources hidden and refused, as in Qt
+            Section {
+                SwitchRow(title: T("Block content rated 18+"),
+                          subtitle: T("Adult videos, manga and novels and the sources for adults stop showing in lists, searches and the library, and do not load"),
+                          path: "general.block_adult", on: core.g["block_adult"].bool)
+            } header: { Text(T("Age rating")) } footer: {
+                Text(T("Titles show their rating the Brazilian way (L, 10, 12, 14, 16, 18) on the title page; covers of adult titles carry the 18 badge"))
             }
             // IP protection (Qt's Preferences > Privacy): WARP for free, your own WireGuard file, a proxy, or Tor.
             Section {

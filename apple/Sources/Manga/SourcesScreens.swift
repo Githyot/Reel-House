@@ -53,7 +53,7 @@ struct SourcesManagerScreen: View {
 
     @ViewBuilder private var extensions: some View {
         let sw = core.prefs["extra"]["suwayomi"]
-        let nsfw = core.g["show_nsfw"].bool
+        let nsfw = core.g["show_nsfw"].bool && !core.g["block_adult"].bool
         let all = sw["exts"].arr.filter { (nsfw || !$0["nsfw"].bool) && matches($0) }
         let installed = all.filter { $0["installed"].bool }
         let rest = all.filter { !$0["installed"].bool }

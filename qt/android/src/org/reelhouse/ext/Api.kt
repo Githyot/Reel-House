@@ -77,7 +77,7 @@ internal class Api(private val loader: ExtensionLoader, private val port: Int) {
                 JsonObject(emptyMap())
             }
             "sources" -> buildJsonObject {
-                put("sources", JsonArray(loader.all.flatMap { ext -> ext.sources.map { srcJson(it, ext.pkg) } }))
+                put("sources", JsonArray(loader.all.flatMap { ext -> ext.sources.map { srcJson(it, ext.pkg, ext.nsfw) } }))
             }
             "popular" -> pageJson(source, call { catalogue.getPopularManga(page) })
             "latest" -> {
@@ -182,15 +182,16 @@ internal class Api(private val loader: ExtensionLoader, private val port: Int) {
         put("code", ext.versionCode)
         put("lang", ext.lang)
         put("nsfw", ext.nsfw)
-        put("sources", JsonArray(ext.sources.map { srcJson(it, ext.pkg) }))
+        put("sources", JsonArray(ext.sources.map { srcJson(it, ext.pkg, ext.nsfw) }))
     }
 
-    private fun srcJson(source: Source, pkg: String) = buildJsonObject {
+    private fun srcJson(source: Source, pkg: String, nsfw: Boolean = false) = buildJsonObject {
         put("id", source.id.toString())
         put("name", source.name)
         put("lang", source.lang)
         put("supportsLatest", source.supportsLatest)
         put("pkg", pkg)
+        put("nsfw", nsfw)
     }
 
     private fun pageJson(source: Source, page: MangasPage) = buildJsonObject {

@@ -97,10 +97,22 @@ struct DetailScreen: View {
     private var facts: some View {
         let parts = [meta["releaseInfo"].str, meta["runtime"].str, meta["rating"].text.map { "★ " + $0 } ?? ""].filter { !$0.isEmpty }
         return VStack(alignment: .leading, spacing: 4) {
-            if !parts.isEmpty {
-                Text(parts.joined(separator: "  ·  "))
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
+            if !parts.isEmpty || !meta["age"].isNull {
+                HStack(spacing: 8) {
+                    // the age rating (Brazilian ClassInd band) from MyAnimeList, TMDB, IMDb or the genres
+                    AgeBadge(age: meta["age"], size: 24)
+                    if !parts.isEmpty {
+                        Text(parts.joined(separator: "  ·  "))
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            // rated 18 while Preferences block adult content: nothing of it plays
+            if meta["blocked"].bool {
+                Label(T("Content rated 18+ is blocked in Preferences"), systemImage: "hand.raised.fill")
+                    .font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }
             let t = d["times"]

@@ -48,6 +48,8 @@ pub use controller_update::{UpdateDone, UpdateLive};
 mod controller_dl;
 #[path = "controller_mal.rs"]
 mod controller_mal;
+#[path = "controller_age.rs"]
+pub mod controller_age;
 #[path = "controller_karaoke.rs"]
 mod controller_karaoke;
 #[path = "controller_pages.rs"]
@@ -723,6 +725,8 @@ pub struct Core {
     checking_new: bool,
     card_gen: u64,
     mal_cache: Arc<Mutex<HashMap<u64, MalBundle>>>,
+    /// Age ratings learned per title (videos, manga, novels), for the 18 badge on covers and the "block 18+" setting.
+    pub ages: crate::agerating::Store,
     mal_cancel: Arc<AtomicBool>,
     /// The login in progress: PKCE verifier and state.
     mal_pending: Option<(String, String)>,
@@ -1830,6 +1834,7 @@ impl Core {
             checking_new: false,
             card_gen: 0,
             mal_cache: Arc::new(Mutex::new(HashMap::new())),
+            ages: crate::agerating::Store::load(data_dir2.join("age-ratings.json")),
             mal_cancel: Arc::new(AtomicBool::new(false)),
             mal_pending: None,
             translating: None,
@@ -2259,7 +2264,7 @@ impl Core {
                 }
             });
         }
-        if is_movie {
+        if is_movie && !self.detail_blocked() {
             self.request_streams(&kind, &id, "", false);
         }
         self.events.push(Event::Detail);
@@ -2321,6 +2326,16 @@ impl Core {
     pub fn request_streams(&mut self, kind: &str, id: &str, label: &str, autoplay: bool) {
         self.stream_gen += 1;
         let gen = self.stream_gen;
+        // a title rated 18 does not load while the setting blocks it
+        let genres = self.detail.as_ref().filter(|d| id.starts_with(&d.meta.id) || d.meta.id.starts_with(id)).map(|d| d.meta.genres.clone()).unwrap_or_default();
+        if self.is_blocked(id, &genres) {
+            if let Some(d) = self.detail.as_mut() {
+                d.streams = None;
+            }
+            self.toast(controller_age::BLOCKED);
+            self.events.push(Event::Streams);
+            return;
+        }
         if let Some(d) = self.detail.as_mut() {
             d.autoplay = autoplay;
             d.streams = Some(StreamsState { kind: kind.to_string(), key: id.to_string(), label: label.to_string(), loading: true, list: vec![], errors: vec![] });
@@ -2860,8 +2875,11 @@ impl Core {
         self.events.push(Event::Detail);
         self.refresh_external_watched();
         self.start_mal_lookup();
+        self.learn_detail_age();
         if let Some((kind, id)) = request {
-            self.request_streams(&kind, &id, "", false);
+            if !self.detail_blocked() {
+                self.request_streams(&kind, &id, "", false);
+            }
         }
     }
 

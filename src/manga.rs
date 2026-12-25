@@ -106,7 +106,16 @@ pub fn parse_series(d: &Json) -> Option<Series> {
         description: pick_text(a.get("description")),
         status: a.get("status").str(),
         year: a.get("year").as_i64(),
-        tags: a.get("tags").items().iter().map(|t| pick_text(t.path("attributes.name"))).filter(|t| !t.is_empty()).collect(),
+        // MangaDex's content rating joins the tags when it is for adults, so the 18 badge and the block see it.
+        tags: {
+            let mut v: Vec<String> = a.get("tags").items().iter().map(|t| pick_text(t.path("attributes.name"))).filter(|t| !t.is_empty()).collect();
+            match a.get("contentRating").str().as_str() {
+                "erotica" => v.push("Erotica".into()),
+                "pornographic" => v.push("Pornographic".into()),
+                _ => {}
+            }
+            v
+        },
         authors,
         mal_id: a.path("links.mal").str().parse().ok(),
         categories: vec![],

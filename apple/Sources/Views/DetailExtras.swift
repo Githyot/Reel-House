@@ -290,7 +290,7 @@ private struct MalCard: View {
         }
         .padding(14)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
-        .sheet(isPresented: $info) { MalInfoSheet(i: i).glassSheet([.medium, .large]) }
+        .sheet(isPresented: $info) { MalInfoSheet(i: i, age: core.detail["meta"]["age"], cert: mal["cert"].str).glassSheet([.medium, .large]) }
     }
 
     private func row(_ k: String, _ v: String) -> some View {
@@ -307,6 +307,15 @@ private struct MalCard: View {
 
 private struct MalInfoSheet: View {
     let i: JSON
+    var age: JSON = .null
+    var cert: String = ""
+    /// "16 anos · R", "Livre (L)", else the text of the page
+    private var ageText: String {
+        guard let label = age["label"].text else { return i["rating"].text ?? cert }
+        let band = label == "L" ? T("All ages") + " (L)" : label + " " + T("years")
+        let raw = age["raw"].str
+        return raw.isEmpty || raw == label ? band : band + "  ·  " + raw
+    }
     var body: some View {
         NavigationStack {
             List {
@@ -321,7 +330,7 @@ private struct MalInfoSheet: View {
                     fact(T("Aired"), i["aired"].str)
                     fact(T("Studios"), i["studios"].arr.map { $0["name"].str }.joined(separator: ", "))
                     fact(T("Source"), i["source"].str)
-                    fact(T("Rating"), i["rating"].str)
+                    fact(T("Age rating"), ageText)
                 }
                 if let syn = i["synopsis"].text { Section(T("Synopsis")) { Text(syn).font(.footnote) } }
                 if let bg = i["background"].text { Section(T("Background")) { Text(bg).font(.footnote) } }

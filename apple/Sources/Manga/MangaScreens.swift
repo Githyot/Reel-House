@@ -49,6 +49,10 @@ struct CoverCard: View {
                             .background(Color.accentColor, in: Capsule()).padding(6)
                     }
                 }
+                // 18 (adult content): the Brazilian rating square in the top left corner
+                .overlay(alignment: .topLeading) {
+                    if s.json["age"]["adult"].bool { AgeBadge(age: s.json["age"], size: 22).padding(6) }
+                }
             Text(s.title)
                 .font(.footnote.weight(.semibold))
                 .lineLimit(2)
@@ -628,9 +632,17 @@ struct SeriesScreen: View {
                             Label(last, systemImage: "calendar.badge.clock").font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary).lineLimit(2)
                         }
+                        // the age rating (genres, MangaDex, an adult source)
+                        AgeBadge(age: s["age"], size: 26)
                     }
                 }
                 .listRowInsets(EdgeInsets(top: 12, leading: Grid.margin, bottom: 12, trailing: Grid.margin))
+                // rated 18 while Preferences block adult content: its chapters do not open
+                if s["blocked"].bool {
+                    Label(T("Content rated 18+ is blocked in Preferences"), systemImage: "hand.raised.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let d = s["description"].text {
                     Text(d).font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(moreText ? nil : 4)

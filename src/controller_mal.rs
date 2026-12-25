@@ -17,6 +17,8 @@ pub enum MalPart {
     Source(String),
     /// User reviews from IMDb and the link to all of them.
     Imdb(Vec<Review>, String),
+    /// IMDb's age certificate of the title.
+    Cert(String),
     Error(String),
     Done,
 }
@@ -171,6 +173,9 @@ impl Core {
                     }
                 };
                 send(tx, Msg::Mal(gen, MalPart::Imdb(v, crate::imdb::reviews_url(&tt))));
+                if let Some(c) = crate::imdb::certificate(&*http, &tt) {
+                    send(tx, Msg::Mal(gen, MalPart::Cert(c)));
+                }
             });
         }
         self.spawn(move |tx, http| {
@@ -337,6 +342,7 @@ impl Core {
 
     pub(super) fn on_mal(&mut self, gen: u64, part: MalPart) {
         let mut found_id = false;
+        let mut age = false;
         {
             let Some(d) = self.detail.as_mut().filter(|d| d.gen == gen) else { return };
             match part {
@@ -348,7 +354,14 @@ impl Core {
                     d.mal.id = Some(i);
                     found_id = true;
                 }
-                MalPart::Info(i) => d.mal.info = Some(i),
+                MalPart::Info(i) => {
+                    d.mal.info = Some(i);
+                    age = true;
+                }
+                MalPart::Cert(c) => {
+                    d.mal.cert = c;
+                    age = true;
+                }
                 MalPart::Recs(v) => d.mal.recs = v,
                 MalPart::Reviews(v) => d.mal.reviews = v,
                 MalPart::Characters(v) => d.mal.characters = v,
@@ -369,6 +382,9 @@ impl Core {
         }
         if found_id {
             self.refresh_external_watched();
+        }
+        if age {
+            self.learn_detail_age();
         }
         self.events.push(Event::Mal);
     }

@@ -142,7 +142,7 @@ pub struct Full {
 
 pub fn full(http: &dyn Http, mal_id: u64) -> Result<Full, String> {
     let q = format!(
-        "query($id:Int){{Media(idMal:$id,type:ANIME){{idMal siteUrl title{{romaji english native}} synonyms coverImage{{extraLarge large}} trailer{{id site}} format source episodes status duration season seasonYear averageScore popularity favourites description(asHtml:false) startDate{{year month day}} endDate{{year month day}} genres tags{{name rank isMediaSpoiler}} studios{{edges{{isMain node{{name isAnimationStudio}}}}}} rankings{{rank type allTime}} externalLinks{{site url type}} relations{{edges{{relationType node{{idMal title{{romaji english}} type}}}}}} characters(sort:[ROLE,RELEVANCE],perPage:16){{edges{{role node{{id name{{full}} image{{large}}}} voiceActors(language:JAPANESE){{name{{full}} image{{large}}}}}}}} staff(perPage:14){{edges{{role node{{name{{full}} image{{large}}}}}}}} recommendations(perPage:16,sort:RATING_DESC){{nodes{{rating mediaRecommendation{{{}}}}}}} reviews(perPage:8,sort:RATING_DESC){{nodes{{summary body(asHtml:false) score ratingAmount rating user{{name avatar{{large}}}} createdAt siteUrl}}}}}}}}",
+        "query($id:Int){{Media(idMal:$id,type:ANIME){{idMal siteUrl title{{romaji english native}} synonyms coverImage{{extraLarge large}} trailer{{id site}} format source episodes status duration season seasonYear isAdult averageScore popularity favourites description(asHtml:false) startDate{{year month day}} endDate{{year month day}} genres tags{{name rank isMediaSpoiler}} studios{{edges{{isMain node{{name isAnimationStudio}}}}}} rankings{{rank type allTime}} externalLinks{{site url type}} relations{{edges{{relationType node{{idMal title{{romaji english}} type}}}}}} characters(sort:[ROLE,RELEVANCE],perPage:16){{edges{{role node{{id name{{full}} image{{large}}}} voiceActors(language:JAPANESE){{name{{full}} image{{large}}}}}}}} staff(perPage:14){{edges{{role node{{name{{full}} image{{large}}}}}}}} recommendations(perPage:16,sort:RATING_DESC){{nodes{{rating mediaRecommendation{{{}}}}}}} reviews(perPage:8,sort:RATING_DESC){{nodes{{summary body(asHtml:false) score ratingAmount rating user{{name avatar{{large}}}} createdAt siteUrl}}}}}}}}",
         CARD
     );
     let j = query(http, &q, vec![("id", Json::Num(mal_id as f64))])?;
@@ -287,7 +287,8 @@ pub fn parse_full(m: &Json, mal_id: u64) -> Full {
         premiered: if season.is_empty() { String::new() } else { format!("{}{}", pretty(&season), year.map(|y| format!(" {}", y)).unwrap_or_default()) },
         broadcast: String::new(),
         duration: m.get("duration").as_u64().map(|d| format!("{} min per ep", d)).unwrap_or_default(),
-        rating: String::new(),
+        // AniList has no certificate, only whether the title is for adults.
+        rating: if m.get("isAdult").as_bool().unwrap_or(false) { "Rx - Hentai".into() } else { String::new() },
         score: m.get("averageScore").as_f64().unwrap_or(0.0) / 10.0,
         scored_by: 0,
         rank: rank_of("RATED"),

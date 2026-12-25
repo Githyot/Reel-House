@@ -515,6 +515,10 @@ impl Core {
 
     pub(super) fn on_novel_view(&mut self, gen: u64, r: Result<(Series, Vec<Chapter>), String>) {
         let store = self.text_cache();
+        if let (Ok((s, _)), true) = (r.as_ref(), self.novel_view.as_ref().map(|v| v.gen == gen).unwrap_or(false)) {
+            let (id, tags) = (s.id.clone(), s.tags.clone());
+            self.learn_series_age(&id, &tags);
+        }
         let Some(v) = self.novel_view.as_mut().filter(|v| v.gen == gen) else { return };
         v.loading = false;
         v.refreshing = false;
@@ -608,6 +612,10 @@ impl Core {
 
     pub fn novel_read(&mut self, chapter: Chapter) {
         let Some(series) = self.novel_view.as_ref().map(|v| v.series.clone()) else { return };
+        if self.is_blocked(&series.id, &series.tags) {
+            self.toast(super::controller_age::BLOCKED);
+            return;
+        }
         self.novel_gen += 1;
         let gen = self.novel_gen;
         // translations asked for by the chapter that was left are dropped

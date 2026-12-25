@@ -9,6 +9,10 @@ Item {
     readonly property var meta: d.meta !== undefined ? d.meta : ({})
     readonly property var mal: d.mal !== undefined ? d.mal : ({})
     readonly property var info: mal.info ? mal.info : null
+    // the age rating of the title (core: Brazilian band + the text of the source), else the raw text of the page
+    readonly property var age: d.meta && d.meta.age ? d.meta.age : null
+    readonly property string ageText: age ? ((age.label === "L" ? Core.tr(Core.uiLang, "All ages") + " (L)" : age.label + " " + Core.tr(Core.uiLang, "years")) + (age.raw && age.raw !== age.label ? "  ·  " + age.raw : ""))
+                                          : (info && info.rating ? info.rating : (mal.cert || ""))
     readonly property bool tmdb: !!info && info.provider === "tmdb"
     function fmtNum(n) { return Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") }
     function names(v) { return (v || []).map(function(x) { return x.name }).join(", ") }
@@ -193,7 +197,7 @@ Item {
                     width: parent.width
                     rows: page.info ? [["Type", page.info.kind], ["Episodes", page.info.episodes ? "" + page.info.episodes : ""], ["Status", page.info.status], ["Aired", page.info.aired], ["Premiered", page.info.premiered], ["Broadcast", page.info.broadcast],
                         [page.tmdb ? "Production" : "Studios", page.names(page.info.studios)], ["Producers", page.names(page.info.producers)], [page.tmdb ? "Networks" : "Licensors", page.names(page.info.licensors)],
-                        ["Source", page.info.source], ["Duration", page.info.duration], ["Rating", page.info.rating]].concat(page.arr(page.info.facts)) : []
+                        ["Source", page.info.source], ["Duration", page.info.duration], ["Age rating", page.ageText]].concat(page.arr(page.info.facts)) : []
                 }
             }
             SectionCard {
