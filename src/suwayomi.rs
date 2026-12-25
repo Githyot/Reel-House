@@ -467,6 +467,18 @@ mod tests {
     use crate::http::fake::Fake;
 
     #[test]
+    fn local_covers_follow_the_new_port() {
+        let srv = Server::local_host(5555, vec![], std::path::PathBuf::new());
+        // the extension host's covers (Android, iPhone) and Suwayomi's, saved while the server had another port
+        assert_eq!(rebase(&srv, "http://127.0.0.1:41234/image?source=7&url=https%3A%2F%2Fc%2F1.jpg"), "http://127.0.0.1:5555/image?source=7&url=https%3A%2F%2Fc%2F1.jpg");
+        assert_eq!(rebase(&srv, "http://localhost:4567/api/v1/manga/3/thumbnail"), "http://127.0.0.1:5555/api/v1/manga/3/thumbnail");
+        // other addresses stay as they are
+        assert_eq!(rebase(&srv, "https://uploads.mangadex.org/covers/a/b.jpg"), "https://uploads.mangadex.org/covers/a/b.jpg");
+        assert_eq!(rebase(&srv, "http://127.0.0.1:8765/other"), "http://127.0.0.1:8765/other");
+        assert_eq!(rebase(&srv, ""), "");
+    }
+
+    #[test]
     fn repository_addresses() {
         assert_eq!(normalize_repo("github.com/example-user/extensions").unwrap(), "https://github.com/example-user/extensions/tree/repo");
         assert_eq!(normalize_repo(" https://github.com/a/b/tree/main/ ").unwrap(), "https://github.com/a/b/tree/main");

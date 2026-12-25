@@ -482,17 +482,11 @@ fn chapter_json(c: &Core, series: &str, ch: &reelhouse::manga::Chapter) -> Json 
 
 /// Library (with the count of chapters not read), categories and history of a shelf (Images and Text modes share it).
 /// The manga server of the app listens on a new port at every start, so a cover saved with the old address is pointed at the current one.
+/// Both kinds of local covers: Suwayomi's (`/api/...`) and those of the extension host of Android and the iPhone
+/// (`/image?...`); before, only the first was moved, and on the iPhone every cover of the library went grey after the app
+/// was opened again (HP, 2026-12-25).
 fn local_cover(srv: &reelhouse::suwayomi::Server, cover: &str) -> String {
-    for pre in ["http://127.0.0.1:", "http://localhost:"] {
-        if let Some(rest) = cover.strip_prefix(pre) {
-            if let Some(i) = rest.find('/') {
-                if rest[i..].starts_with("/api/") {
-                    return srv.url(&rest[i..]);
-                }
-            }
-        }
-    }
-    cover.to_string()
+    reelhouse::suwayomi::rebase(srv, cover)
 }
 
 fn shelf_json(st: &reelhouse::manga::State, series: &dyn Fn(&reelhouse::manga::Series) -> Json, fix: &dyn Fn(&str) -> String) -> Vec<(&'static str, Json)> {
