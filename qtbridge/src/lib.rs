@@ -751,7 +751,7 @@ fn state_novels(c: &Core) -> Json {
             let (rows, extra) = view_extras(&c.novels, &v.series.id, &v.chapters, rows);
             let src = c.novel_installed.iter().find(|x| v.series.id.starts_with(&format!("{}:", x.id))).map(|x| x.name.clone()).unwrap_or_default();
             let icon = c.novel_installed.iter().find(|x| v.series.id.starts_with(&format!("{}:", x.id))).map(|x| x.icon.clone()).unwrap_or_default();
-            let mut fields = vec![("series", series(&v.series)), ("chapters", Json::Arr(rows)), ("own", Json::Bool(novel_own(&v.series.id))), ("loading", Json::Bool(v.loading)), ("refreshing", Json::Bool(v.refreshing)), ("error", s(&v.error)), ("sourceName", s(&src)), ("sourceIcon", s(&icon))];
+            let mut fields = vec![("series", series(&v.series)), ("web", s(&c.novel_web_url(&v.series.id))), ("chapters", Json::Arr(rows)), ("own", Json::Bool(novel_own(&v.series.id))), ("loading", Json::Bool(v.loading)), ("refreshing", Json::Bool(v.refreshing)), ("error", s(&v.error)), ("sourceName", s(&src)), ("sourceIcon", s(&icon))];
             fields.extend(extra);
             Json::obj(fields)
         }

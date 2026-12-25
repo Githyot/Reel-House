@@ -692,6 +692,10 @@ struct SeriesScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    // the page of the book on the site of its source, to check there what it is (HP 2026-12-25)
+                    if let web = v["web"].url {
+                        Link(destination: web) { Label(T("Open on the source's site"), systemImage: "safari") }
+                    }
                     Button { core.cmd(["cmd": shelf.cmd("mark_all"), "read": true]) } label: { Label(T("Mark all as read"), systemImage: "checkmark.circle") }
                     Button { core.cmd(["cmd": shelf.cmd("mark_all"), "read": false]) } label: { Label(T("Mark all as unread"), systemImage: "circle") }
                     if shelf == .novel && v["own"].bool {
