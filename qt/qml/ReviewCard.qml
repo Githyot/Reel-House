@@ -38,10 +38,17 @@ SectionCard {
             Text { visible: (rv.review.score || 0) > 0; text: "★ " + rv.review.score; color: Theme.c.rating; font.pixelSize: 15; font.weight: Font.ExtraBold; font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
         }
     }
-    // The text may hold pictures (imgur and the like): they show in their place once the review is opened (GTK richtext).
+    // The text may hold pictures and GIFs (imgur, tenor and the like): the first one shows in the folded card, the rest
+    // once the review is opened (GTK richtext). GIFs move: AnimatedImage reads them straight from the web (the web image
+    // provider hands QML one still frame).
     readonly property var pieces: review.pieces !== undefined && review.pieces.length > 0 ? review.pieces : [{text: review.text || ""}]
     readonly property int firstText: { for (var i = 0; i < pieces.length; ++i) if (pieces[i].text !== undefined) return i; return -1 }
-    readonly property bool isLong: (firstText >= 0 && pieces[firstText].text.length > 420) || pieces.length > 1
+    readonly property int firstImage: { for (var i = 0; i < pieces.length; ++i) if (pieces[i].image !== undefined) return i; return -1 }
+    readonly property bool isLong: (firstText >= 0 && pieces[firstText].text.length > 420) || pieces.length > (firstImage >= 0 ? 2 : 1)
+    function moving(u) {
+        var l = (u || "").toLowerCase().split(/[?#]/)[0]
+        return l.endsWith(".gif") || l.indexOf("media.tenor.com/") >= 0 || l.indexOf(".giphy.com/media/") >= 0
+    }
     Column {
         id: body
         width: parent.width
@@ -51,15 +58,22 @@ SectionCard {
         Repeater {
             model: rv.pieces
             delegate: Item {
+                id: piece
                 required property var modelData
                 required property int index
-                readonly property bool shown: index === rv.firstText || rv.open
+                readonly property bool isPic: modelData.image !== undefined
+                // a GIF that QML's own loader could not fetch (a proxy, a picky host) comes still through the core
+                property bool gifFailed: false
+                readonly property bool shown: index === rv.firstText || index === rv.firstImage || rv.open
+                readonly property var pic: isPic && shown ? (picLoader.item ? picLoader.item : null) : null
+                readonly property bool picFailed: pic !== null && pic.status === Image.Error && (gifFailed || !rv.moving(modelData.image))
+                readonly property real picRatio: pic !== null && pic.status === Image.Ready && pic.implicitWidth > 0 ? pic.implicitHeight / pic.implicitWidth : 0.5625
                 width: body.width
-                height: shown ? (modelData.text !== undefined ? t.implicitHeight : 260) : 0
-                visible: shown
+                height: !shown || picFailed ? 0 : (isPic ? Math.min(480, width * picRatio) : t.implicitHeight)
+                visible: shown && !picFailed
                 Text {
                     id: t
-                    visible: modelData.text !== undefined
+                    visible: !piece.isPic
                     width: parent.width
                     text: modelData.text !== undefined ? modelData.text : ""
                     color: Theme.c.text
@@ -69,11 +83,32 @@ SectionCard {
                     maximumLineCount: rv.open ? 100000 : 6
                     elide: rv.open ? Text.ElideNone : Text.ElideRight
                 }
-                PosterImage {
-                    visible: modelData.image !== undefined && parent.shown
+                Rectangle {
+                    visible: piece.isPic && (piece.pic === null || piece.pic.status !== Image.Ready)
                     anchors.fill: parent
-                    fillMode: Image.PreserveAspectFit
-                    url: modelData.image !== undefined && parent.shown ? modelData.image : ""
+                    radius: 10
+                    color: Theme.c.fill
+                }
+                Loader {
+                    id: picLoader
+                    anchors.fill: parent
+                    active: piece.isPic && piece.shown
+                    sourceComponent: rv.moving(piece.modelData.image) && !piece.gifFailed ? gifPic : stillPic
+                    Component {
+                        id: gifPic
+                        AnimatedImage {
+                            source: piece.modelData.image
+                            asynchronous: true
+                            onStatusChanged: if (status === Image.Error) piece.gifFailed = true
+                            cache: true
+                            fillMode: Image.PreserveAspectFit
+                            playing: rv.visible
+                        }
+                    }
+                    Component {
+                        id: stillPic
+                        PosterImage { fillMode: Image.PreserveAspectFit; url: piece.modelData.image }
+                    }
                 }
             }
         }
