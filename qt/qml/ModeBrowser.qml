@@ -653,6 +653,7 @@ Item {
                                     coverH: Theme.mobile ? 150 : 172
                                     title: item.title || ""
                                     cover: item.cover || ""
+                                    age: item.age || null
                                     inLibrary: !!item.inLibrary || !!root.libraryIds[item.id]
                                     onClicked: root.openSeries(item)
                                 }

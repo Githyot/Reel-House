@@ -29,6 +29,38 @@ extension Core {
     }
 }
 
+/// The age rating the Brazilian way (ClassInd colours: L green, 10 blue, 12 yellow, 14 orange, 16 red, 18 black).
+/// `age` is the core's rating JSON (age, label, raw, adult); nothing shows while it is null.
+struct AgeBadge: View {
+    let age: JSON
+    var size: CGFloat = 24
+
+    static func color(_ years: Int) -> Color {
+        switch years {
+        case 18...: return Color(red: 0.11, green: 0.09, blue: 0.08)
+        case 16...: return Color(red: 0.86, green: 0.16, blue: 0.15)
+        case 14...: return Color(red: 0.90, green: 0.47, blue: 0.14)
+        case 12...: return Color(red: 0.95, green: 0.72, blue: 0.02)
+        case 10...: return Color(red: 0.06, green: 0.49, blue: 0.76)
+        default: return Color(red: 0.05, green: 0.58, blue: 0.28)
+        }
+    }
+
+    var body: some View {
+        if !age.isNull, let label = age["label"].text {
+            let years = age["age"].int
+            let shape = RoundedRectangle(cornerRadius: size / 5, style: .continuous)
+            Text(label)
+                .font(.system(size: size * (label.count > 1 ? 0.5 : 0.58), weight: .heavy, design: .rounded))
+                .foregroundStyle(years == 12 ? Color(red: 0.11, green: 0.09, blue: 0.08) : Color.white)
+                .frame(width: size, height: size)
+                .background(AgeBadge.color(years), in: shape)
+                .overlay { if years >= 18 { shape.stroke(Color.white.opacity(0.55), lineWidth: 1) } }
+                .accessibilityLabel(T("Age rating") + " " + label)
+        }
+    }
+}
+
 /// A poster with its name under it: 2:3, rounded, the name on two lines at most (rows stay aligned).
 struct PosterCard: View {
     let item: Item
@@ -61,6 +93,10 @@ struct PosterCard: View {
                 }
             }
             .frame(width: width, height: width * Grid.posterRatio)
+            // 18 (adult content): the Brazilian rating square in the top right corner of the cover
+            .overlay(alignment: .topTrailing) {
+                if item.json["age"]["adult"].bool { AgeBadge(age: item.json["age"], size: 22).padding(8) }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
                     .font(.footnote.weight(.semibold))

@@ -4,6 +4,7 @@ pub mod addons;
 pub mod marks;
 pub mod addon_kind;
 pub mod adblock;
+pub mod agerating;
 pub mod browser;
 pub mod anilist;
 pub mod animeskip;

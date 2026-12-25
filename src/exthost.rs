@@ -182,7 +182,9 @@ fn offered(http: &dyn Http, repos: &[String]) -> (Vec<Offered>, Vec<String>) {
 // ----- what suwayomi.rs hands over -----
 
 fn source_of(j: &Json) -> Source {
-    Source { id: j.get("id").str(), name: j.get("name").str(), lang: j.get("lang").str(), icon: String::new() }
+    let name = j.get("name").str();
+    let nsfw = j.get("nsfw").as_bool().unwrap_or(false) || j.get("isNsfw").as_bool().unwrap_or(false) || j.get("contentWarning").str().ends_with("NSFW") || crate::suwayomi::looks_adult(&name);
+    Source { id: j.get("id").str(), name, nsfw, lang: j.get("lang").str(), icon: String::new() }
 }
 
 pub fn sources(http: &dyn Http, srv: &Server) -> Result<Vec<Source>, String> {

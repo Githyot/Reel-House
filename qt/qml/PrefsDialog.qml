@@ -360,6 +360,19 @@ Popup {
                         }
                     }
 
+                    // age ratings: titles rated 18 (videos, manga, novels) and adult sources hidden and refused (controller_age.rs)
+                    PrefGroup {
+                        title: Core.tr(Core.uiLang, "Age rating")
+                        description: Core.tr(Core.uiLang, "Titles show their rating the Brazilian way (L, 10, 12, 14, 16, 18) on the title page; covers of adult titles carry the 18 badge")
+                        PrefSwitch {
+                            first: true
+                            title: Core.tr(Core.uiLang, "Block content rated 18+")
+                            subtitle: Core.tr(Core.uiLang, "Adult videos, manga and novels and the sources for adults stop showing in lists, searches and the library, and do not load")
+                            checked: dlg.g.block_adult === true
+                            onToggled: function(on) { dlg.set("general.block_adult", on) }
+                        }
+                    }
+
                     // the "VPN inside the app": Tor, WireGuard, a proxy or the system VPN (src/privacy.rs)
                     PrefsPrivacy {}
 

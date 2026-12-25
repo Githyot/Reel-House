@@ -199,7 +199,9 @@ Rectangle {
             Flow {
                 width: parent.width
                 spacing: 6
-                visible: (sp.s.tags || []).length > 0 || !!v.sourceName
+                visible: (sp.s.tags || []).length > 0 || !!v.sourceName || !!sp.s.age
+                // the age rating (Brazilian ClassInd band) from the genres, MangaDex or an adult source
+                AgeBadge { age: sp.s.age || null; size: 28 }
                 Rectangle {
                     visible: !!v.sourceName
                     height: 28; width: srcRow.implicitWidth + 18; radius: 14
@@ -234,6 +236,16 @@ Rectangle {
                 size: 15
                 lineHeight: 1.2
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sp.descOpen = !sp.descOpen }
+            }
+
+            // rated 18 while Preferences block adult content: its chapters do not open
+            Rectangle {
+                visible: sp.s.blocked === true
+                width: parent.width
+                height: blockedLbl.implicitHeight + 20
+                radius: Theme.shape.card || 12
+                color: Qt.alpha(Theme.c.text, 0.08)
+                Lbl { id: blockedLbl; x: 12; y: 10; width: parent.width - 24; wrapMode: Text.Wrap; text: sp.tr("Content rated 18+ is blocked in Preferences") }
             }
 
             // facts

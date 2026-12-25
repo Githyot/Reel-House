@@ -31,6 +31,7 @@ Item {
             font.family: Theme.type.family
         }
         NewBadge { visible: rc.card.isNew === true; anchors { left: parent.left; bottom: parent.bottom; margins: 6 } }
+        AgeBadge { age: rc.card.item && rc.card.item.age && rc.card.item.age.adult === true ? rc.card.item.age : null; size: 22; anchors { right: parent.right; top: parent.top; margins: 6 } }
     }
     Column {
         id: col

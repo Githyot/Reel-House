@@ -178,6 +178,23 @@ Item {
                     }
                     Chip { visible: !!page.meta.releaseInfo; text: page.meta.releaseInfo ? page.meta.releaseInfo : "" }
                     Chip { visible: !!page.meta.runtime; text: page.meta.runtime ? page.meta.runtime : "" }
+                    // the age rating (Brazilian ClassInd band), when MyAnimeList, TMDB, IMDb or the genres tell it
+                    AgeBadge { age: page.meta.age || null; size: 26; anchors.verticalCenter: parent.verticalCenter }
+                }
+                // rated 18 while Preferences block adult content: nothing of it plays
+                Rectangle {
+                    visible: page.meta.blocked === true
+                    width: Math.min(parent.width, blockedRow.implicitWidth + 24)
+                    height: blockedRow.implicitHeight + 16
+                    radius: Theme.shape.card || 12
+                    color: Qt.alpha(Theme.c.text, 0.08)
+                    Row {
+                        id: blockedRow
+                        x: 12; y: 8
+                        spacing: 10
+                        AgeBadge { age: page.meta.age || null; size: 22; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: Core.tr(Core.uiLang, "Content rated 18+ is blocked in Preferences"); color: Theme.c.text; font.pixelSize: 14; font.family: Theme.type.family; anchors.verticalCenter: parent.verticalCenter }
+                    }
                 }
                 // Categories: a click opens the page with more titles of that category (GTK malinfo::genre_chips).
                 Flow {

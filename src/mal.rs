@@ -163,6 +163,8 @@ pub struct MalData {
     pub imdb_url: String,
     /// The IMDb reviews are still loading.
     pub imdb_loading: bool,
+    /// The age certificate IMDb gives the title (Brazil's when it has one), for the rating when TMDB has no key.
+    pub cert: String,
     pub my: Option<MyStatus>,
     /// When the lookup began (to offer a retry when it takes too long).
     pub started: Option<std::time::Instant>,
