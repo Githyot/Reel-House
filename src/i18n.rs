@@ -398,6 +398,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("Off", "Desligado", "Apagado"),
     ("Open a title and choose “Add to library” to keep it here.", "Abra um título e escolha “Adicionar à biblioteca” para guardá-lo aqui.", "Abre un título y elige “Añadir a la biblioteca” para guardarlo aquí."),
     ("Open", "Abrir", "Abrir"),
+    ("Open on the source's site", "Abrir no site da fonte", "Abrir en el sitio de la fuente"),
     ("Opening the video", "Abrindo o vídeo", "Abriendo el vídeo"),
     ("Other", "Outros", "Otros"),
     ("Outline color", "Cor do contorno", "Color del contorno"),

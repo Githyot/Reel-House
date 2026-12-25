@@ -52,13 +52,16 @@ Rectangle {
         id: moreMenu
         items: {
             const it = [{key: "read", label: sp.tr("Mark all as read")}, {key: "unread", label: sp.tr("Mark all as not read")}, {key: "cover", label: sp.tr("Change the cover…")}]
+            // the page of the book on the site of its source, to check there what it is (HP 2026-12-25)
+            if (sp.v.web) it.unshift({key: "web", label: sp.tr("Open on the source's site")})
             if ((sp.s.cover || "").indexOf("/covers/") >= 0) it.push({key: "uncover", label: sp.tr("Use the cover of the source")})
             if (sp.s.inLibrary) sp.allCats.forEach(function(c) { it.push({key: "cat", cat: c, checked: (sp.s.categories || []).indexOf(c) >= 0, label: c}) })
             return it
         }
         onPicked: function(i) {
             const it = items[i]
-            if (it.key === "read") Core.cmd({cmd: sp.cmd("mark_all"), read: true})
+            if (it.key === "web") Qt.openUrlExternally(sp.v.web)
+            else if (it.key === "read") Core.cmd({cmd: sp.cmd("mark_all"), read: true})
             else if (it.key === "unread") Core.cmd({cmd: sp.cmd("mark_all"), read: false})
             else if (it.key === "cover") sp.coverRequested(sp.s.id)
             else if (it.key === "uncover") Core.cmd({cmd: sp.cmd("set_cover"), id: sp.s.id, file: ""})
