@@ -191,12 +191,15 @@ struct XRaySheet: View, Equatable {
         }
         .preferredColorScheme(.dark)
         .task {
-            // the scene changes as the video plays: read again every second while the sheet is open
-            Core.watchXray = true
-            defer { Core.watchXray = false }
+            // the scene changes as the video plays: read again every second while the sheet is open. (The player
+            // keeps the X-Ray's state up to date the whole time it is open: Core.watchXray.)
+            var asked = false
             while !Task.isCancelled {
                 core.refresh(["xray"])
                 try? await Task.sleep(for: .seconds(1))
+                // nothing fetched yet for this video: look it up at once, as the Qt panel does, instead of an empty
+                // panel waiting for a tap on Fetch (HP 2026-12-18: "o X-Ray não funciona")
+                if !asked, ["waiting", "none"].contains(x["status"].str) { asked = true; fetch() }
             }
         }
         .onChange(of: tab) { _, t in

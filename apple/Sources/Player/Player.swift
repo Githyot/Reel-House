@@ -40,6 +40,9 @@ final class VideoRenderer: @unchecked Sendable {
     private var width: GLint = 0
     private var height: GLint = 0
     private var storedSize = CGSize.zero
+    /// the app is in the background: iOS ends an app that draws with OpenGL there (the sound keeps playing, so mpv
+    /// keeps asking for frames)
+    private var hidden = false
 
     func start(bridge b: OpaquePointer) {
         cond.lock()
@@ -66,6 +69,23 @@ final class VideoRenderer: @unchecked Sendable {
             ready = rh_video_init(b) == 0
             if !ready, let e = rh_video_error(b) { NSLog("video: %@", String(cString: e)); rh_free_str(e) }
         }
+        let nc = NotificationCenter.default
+        // synchronously before the app goes: the last draw has finished when the system takes the GPU away
+        nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [self] _ in setHidden(true) }
+        nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [self] _ in setHidden(true) }
+        nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [self] _ in setHidden(false) }
+    }
+
+    /// from the main thread; when hiding, waits until the render thread has stopped drawing
+    func setHidden(_ h: Bool) {
+        let done = DispatchSemaphore(value: 0)
+        run { [self] in
+            hidden = h
+            if h, let ctx = context { EAGLContext.setCurrent(ctx); glFinish() }
+            done.signal()
+        }
+        if h { _ = done.wait(timeout: .now() + 1) }
+        if !h { requestFrame() }
     }
 
     /// from mpv's thread: a new frame is ready
@@ -131,7 +151,7 @@ final class VideoRenderer: @unchecked Sendable {
     }
 
     private func draw() {
-        guard ready, let ctx = context, let b = bridge, layer != nil, width > 0, height > 0 else { return }
+        guard ready, !hidden, let ctx = context, let b = bridge, layer != nil, width > 0, height > 0 else { return }
         EAGLContext.setCurrent(ctx)
         glBindFramebuffer(GLenum(GL_FRAMEBUFFER), fbo)
         glViewport(0, 0, width, height)
@@ -302,8 +322,14 @@ struct PlayerScreen: View {
         }
         .statusBarHidden(!shown)
         .persistentSystemOverlays(shown ? .automatic : .hidden)
-        .onAppear { armHide(); Orientation.lock(.landscape) }
-        .onDisappear { Orientation.release() }
+        .onAppear {
+            armHide(); Orientation.lock(.landscape)
+            // the X-Ray's state follows the player the whole time (not only while its drawer is open): the drawer
+            // opens by itself on a pause when it is ready, and its tab knows whether to fetch
+            Core.watchXray = true
+            core.refresh(["xray"])
+        }
+        .onDisappear { Orientation.release(); Core.watchXray = false }
         .sheet(isPresented: $swaps) { StudySwapsSheet().glassSheet([.medium, .large]) }
         .sheet(isPresented: $stats) { PlayerStatsSheet().glassSheet([.medium, .large]) }
         // the X-Ray opens by itself on a pause when it has something for this moment, and closes when it plays again
