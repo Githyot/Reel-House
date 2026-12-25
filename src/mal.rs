@@ -158,6 +158,11 @@ pub struct MalData {
     pub staff: Vec<Staff>,
     pub recs: Vec<Card>,
     pub reviews: Vec<Review>,
+    /// The most helpful user reviews on IMDb (films and series with an IMDb id), and the page with all of them.
+    pub imdb_reviews: Vec<Review>,
+    pub imdb_url: String,
+    /// The IMDb reviews are still loading.
+    pub imdb_loading: bool,
     pub my: Option<MyStatus>,
     /// When the lookup began (to offer a retry when it takes too long).
     pub started: Option<std::time::Instant>,

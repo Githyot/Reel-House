@@ -69,6 +69,7 @@ struct DetailExtras: View {
             cast(mal["characters"].arr)
             similar(mal["recs"].arr, tmdb: mal["source"].str == "tmdb")
             reviews(mal["reviews"].arr, url: mal["info"]["url"].url, tmdb: mal["source"].str == "tmdb")
+            imdbReviews(mal)
         }
         .padding(.top, 8)
     }
@@ -144,6 +145,28 @@ struct DetailExtras: View {
                         .font(.subheadline.weight(.semibold))
                         .frame(minHeight: Grid.touch)
                 }
+            }
+        }
+    }
+
+    /// The user reviews of IMDb (Qt: the second ReviewsSection), loaded in the app; the link stays when IMDb sent none.
+    @ViewBuilder private func imdbReviews(_ mal: JSON) -> some View {
+        if let url = mal["imdbUrl"].url {
+            let all = mal["imdbReviews"].arr
+            VStack(alignment: .leading, spacing: 12) {
+                Text(T("IMDb reviews")).font(.title3.weight(.bold))
+                if all.isEmpty {
+                    HStack(spacing: 8) {
+                        if mal["imdbLoading"].bool { ProgressView() }
+                        Text(mal["imdbLoading"].bool ? T("Loading the reviews from IMDb…") : T("IMDb sent no reviews here. Open them on the site."))
+                            .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                // Indices from 1000 so opening one does not open a MyAnimeList / TMDB review too.
+                ForEach(Array(all.enumerated()), id: \.offset) { i, r in review(1000 + i, r) }
+                Link(T("All reviews on IMDb"), destination: url)
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: Grid.touch)
             }
         }
     }

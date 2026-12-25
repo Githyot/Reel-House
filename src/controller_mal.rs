@@ -15,6 +15,8 @@ pub enum MalPart {
     My(Option<MyStatus>),
     /// Where the page data comes from when it is not MyAnimeList ("tmdb").
     Source(String),
+    /// User reviews from IMDb and the link to all of them.
+    Imdb(Vec<Review>, String),
     Error(String),
     Done,
 }
@@ -143,6 +145,23 @@ impl Core {
         let tmdb_key = self.settings.metadata.tmdb_key.clone();
         let lang = self.ui_lang();
         let rkey = resolve_key(&meta.id, season);
+        // IMDb reviews come on their own, beside MyAnimeList / TMDB (no key needed).
+        if let Some(tt) = crate::imdb::title_id(&meta.imdb_id, &meta.id) {
+            if let Some(d) = self.detail.as_mut() {
+                d.mal.imdb_loading = true;
+                d.mal.imdb_url = crate::imdb::reviews_url(&tt);
+            }
+            self.spawn(move |tx, http| {
+                let v = match crate::imdb::reviews(&*http, &tt) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        crate::debug::log("imdb", &format!("reviews of {}: {}", tt, e));
+                        vec![]
+                    }
+                };
+                send(tx, Msg::Mal(gen, MalPart::Imdb(v, crate::imdb::reviews_url(&tt))));
+            });
+        }
         self.spawn(move |tx, http| {
             // A saved title remembers what it was matched with: no lookup of the id on the web, and a movie/series page of
             // TMDB is read from the disk too.
@@ -325,6 +344,11 @@ impl Core {
                 MalPart::Staff(v) => d.mal.staff = v,
                 MalPart::My(m) => d.mal.my = m,
                 MalPart::Source(s) => d.mal.source = s,
+                MalPart::Imdb(v, url) => {
+                    d.mal.imdb_reviews = v;
+                    d.mal.imdb_url = url;
+                    d.mal.imdb_loading = false;
+                }
                 MalPart::Error(e) => {
                     d.mal.error = e;
                     d.mal.loading = false;

@@ -31,6 +31,7 @@ pub mod mangaup;
 pub mod mascot_lines;
 pub mod ocr;
 pub mod mal;
+pub mod imdb;
 pub mod tmdb;
 pub mod malmatch;
 pub mod manga;

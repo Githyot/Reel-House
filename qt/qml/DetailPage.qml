@@ -478,6 +478,7 @@ Item {
                 // The end of the page: similar titles, then what people wrote about it.
                 SimilarRow { width: parent.width; recs: page.d.mal && page.d.mal.recs ? page.d.mal.recs : []; tmdb: !!(page.d.mal && page.d.mal.source === "tmdb") }
                 ReviewsSection { width: parent.width; reviews: page.d.mal && page.d.mal.reviews ? page.d.mal.reviews : []; url: page.d.mal && page.d.mal.info && page.d.mal.info.url ? page.d.mal.info.url : ""; tmdb: !!(page.d.mal && page.d.mal.source === "tmdb") }
+                ReviewsSection { width: parent.width; imdb: true; reviews: page.d.mal && page.d.mal.imdbReviews ? page.d.mal.imdbReviews : []; url: page.d.mal && page.d.mal.imdbUrl ? page.d.mal.imdbUrl : ""; loading: !!(page.d.mal && page.d.mal.imdbLoading) }
             }
         }
     }
