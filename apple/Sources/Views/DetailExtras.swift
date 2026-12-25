@@ -184,6 +184,30 @@ struct DetailExtras: View {
         .buttonStyle(.plain)
     }
 
+    /// The text of a review with its pictures and GIFs in their places (the core cuts it into `pieces`, as for the Qt
+    /// ReviewCard). Folded: the first paragraph and the first picture; open: everything.
+    @ViewBuilder private func reviewBody(_ r: JSON, open: Bool) -> some View {
+        let pieces = r["pieces"].arr
+        if pieces.isEmpty {
+            Text(r["text"].str).font(.footnote).lineLimit(open ? nil : 6).fixedSize(horizontal: false, vertical: true)
+        } else {
+            let firstText = pieces.firstIndex { $0["text"].text != nil }
+            let firstPic = pieces.firstIndex { $0["image"].url != nil }
+            ForEach(Array(pieces.enumerated()), id: \.offset) { k, p in
+                if open || k == firstText || k == firstPic {
+                    if let t = p["text"].text {
+                        Text(t).font(.footnote).lineLimit(open ? nil : 6).fixedSize(horizontal: false, vertical: true)
+                    } else if let u = p["image"].url {
+                        ReviewPicture(url: u)
+                    }
+                }
+            }
+            if !open, pieces.count > 2 || (firstText.map { pieces[$0]["text"].str.count > 420 } ?? false) {
+                Text(T("Read more")).font(.caption.weight(.semibold)).foregroundStyle(.tint)
+            }
+        }
+    }
+
     private func review(_ i: Int, _ r: JSON) -> some View {
         let open = opened.contains(i)
         let color: Color = kind(r) == "rec" ? .green : kind(r) == "mixed" ? .orange : kind(r) == "not" ? .red : .gray
@@ -204,7 +228,7 @@ struct DetailExtras: View {
             if r["spoiler"].bool && !open {
                 Text(T("Contains spoilers. Tap to read.")).font(.footnote).foregroundStyle(.secondary).italic()
             } else {
-                Text(r["text"].str).font(.footnote).lineLimit(open ? nil : 6).fixedSize(horizontal: false, vertical: true)
+                reviewBody(r, open: open)
             }
             if r["reactions"].int > 0 {
                 Label("\(r["reactions"].int)", systemImage: "hand.thumbsup").font(.caption2).foregroundStyle(.secondary)
