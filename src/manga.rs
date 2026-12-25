@@ -106,7 +106,16 @@ pub fn parse_series(d: &Json) -> Option<Series> {
         description: pick_text(a.get("description")),
         status: a.get("status").str(),
         year: a.get("year").as_i64(),
-        tags: a.get("tags").items().iter().map(|t| pick_text(t.path("attributes.name"))).filter(|t| !t.is_empty()).collect(),
+        // MangaDex's content rating joins the tags when it is for adults, so the 18 badge and the block see it.
+        tags: {
+            let mut v: Vec<String> = a.get("tags").items().iter().map(|t| pick_text(t.path("attributes.name"))).filter(|t| !t.is_empty()).collect();
+            match a.get("contentRating").str().as_str() {
+                "erotica" => v.push("Erotica".into()),
+                "pornographic" => v.push("Pornographic".into()),
+                _ => {}
+            }
+            v
+        },
         authors,
         mal_id: a.path("links.mal").str().parse().ok(),
         categories: vec![],
@@ -516,17 +525,32 @@ impl State {
 
 /// The chapter to open for "Continue": the one being read, else the first one not read, else the first.
 pub fn next_to_read<'a>(chapters: &'a [Chapter], progress: Option<&Progress>) -> Option<&'a Chapter> {
-    if let Some(p) = progress {
-        if !p.chapter.is_empty() {
-            if let Some(c) = chapters.iter().find(|c| c.id == p.chapter) {
-                return Some(c);
-            }
+    // Never read: the first chapter (HP 2026-12-25: "Read" must never open the newest one).
+    let Some(p) = progress.filter(|p| started(p)) else { return chapters.first() };
+    let read = |c: &Chapter| p.read.contains(&c.id);
+    if let Some(i) = chapters.iter().position(|c| !p.chapter.is_empty() && c.id == p.chapter) {
+        // half way through (or reading a finished one again): back to that page
+        if !read(&chapters[i]) || p.page > 0 {
+            return Some(&chapters[i]);
         }
-        if let Some(c) = chapters.iter().find(|c| !p.read.contains(&c.id)) {
+        // finished it: the next one not read yet
+        if let Some(c) = chapters[i + 1..].iter().find(|c| !read(c)) {
             return Some(c);
         }
     }
-    chapters.first()
+    // the chapter after the furthest one read
+    if let Some(last) = chapters.iter().rposition(read) {
+        if let Some(c) = chapters[last + 1..].iter().find(|c| !read(c)) {
+            return Some(c);
+        }
+    }
+    chapters.iter().find(|c| !read(c)).or_else(|| chapters.first())
+}
+
+/// Has the series been started? A chapter left on its first page with nothing read counts as not started: it was
+/// only opened (an older build opened the newest chapter from "Read"), so "Read" begins at chapter 1 again.
+pub fn started(p: &Progress) -> bool {
+    !p.read.is_empty() || (!p.chapter.is_empty() && p.page > 0)
 }
 
 #[cfg(test)]
@@ -632,6 +656,22 @@ mod tests {
         assert_eq!(next_to_read(&list, Some(&p)).unwrap().id, "b");
         let p = Progress { read: vec!["a".into(), "b".into()], chapter: "b".into(), page: 3 };
         assert_eq!(next_to_read(&list, Some(&p)).unwrap().id, "b");
+        // finished b (page back to 0): c
+        let p = Progress { read: vec!["a".into(), "b".into()], chapter: "b".into(), page: 0 };
+        assert_eq!(next_to_read(&list, Some(&p)).unwrap().id, "c");
+        // the newest chapter only opened, nothing read: still the first one
+        let p = Progress { read: vec![], chapter: "c".into(), page: 0 };
+        assert_eq!(next_to_read(&list, Some(&p)).unwrap().id, "a");
+        assert!(!started(&p));
+        // half way through the newest one: back to it
+        let p = Progress { read: vec![], chapter: "c".into(), page: 2 };
+        assert_eq!(next_to_read(&list, Some(&p)).unwrap().id, "c");
+        // read up to b with no chapter open: c
+        let p = Progress { read: vec!["a".into(), "b".into()], chapter: String::new(), page: 0 };
+        assert_eq!(next_to_read(&list, Some(&p)).unwrap().id, "c");
+        // everything read: the first one
+        let p = Progress { read: vec!["a".into(), "b".into(), "c".into()], chapter: "c".into(), page: 0 };
+        assert_eq!(next_to_read(&list, Some(&p)).unwrap().id, "a");
     }
 
     #[test]

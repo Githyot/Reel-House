@@ -164,6 +164,7 @@ struct StudyReviewScreen: View {
     private var card: JSON { s["card"] }
     @State private var lastSounds = ""
     @State private var editing = false
+    @AppStorage("studyShowReading") private var showReading = true
 
     var body: some View {
         NavigationStack {
@@ -192,6 +193,12 @@ struct StudyReviewScreen: View {
                     } else {
                         CardView(html: s["showAnswer"].bool ? card["a"].str : card["q"].str)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // how the Japanese of the front is said: hiragana, katakana and romaji (HP 2026-12-25)
+                        if showReading && !card["say"].arr.isEmpty {
+                            ReadingStrip(items: card["say"].arr)
+                                .pageMargins()
+                                .padding(.bottom, Grid.unit)
+                        }
                     }
                 }
             }
@@ -277,6 +284,53 @@ struct StudyReviewScreen: View {
         }
         .tint(color)
         .modifier(ProminentGlass())
+    }
+}
+
+/// The reading strip under the card: each Japanese word of the front with its hiragana, katakana and romaji, so the
+/// pronunciation is there without leaving the review. A lone kanji with no reading on the card shows the readings of
+/// the app's kanji table, marked 訓 (kun) and 音 (on).
+struct ReadingStrip: View {
+    let items: [JSON]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Grid.unit) {
+            Label(T("How to say it"), systemImage: "character.bubble")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ForEach(Array(items.enumerated()), id: \.offset) { _, x in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(x["w"].str)
+                        .font(.title3.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text(x["hira"].str)
+                        .font(.title3)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text(x["kata"].str)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 4)
+                    Text(x["roma"].str)
+                        .font(.body.italic())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    let kind = x["kind"].str
+                    if kind == "kun" || kind == "on" {
+                        Text(kind == "kun" ? "訓" : "音")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.quaternary, in: Capsule())
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Grid.cardRadius, style: .continuous))
+        .accessibilityIdentifier("study-reading-strip")
     }
 }
 

@@ -469,7 +469,30 @@ impl Core {
             }
         }
         let (dir, books) = (self.plugins_dir(), epub::books_dir(&self.profile_dir));
+        if !own && !self.novel_web.contains_key(&id) {
+            let (dir, id) = (dir.clone(), id.clone());
+            self.spawn(move |tx, http| {
+                if let Some(url) = novel_resolve_url(&http, &dir, &id) {
+                    send(tx, Msg::NovelWeb(id, url));
+                }
+            });
+        }
         self.spawn(move |tx, http| send(tx, Msg::NovelView(gen, novel_details(&http, &dir, &books, &id))));
+    }
+
+    /// The page of a novel on the site of its source (HP 2026-12-25: to check there what kind of book it is):
+    /// what the plugin's own resolveUrl said, else the site of the plugin joined with the novel's path.
+    /// Empty for books made from files.
+    pub fn novel_web_url(&self, id: &str) -> String {
+        if let Some(u) = self.novel_web.get(id) {
+            return u.clone();
+        }
+        let Some((plugin, path)) = novels::split_id(id) else { return String::new() };
+        if plugin == epub::PLUGIN {
+            return String::new();
+        }
+        let site = self.novel_installed.iter().find(|p| p.id == plugin).map(|p| p.site.as_str()).unwrap_or("");
+        novels::web_url(site, path)
     }
 
     /// The details of the source copy, put into the series on screen without touching its chapters.
@@ -492,6 +515,10 @@ impl Core {
 
     pub(super) fn on_novel_view(&mut self, gen: u64, r: Result<(Series, Vec<Chapter>), String>) {
         let store = self.text_cache();
+        if let (Ok((s, _)), true) = (r.as_ref(), self.novel_view.as_ref().map(|v| v.gen == gen).unwrap_or(false)) {
+            let (id, tags) = (s.id.clone(), s.tags.clone());
+            self.learn_series_age(&id, &tags);
+        }
         let Some(v) = self.novel_view.as_mut().filter(|v| v.gen == gen) else { return };
         v.loading = false;
         v.refreshing = false;
@@ -585,6 +612,10 @@ impl Core {
 
     pub fn novel_read(&mut self, chapter: Chapter) {
         let Some(series) = self.novel_view.as_ref().map(|v| v.series.clone()) else { return };
+        if self.is_blocked(&series.id, &series.tags) {
+            self.toast(super::controller_age::BLOCKED);
+            return;
+        }
         self.novel_gen += 1;
         let gen = self.novel_gen;
         // translations asked for by the chapter that was left are dropped
@@ -968,6 +999,14 @@ impl Core {
 fn novel_call(http: &HttpRef, dir: &Path, plugin: &str, method: &str, args: Vec<Json>) -> Result<Json, String> {
     let code = std::fs::read_to_string(dir.join(format!("{}.js", plugin))).map_err(|_| "That plugin is not installed.".to_string())?;
     jsrt::run(http.clone(), plugin, &code, method, &Json::Arr(args))
+}
+
+/// What the plugin's resolveUrl(path, true) gives for a novel (LNReader plugins whose paths are not a piece of
+/// the site's address have one); None when it has none or answers something that is not a web address.
+fn novel_resolve_url(http: &HttpRef, dir: &Path, id: &str) -> Option<String> {
+    let (plugin, path) = novels::split_id(id)?;
+    let u = novel_call(http, dir, plugin, "resolveUrl", vec![path.into(), Json::Bool(true)]).ok()?.str();
+    (u.starts_with("http://") || u.starts_with("https://")).then_some(u)
 }
 
 /// The series and all its chapters, from the plugin that owns it.

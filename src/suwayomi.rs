@@ -48,6 +48,8 @@ pub struct Source {
     pub lang: String,
     /// Address of the icon (served by the server); empty when there is none.
     pub icon: String,
+    /// A source for adults (the server or extension marks it NSFW, or its name gives it away).
+    pub nsfw: bool,
 }
 
 pub fn base64(data: &[u8]) -> String {
@@ -99,14 +101,18 @@ pub fn sources(http: &dyn Http, srv: &Server) -> Result<Vec<Source>, String> {
     if srv.host.is_some() {
         return crate::exthost::sources(http, srv);
     }
-    let j = gql(http, srv, "query { sources { nodes { id name lang iconUrl } } }").or_else(|_| gql(http, srv, "query { sources { nodes { id name lang } } }"))?;
+    let j = gql(http, srv, "query { sources { nodes { id name lang iconUrl isNsfw } } }")
+        .or_else(|_| gql(http, srv, "query { sources { nodes { id name lang iconUrl } } }"))
+        .or_else(|_| gql(http, srv, "query { sources { nodes { id name lang } } }"))?;
     let mut out: Vec<Source> = j
         .path("sources.nodes")
         .items()
         .iter()
         .map(|s| {
             let icon = s.get("iconUrl").str();
-            Source { id: s.get("id").str(), name: s.get("name").str(), lang: s.get("lang").str(), icon: if icon.is_empty() { String::new() } else if icon.starts_with("http") { icon } else { srv.url(&icon) } }
+            let name = s.get("name").str();
+            let nsfw = s.get("isNsfw").as_bool().unwrap_or(false) || looks_adult(&name);
+            Source { id: s.get("id").str(), name, nsfw, lang: s.get("lang").str(), icon: if icon.is_empty() { String::new() } else if icon.starts_with("http") { icon } else { srv.url(&icon) } }
         })
         .filter(|s| !s.id.is_empty() && s.id != "0")
         .collect();
@@ -465,6 +471,18 @@ pub fn pages(http: &dyn Http, srv: &Server, chapter: &str) -> Result<Vec<String>
 mod tests {
     use super::*;
     use crate::http::fake::Fake;
+
+    #[test]
+    fn local_covers_follow_the_new_port() {
+        let srv = Server::local_host(5555, vec![], std::path::PathBuf::new());
+        // the extension host's covers (Android, iPhone) and Suwayomi's, saved while the server had another port
+        assert_eq!(rebase(&srv, "http://127.0.0.1:41234/image?source=7&url=https%3A%2F%2Fc%2F1.jpg"), "http://127.0.0.1:5555/image?source=7&url=https%3A%2F%2Fc%2F1.jpg");
+        assert_eq!(rebase(&srv, "http://localhost:4567/api/v1/manga/3/thumbnail"), "http://127.0.0.1:5555/api/v1/manga/3/thumbnail");
+        // other addresses stay as they are
+        assert_eq!(rebase(&srv, "https://uploads.mangadex.org/covers/a/b.jpg"), "https://uploads.mangadex.org/covers/a/b.jpg");
+        assert_eq!(rebase(&srv, "http://127.0.0.1:8765/other"), "http://127.0.0.1:8765/other");
+        assert_eq!(rebase(&srv, ""), "");
+    }
 
     #[test]
     fn repository_addresses() {

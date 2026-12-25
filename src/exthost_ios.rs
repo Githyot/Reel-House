@@ -129,6 +129,7 @@ fn source_out(src: &Json) -> Json {
         ("lang", s(src.get("lang"))),
         ("supportsLatest", src.get("supportsLatest").as_bool().unwrap_or(false).into()),
         ("pkg", s(src.get("pkgName"))),
+        ("nsfw", (src.get("isNsfw").as_bool().unwrap_or(false) || src.get("contentWarning").str() == "NSFW").into()),
     ])
 }
 

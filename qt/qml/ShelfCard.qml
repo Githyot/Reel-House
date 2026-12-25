@@ -8,6 +8,8 @@ Item {
     property string cover: ""
     property int unread: -1             // number of chapters not read; -1 = no badge
     property bool inLibrary: false
+    // the core's age rating of the title; covers show it only for 18 (adult content)
+    property var age: null
     property int coverW: 150
     property int coverH: 215
     signal clicked()
@@ -48,6 +50,11 @@ Item {
         width: 20; height: 20; radius: 10
         color: Theme.c.success
         Icon { anchors.centerIn: parent; name: "check"; size: 13; color: Theme.c.greenFg }
+    }
+    AgeBadge {
+        age: card.age && card.age.adult === true ? card.age : null
+        size: 22
+        anchors { left: cov.left; top: cov.top; margins: 6 }
     }
     Lbl {
         anchors { left: parent.left; right: parent.right; top: cov.bottom; topMargin: 8 }

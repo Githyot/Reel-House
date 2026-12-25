@@ -79,8 +79,11 @@ fn item_json(c: &Core, m: &MetaItem, full: bool) -> Json {
         ("inLibrary", Json::Bool(c.in_library(&m.id))),
         ("watched", Json::Bool(c.watched.contains(&m.id))),
         ("isNew", Json::Bool(c.has_new(&m.id))),
+        // the age rating when known (Brazilian band; the cover shows the 18 badge)
+        ("age", c.age_json(&m.id, &m.genres)),
     ];
     if full {
+        o.push(("blocked", Json::Bool(c.is_blocked(&m.id, &m.genres))));
         o.push(("description", s(&m.description)));
         o.push(("runtime", s(&m.runtime)));
         o.push(("genres", Json::Arr(m.genres.iter().map(|g| s(g)).collect())));
@@ -93,13 +96,18 @@ fn item_json(c: &Core, m: &MetaItem, full: bool) -> Json {
     Json::obj(o)
 }
 
+/// A video title that lists may show: titles rated 18 are left out while the setting blocks them.
+fn shown(c: &Core, m: &MetaItem) -> bool {
+    !c.is_blocked(&m.id, &m.genres)
+}
+
 fn row_json(c: &Core, r: &Row) -> Json {
     Json::obj(vec![
         ("title", s(&r.title)),
         ("addon", s(&r.addon)),
         ("kind", s(&r.kind)),
         ("platform", s(&platform_of(&r.addon, &r.title))),
-        ("items", Json::Arr(r.items.iter().map(|m| item_json(c, m, false)).collect())),
+        ("items", Json::Arr(r.items.iter().filter(|m| shown(c, m)).map(|m| item_json(c, m, false)).collect())),
     ])
 }
 
@@ -145,6 +153,7 @@ fn state_home(c: &Core) -> Json {
     let cont: Vec<Json> = c
         .progress
         .iter()
+        .filter(|p| shown(c, &p.meta))
         .map(|p| {
             let mut j = item_json(c, &p.meta, false);
             j.set("label", s(&p.label));
@@ -161,6 +170,7 @@ fn state_home(c: &Core) -> Json {
             Json::Arr(
                 hero_picks(c)
                     .iter()
+                    .filter(|(m, _)| shown(c, m))
                     .map(|(m, p)| {
                         let mut j = item_json(c, m, true);
                         j.set("platform", s(p));
@@ -170,7 +180,7 @@ fn state_home(c: &Core) -> Json {
             ),
         ),
         ("continue", Json::Arr(cont)),
-        ("favorites", Json::Arr(c.favorites.iter().map(|m| item_json(c, m, false)).collect())),
+        ("favorites", Json::Arr(c.favorites.iter().filter(|m| shown(c, m)).map(|m| item_json(c, m, false)).collect())),
         ("loading", Json::Bool(c.home_loading)),
         ("errors", Json::Arr(c.home_errors.iter().map(|e| s(e)).collect())),
         ("rows", Json::Arr(c.rows.iter().map(|(_, r)| row_json(c, r)).collect())),
@@ -187,7 +197,7 @@ fn state_search(c: &Core) -> Json {
 }
 
 fn state_library(c: &Core) -> Json {
-    Json::obj(vec![("items", Json::Arr(c.library.iter().map(|m| item_json(c, m, false)).collect())), ("cards", state_library_cards(c))])
+    Json::obj(vec![("items", Json::Arr(c.library.iter().filter(|m| shown(c, m)).map(|m| item_json(c, m, false)).collect())), ("cards", state_library_cards(c))])
 }
 
 fn stream_json(x: &reelhouse::streams::Stream) -> Json {
@@ -267,6 +277,12 @@ fn platform_of(addon: &str, title: &str) -> String {
     } else {
         addon.to_string()
     }
+}
+
+/// A card (MyAnimeList / TMDB recommendation, genre page) that may be shown.
+fn card_shown(c: &Core, k: &reelhouse::mal::Card) -> bool {
+    let key = if k.key.is_empty() { format!("mal:{}", k.id) } else { k.key.clone() };
+    !c.is_blocked(&key, &k.genres)
 }
 
 fn card_json(c: &Core, k: &reelhouse::mal::Card) -> Json {
@@ -404,7 +420,8 @@ fn mal_json(c: &Core, m: &reelhouse::mal::MalData) -> Json {
         ("info", info),
         ("characters", Json::Arr(m.characters.iter().take(24).map(|x| Json::obj(vec![("name", s(&x.name)), ("role", s(&x.role)), ("image", s(&x.image)), ("actor", s(&x.actor)), ("actorLang", s(&x.actor_lang))])).collect())),
         ("staff", Json::Arr(m.staff.iter().take(20).map(|x| Json::obj(vec![("name", s(&x.name)), ("image", s(&x.image)), ("positions", s(&x.positions))])).collect())),
-        ("recs", Json::Arr(m.recs.iter().map(|k| card_json(c, k)).collect())),
+        ("recs", Json::Arr(m.recs.iter().filter(|k| card_shown(c, k)).map(|k| card_json(c, k)).collect())),
+        ("cert", s(&m.cert)),
         ("reviews", Json::Arr(m.reviews.iter().take(8).map(review_json).collect())),
         ("imdbReviews", Json::Arr(m.imdb_reviews.iter().map(review_json).collect())),
         ("imdbUrl", s(&m.imdb_url)),
@@ -455,7 +472,7 @@ fn state_genre(c: &Core) -> Json {
             ("open", Json::Bool(true)),
             ("name", s(&g.name)),
             ("kind", s(&g.kind)),
-            ("items", Json::Arr(g.items.iter().map(|k| card_json(c, k)).collect())),
+            ("items", Json::Arr(g.items.iter().filter(|k| card_shown(c, k)).map(|k| card_json(c, k)).collect())),
             ("more", Json::Bool(g.more)),
             ("loading", Json::Bool(g.loading)),
             ("error", s(&g.error)),
@@ -482,20 +499,19 @@ fn chapter_json(c: &Core, series: &str, ch: &reelhouse::manga::Chapter) -> Json 
 
 /// Library (with the count of chapters not read), categories and history of a shelf (Images and Text modes share it).
 /// The manga server of the app listens on a new port at every start, so a cover saved with the old address is pointed at the current one.
+/// Both kinds of local covers: Suwayomi's (`/api/...`) and those of the extension host of Android and the iPhone
+/// (`/image?...`); before, only the first was moved, and on the iPhone every cover of the library went grey after the app
+/// was opened again (HP, 2026-12-25).
 fn local_cover(srv: &reelhouse::suwayomi::Server, cover: &str) -> String {
-    for pre in ["http://127.0.0.1:", "http://localhost:"] {
-        if let Some(rest) = cover.strip_prefix(pre) {
-            if let Some(i) = rest.find('/') {
-                if rest[i..].starts_with("/api/") {
-                    return srv.url(&rest[i..]);
-                }
-            }
-        }
-    }
-    cover.to_string()
+    reelhouse::suwayomi::rebase(srv, cover)
 }
 
-fn shelf_json(st: &reelhouse::manga::State, series: &dyn Fn(&reelhouse::manga::Series) -> Json, fix: &dyn Fn(&str) -> String) -> Vec<(&'static str, Json)> {
+/// Not a series the "block 18+" setting hides (its JSON says `blocked`).
+fn not_blocked(j: &Json) -> bool {
+    j.get("blocked").as_bool() != Some(true)
+}
+
+fn shelf_json(st: &reelhouse::manga::State, series: &dyn Fn(&reelhouse::manga::Series) -> Json, fix: &dyn Fn(&str) -> String, hide: &dyn Fn(&str) -> bool) -> Vec<(&'static str, Json)> {
     vec![
         (
             "library",
@@ -507,6 +523,7 @@ fn shelf_json(st: &reelhouse::manga::State, series: &dyn Fn(&reelhouse::manga::S
                         j.set("unread", n(st.unread(m) as f64));
                         j
                     })
+                    .filter(not_blocked)
                     .collect(),
             ),
         ),
@@ -516,6 +533,7 @@ fn shelf_json(st: &reelhouse::manga::State, series: &dyn Fn(&reelhouse::manga::S
             Json::Arr(
                 st.history
                     .iter()
+                    .filter(|h| !hide(&h.series_id))
                     .map(|h| Json::obj(vec![("seriesId", s(&h.series_id)), ("title", s(&h.title)), ("cover", s(&fix(&h.cover))), ("chapterId", s(&h.chapter_id)), ("label", s(&h.label)), ("at", n(h.at as f64))]))
                     .collect(),
             ),
@@ -528,18 +546,19 @@ fn view_extras(st: &reelhouse::manga::State, series_id: &str, chapters: &[reelho
     let prog = st.progress.get(series_id).cloned();
     let read_ids: Vec<String> = prog.as_ref().map(|p| p.read.clone()).unwrap_or_default();
     let at = |id: &str| chapters.iter().position(|c| c.id == id);
-    let cur_idx = prog.as_ref().and_then(|p| if p.chapter.is_empty() { None } else { at(&p.chapter) }).or_else(|| read_ids.iter().filter_map(|r| at(r)).max());
+    let cur_idx = prog.as_ref().and_then(|p| if p.chapter.is_empty() || !reelhouse::manga::started(p) { None } else { at(&p.chapter) }).or_else(|| read_ids.iter().filter_map(|r| at(r)).max());
     let in_lib = st.in_library(series_id);
     for (i, row) in rows.iter_mut().enumerate() {
         let ch = &chapters[i];
         let read = read_ids.contains(&ch.id);
-        let current = prog.as_ref().map(|p| p.chapter == ch.id && !read).unwrap_or(false);
+        // only a chapter really under way is marked (one opened and left on page 1 is not)
+        let current = prog.as_ref().map(|p| p.chapter == ch.id && !read && reelhouse::manga::started(p)).unwrap_or(false);
         row.set("current", Json::Bool(current));
         row.set("page", n(if current { prog.as_ref().map(|p| p.page as f64 + 1.0).unwrap_or(0.0) } else { 0.0 }));
         row.set("new", Json::Bool(in_lib && !read && cur_idx.map(|c| i > c).unwrap_or(false)));
     }
     let next = reelhouse::manga::next_to_read(chapters, prog.as_ref()).map(|c| c.id.clone()).unwrap_or_default();
-    let started = prog.as_ref().map(|p| !p.read.is_empty() || !p.chapter.is_empty()).unwrap_or(false);
+    let started = prog.as_ref().map(reelhouse::manga::started).unwrap_or(false);
     let unread = chapters.iter().filter(|c| !read_ids.contains(&c.id)).count();
     let last = chapters.last().map(|c| c.published.chars().take(10).collect::<String>()).unwrap_or_default();
     (rows, vec![("next", s(&next)), ("started", Json::Bool(started)), ("unread", n(unread as f64)), ("lastUpdate", s(&last))])
@@ -553,6 +572,8 @@ fn state_manga(c: &Core) -> Json {
         let mut j = reelhouse::manga::series_json(m);
         j.set("cover", s(&local_cover(&srv, &m.cover)));
         j.set("inLibrary", Json::Bool(in_lib(&m.id)));
+        j.set("age", c.age_json(&m.id, &m.tags));
+        j.set("blocked", Json::Bool(c.is_blocked(&m.id, &m.tags)));
         j
     };
     let list = &c.manga_list;
@@ -590,19 +611,20 @@ fn state_manga(c: &Core) -> Json {
         ("pagetools", state_pagetools(c)),
         ("mode", s(&c.settings.general.mode)),
         ("source", s(&c.settings.general.manga_source)),
-        ("sources", Json::Arr(c.manga_sources.iter().map(|x| Json::obj(vec![("id", s(&x.id)), ("name", s(&x.name)), ("lang", s(&x.lang)), ("code", s(&reelhouse::manga::lang_code(&x.lang))), ("langName", s(&reelhouse::util::lang_name(&x.lang))), ("icon", s(&x.icon))])).collect())),
+        ("sources", Json::Arr(c.manga_sources.iter().filter(|x| !(c.blocks_adult() && x.nsfw)).map(|x| Json::obj(vec![("nsfw", Json::Bool(x.nsfw)), ("id", s(&x.id)), ("name", s(&x.name)), ("lang", s(&x.lang)), ("code", s(&reelhouse::manga::lang_code(&x.lang))), ("langName", s(&reelhouse::util::lang_name(&x.lang))), ("icon", s(&x.icon))])).collect())),
         ("pins", Json::Arr(c.settings.general.manga_pins.iter().map(|x| s(x)).collect())),
         ("defaultSource", s(&c.settings.general.manga_default)),
         ("langs", Json::Arr(c.settings.general.manga_langs.iter().map(|x| s(x)).collect())),
         ("status", s(&c.suwayomi_status)),
     ];
-    top.extend(shelf_json(&c.manga, &series, &|u| local_cover(&srv, u)));
+    let hide_manga = |id: &str| c.is_blocked(id, &c.manga.library.iter().find(|x| x.id == id).map(|x| x.tags.clone()).unwrap_or_default());
+    top.extend(shelf_json(&c.manga, &series, &|u| local_cover(&srv, u), &hide_manga));
     top.extend(vec![
         (
             "list",
             Json::obj(vec![
                 ("what", s(match &list.what { reelhouse::manga::Browse::Popular => "popular", reelhouse::manga::Browse::Latest => "latest", reelhouse::manga::Browse::Search(_) => "search" })),
-                ("items", Json::Arr(list.items.iter().map(|m| series(m)).collect())),
+                ("items", Json::Arr(list.items.iter().map(|m| series(m)).filter(not_blocked).collect())),
                 ("more", Json::Bool(list.more)),
                 ("loading", Json::Bool(list.loading)),
                 ("error", s(&list.error)),
@@ -625,7 +647,7 @@ fn search_all_json(st: &reelhouse::controller::SearchAll, series: &dyn Fn(&reelh
             Json::Arr(
                 st.groups
                     .iter()
-                    .map(|g| Json::obj(vec![("source", s(&g.source)), ("items", Json::Arr(g.items.iter().map(|m| series(m)).collect())), ("loading", Json::Bool(g.loading)), ("error", s(&g.error))]))
+                    .map(|g| Json::obj(vec![("source", s(&g.source)), ("items", Json::Arr(g.items.iter().map(|m| series(m)).filter(not_blocked).collect())), ("loading", Json::Bool(g.loading)), ("error", s(&g.error))]))
                     .collect(),
             ),
         ),
@@ -710,6 +732,8 @@ fn state_pagetools(c: &Core) -> Json {
     Json::obj(vec![
         // the places that wait for Claude in the chat (the readers say so and offer "Translate now")
         ("chat", chat_places(c)),
+        // the translator each reader uses, by name (the readers say it with the progress)
+        ("trNames", Json::obj(vec![("text", s(&translator_name(c, "readers_text"))), ("images", s(&translator_name(c, "readers_images")))])),
         ("trProgress", progress),
         ("engine", Json::Bool(c.upscale_engine().is_some())),
         ("models", Json::Arr(c.upscale_models().0.iter().map(|m| s(m)).collect())),
@@ -725,6 +749,8 @@ fn state_novels(c: &Core) -> Json {
     let series = |m: &reelhouse::manga::Series| {
         let mut j = reelhouse::manga::series_json(m);
         j.set("inLibrary", Json::Bool(c.novels.library.iter().any(|x| x.id == m.id)));
+        j.set("age", c.age_json(&m.id, &m.tags));
+        j.set("blocked", Json::Bool(c.is_blocked(&m.id, &m.tags)));
         j
     };
     let list = &c.novel_list;
@@ -751,7 +777,7 @@ fn state_novels(c: &Core) -> Json {
             let (rows, extra) = view_extras(&c.novels, &v.series.id, &v.chapters, rows);
             let src = c.novel_installed.iter().find(|x| v.series.id.starts_with(&format!("{}:", x.id))).map(|x| x.name.clone()).unwrap_or_default();
             let icon = c.novel_installed.iter().find(|x| v.series.id.starts_with(&format!("{}:", x.id))).map(|x| x.icon.clone()).unwrap_or_default();
-            let mut fields = vec![("series", series(&v.series)), ("chapters", Json::Arr(rows)), ("own", Json::Bool(novel_own(&v.series.id))), ("loading", Json::Bool(v.loading)), ("refreshing", Json::Bool(v.refreshing)), ("error", s(&v.error)), ("sourceName", s(&src)), ("sourceIcon", s(&icon))];
+            let mut fields = vec![("series", series(&v.series)), ("web", s(&c.novel_web_url(&v.series.id))), ("chapters", Json::Arr(rows)), ("own", Json::Bool(novel_own(&v.series.id))), ("loading", Json::Bool(v.loading)), ("refreshing", Json::Bool(v.refreshing)), ("error", s(&v.error)), ("sourceName", s(&src)), ("sourceIcon", s(&icon))];
             fields.extend(extra);
             Json::obj(fields)
         }
@@ -785,7 +811,7 @@ fn state_novels(c: &Core) -> Json {
         ("defaultSource", s(&c.settings.general.novel_default)),
         (
             "sources",
-            Json::Arr(c.novel_installed.iter().map(|p| Json::obj(vec![("id", s(&p.id)), ("name", s(&p.name)), ("lang", s(&p.lang)), ("code", s(&reelhouse::manga::lang_code(&p.lang))), ("langName", s(&reelhouse::util::lang_name(&p.lang))), ("icon", s(&p.icon))])).collect()),
+            Json::Arr(c.novel_installed.iter().filter(|p| !(c.blocks_adult() && reelhouse::suwayomi::looks_adult(&p.name))).map(|p| Json::obj(vec![("id", s(&p.id)), ("name", s(&p.name)), ("lang", s(&p.lang)), ("code", s(&reelhouse::manga::lang_code(&p.lang))), ("langName", s(&reelhouse::util::lang_name(&p.lang))), ("icon", s(&p.icon))])).collect()),
         ),
         (
             "catalog",
@@ -813,13 +839,14 @@ fn state_novels(c: &Core) -> Json {
             ]),
         ),
     ];
-    top.extend(shelf_json(&c.novels, &series, &|u| u.to_string()));
+    let hide_novel = |id: &str| c.is_blocked(id, &c.novels.library.iter().find(|x| x.id == id).map(|x| x.tags.clone()).unwrap_or_default());
+    top.extend(shelf_json(&c.novels, &series, &|u| u.to_string(), &hide_novel));
     top.extend(vec![
         (
             "list",
             Json::obj(vec![
                 ("what", s(match &list.what { reelhouse::manga::Browse::Popular => "popular", reelhouse::manga::Browse::Latest => "latest", reelhouse::manga::Browse::Search(_) => "search" })),
-                ("items", Json::Arr(list.items.iter().map(|m| series(m)).collect())),
+                ("items", Json::Arr(list.items.iter().map(|m| series(m)).filter(not_blocked).collect())),
                 ("more", Json::Bool(list.more)),
                 ("loading", Json::Bool(list.loading)),
                 ("error", s(&list.error)),
@@ -854,6 +881,7 @@ fn state_library_cards(c: &Core) -> Json {
     Json::Arr(
         c.library
             .iter()
+            .filter(|m| shown(c, m))
             .map(|m| {
                 let year = m.release_info.split(|ch: char| !ch.is_ascii_digit()).find(|x| x.len() == 4).and_then(|x| x.parse().ok()).unwrap_or(0);
                 let k = reelhouse::mal::Card {
@@ -1593,6 +1621,14 @@ fn state_player(b: &Bridge, c: &Core) -> Json {
         o.push(("subs", tracks_json(&m, "sub")));
     }
     Json::obj(o)
+}
+
+/// The name of the translator a place uses: the chosen one, or what "automatic" means there.
+fn translator_name(c: &Core, use_id: &str) -> String {
+    match c.settings.translate.choice(use_id).as_str() {
+        "auto" => reelhouse::translate::auto_name(use_id, &c.settings),
+        id => reelhouse::translate::name_of(id),
+    }
 }
 
 /// Which reader places translate through Claude in the chat: {images, bubbles, text, subtitles}.
@@ -2360,6 +2396,9 @@ fn run_cmd(b: &Bridge, j: &Json) -> Json {
                 }
                 if j.get("path").str() == "general.cache_limit_gb" {
                     c.dl_enforce_limit();
+                }
+                if j.get("path").str() == "general.block_adult" {
+                    c.age_block_changed();
                 }
             }
             "toggle_addon" => {
@@ -3695,6 +3734,8 @@ fn state_study(c: &Core) -> Json {
             let card = sess.card.and_then(|i| col.cards.get(i)).map(|cd| {
                 let r = col.render_full(cd, &c.study_media_dir());
                 let (q, a) = (r.q, r.a);
+                let note_fields = col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.fields.clone()).unwrap_or_default();
+                let (read_w, read_k) = reelhouse::study::card_readings(&note_fields, &format!("{} {}", q, a));
                 // Jlab mode (jlab.rs): the sentence as words; a listening card plays its audio on the front,
                 // a reading card only with the answer
                 let jl = sess.card.and_then(|i| c.jlab_card_json(i, sess.answer_shown));
@@ -3726,14 +3767,12 @@ fn state_study(c: &Core) -> Json {
                     ("mid", n(col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.mid).unwrap_or(0) as f64)),
                     ("fields", Json::Arr(col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.fields.iter().map(|f| s(f)).collect()).unwrap_or_default())),
                     // the hiragana / katakana box of the review (KanaHover.js): [word, reading] and [kanji, meaning; on; kun]
-                    ("readings", {
-                        let fields = col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.fields.clone()).unwrap_or_default();
-                        let (w, k) = reelhouse::study::card_readings(&fields, &format!("{} {}", q, a));
-                        Json::obj(vec![
-                            ("words", Json::Arr(w.iter().map(|(x, y)| Json::Arr(vec![s(x), s(y)])).collect())),
-                            ("kanji", Json::Arr(k.iter().map(|(x, y)| Json::Arr(vec![s(&x.to_string()), s(y)])).collect())),
-                        ])
-                    }),
+                    ("readings", Json::obj(vec![
+                        ("words", Json::Arr(read_w.iter().map(|(x, y)| Json::Arr(vec![s(x), s(y)])).collect())),
+                        ("kanji", Json::Arr(read_k.iter().map(|(x, y)| Json::Arr(vec![s(&x.to_string()), s(y)])).collect())),
+                    ])),
+                    // how the front is said (the reading strip under the card): [{w, hira, kata, roma, kind}]
+                    ("say", reelhouse::study::pronunciation_json(&q, &read_w)),
                 ])
             });
             Json::obj(vec![

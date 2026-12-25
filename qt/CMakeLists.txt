@@ -196,6 +196,7 @@ qt_add_resources(reelhouse-qt "app" PREFIX "/" FILES
     qml/ModeBrowser.qml
     qml/ModeButton.qml
     qml/NewBadge.qml
+    qml/AgeBadge.qml
     qml/NovelReaderPage.qml
     qml/Osd.js
     qml/OsdButton.qml

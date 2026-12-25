@@ -41,7 +41,10 @@ struct LoadingNumbers: View {
 
 /// The episodes of the season inside the player (the Qt side panel): the current one marked, the watched ones
 /// ticked; a tap plays it.
-struct EpisodesSheet: View {
+struct EpisodesSheet: View, Equatable {
+    /// the same panel whatever the player around it does: it reads the core itself, so the clock ticking in the
+    /// player (5 times a second) does not rebuild its list while it scrolls (HP 2026-12-24)
+    nonisolated static func == (a: EpisodesSheet, b: EpisodesSheet) -> Bool { true }
     @Environment(\.dismiss) private var dismiss
     /// set when it is a side panel over the video (Qt's edge drawers) instead of a sheet
     var close: (() -> Void)? = nil
@@ -51,9 +54,9 @@ struct EpisodesSheet: View {
 
     var body: some View {
         let p = core.playerSlow
-        NavigationStack {
+        PanelFrame(title: T("Episodes"), id: "episodes", drawer: close != nil, close: done) {
             ScrollViewReader { proxy in
-                List(p["episodes"].arr, id: \.self) { e in
+                List(p["episodes"].arr, id: \.["id"].str) { e in
                     Button {
                         let label = String(format: "S%02dE%02d", e["season"].int, e["episode"].int)
                         core.cmd(["cmd": "play_episode", "id": e["id"].str, "label": label])
@@ -88,21 +91,77 @@ struct EpisodesSheet: View {
                     if let cur = p["episodes"].arr.first(where: { $0["current"].bool }) { proxy.scrollTo(cur["id"].str, anchor: .center) }
                 }
             }
-            .navigationTitle(T("Episodes"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { done() } label: { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
+        } lead: { EmptyView() } trail: { EmptyView() }
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// The frame of a player panel. As a side drawer over the video it draws its own header (title in the middle, the
+/// panel's buttons and Close inside the drawer, never cut by its rounded edge) and lets the drawer's glass show
+/// through the list; as a sheet it is a plain navigation stack with its bar.
+struct PanelFrame<Content: View, Lead: View, Trail: View>: View {
+    let title: String
+    let id: String
+    let drawer: Bool
+    let close: () -> Void
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let lead: () -> Lead
+    @ViewBuilder let trail: () -> Trail
+
+    var body: some View {
+        if drawer {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    lead().frame(minWidth: Grid.touch, minHeight: Grid.touch)
+                    Spacer(minLength: 8)
+                    trail().frame(minWidth: Grid.touch, minHeight: Grid.touch)
+                    Button(action: close) {
+                        Image(systemName: "xmark").font(.body.weight(.semibold))
+                            .frame(width: Grid.touch, height: Grid.touch).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(T("Close"))
+                    .accessibilityIdentifier("\(id)-close")
                 }
+                .foregroundStyle(.white)
+                .overlay {
+                    Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, Grid.touch * 2 + 8)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("\(id)-header")
+                content()
+                    .scrollContentBackground(.hidden)
+                    .listStyle(.plain)
+            }
+            // the drawer already sits inside the safe area: the list must not add the screen's insets again
+            .ignoresSafeArea(.container, edges: .horizontal)
+        } else {
+            NavigationStack {
+                content()
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) { lead() }
+                        ToolbarItem(placement: .topBarTrailing) { trail() }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button(action: close) { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
+                        }
+                    }
             }
         }
-        .preferredColorScheme(.dark)
     }
 }
 
 /// X-Ray (the Qt XRayPanel): who is in this scene, the whole cast, the music and the trivia, with the source and
 /// Fetch, more about a person on a tap, and the feedback note.
-struct XRaySheet: View {
+struct XRaySheet: View, Equatable {
+    /// the same panel whatever the player around it does: it reads the core itself, so the clock ticking in the
+    /// player (5 times a second) does not rebuild its list while it scrolls (HP 2026-12-24)
+    nonisolated static func == (a: XRaySheet, b: XRaySheet) -> Bool { true }
     @Environment(\.dismiss) private var dismiss
     /// set when it is a side panel over the video (Qt's edge drawers) instead of a sheet
     var close: (() -> Void)? = nil
@@ -124,16 +183,27 @@ struct XRaySheet: View {
     private func all(_ kind: String) -> [JSON] { items.filter { $0["type"].str == kind } }
 
     var body: some View {
-        NavigationStack {
+        PanelFrame(title: "X-Ray", id: "xray", drawer: close != nil, close: done) {
             List {
                 Section {
-                    Picker("", selection: $tab) {
-                        Text(T("In this scene")).tag("scene")
-                        Text(T("All")).tag("cast")
-                        Text(T("Music")).tag("music")
-                        Text(T("Trivia")).tag("trivia")
+                    // the whole names in a row that scrolls: four segments in the narrow drawer cut them
+                    // ("In this sc…", HP 2026-12-25)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach([("scene", "In this scene"), ("cast", "All"), ("music", "Music"), ("trivia", "Trivia")], id: \.0) { k, n in
+                                Button { tab = k } label: {
+                                    Text(T(n)).font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
+                                        .padding(.horizontal, 14).frame(minHeight: 36)
+                                        .foregroundStyle(tab == k ? Color.black : Color.white)
+                                        .background(Capsule().fill(tab == k ? Color.white : Color.white.opacity(0.14)))
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(tab == k ? .isSelected : [])
+                            }
+                        }
+                        .padding(.horizontal, 4)
                     }
-                    .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
@@ -151,46 +221,40 @@ struct XRaySheet: View {
                     }
                 }
             }
-            .navigationTitle("X-Ray")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        ForEach([("auto", "Automatic"), ("tmdb", "TMDB"), ("mal", "MyAnimeList"), ("imdb", "IMDb")], id: \.0) { k, n in
-                            Button {
-                                core.cmd(["cmd": "xray_fetch", "source": k])
-                            } label: {
-                                if x["source"].str == k { Label(T(n), systemImage: "checkmark") } else { Text(T(n)) }
-                            }
-                        }
-                    } label: { Image(systemName: "arrow.triangle.2.circlepath") }
-                    .accessibilityLabel(T("Source"))
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 4) {
-                        Button { feedback = true } label: { Image(systemName: "text.bubble") }.accessibilityLabel(T("Send feedback"))
-                        Button { done() } label: { Image(systemName: "xmark") }.accessibilityLabel(T("Close"))
+        } lead: {
+            Menu {
+                ForEach([("auto", "Automatic"), ("tmdb", "TMDB"), ("mal", "MyAnimeList"), ("imdb", "IMDb")], id: \.0) { k, n in
+                    Button {
+                        core.cmd(["cmd": "xray_fetch", "source": k])
+                    } label: {
+                        if x["source"].str == k { Label(T(n), systemImage: "checkmark") } else { Text(T(n)) }
                     }
                 }
+            } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+            .accessibilityLabel(T("Source"))
+        } trail: {
+            Button { feedback = true } label: { Image(systemName: "text.bubble") }.accessibilityLabel(T("Send feedback"))
+        }
+        .alert(T("Send feedback"), isPresented: $feedback) {
+            TextField(T("What is wrong or missing?"), text: $note)
+            Button(T("Send")) {
+                let t = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !t.isEmpty { core.cmd(["cmd": "feedback_add", "text": t, "place": "player / X-Ray " + tab]) }
+                note = ""
             }
-            .alert(T("Send feedback"), isPresented: $feedback) {
-                TextField(T("What is wrong or missing?"), text: $note)
-                Button(T("Send")) {
-                    let t = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !t.isEmpty { core.cmd(["cmd": "feedback_add", "text": t, "place": "player / X-Ray " + tab]) }
-                    note = ""
-                }
-                Button(T("Cancel"), role: .cancel) { note = "" }
-            }
+            Button(T("Cancel"), role: .cancel) { note = "" }
         }
         .preferredColorScheme(.dark)
         .task {
-            // the scene changes as the video plays: read again every second while the sheet is open
-            Core.watchXray = true
-            defer { Core.watchXray = false }
+            // the scene changes as the video plays: read again every second while the sheet is open. (The player
+            // keeps the X-Ray's state up to date the whole time it is open: Core.watchXray.)
+            var asked = false
             while !Task.isCancelled {
                 core.refresh(["xray"])
                 try? await Task.sleep(for: .seconds(1))
+                // nothing fetched yet for this video: look it up at once, as the Qt panel does, instead of an empty
+                // panel waiting for a tap on Fetch (HP 2026-12-18: "o X-Ray não funciona")
+                if !asked, ["waiting", "none"].contains(x["status"].str) { asked = true; fetch() }
             }
         }
         .onChange(of: tab) { _, t in
@@ -332,6 +396,8 @@ struct PlayerExtras: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .pageMargins()
+        // left of the Episodes edge tab, which sits in the middle of the right edge (it covered Skip Opening)
+        .padding(.trailing, 44)
         .padding(.bottom, raised ? 110 : 16)
         .animation(.easeOut(duration: 0.25), value: p["skip"]["label"].str)
         .animation(.easeOut(duration: 0.25), value: p["next"].isNull)

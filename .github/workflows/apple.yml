@@ -91,6 +91,9 @@ jobs:
       - name: Rust core (${{ matrix.triple }})
         env:
           IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+          # the app's own version (= MARKETING_VERSION below), so the update check compares iPhone builds with
+          # iPhone builds and not with the Qt releases
+          REELHOUSE_IOS_VERSION: "1.0.${{ github.run_number }}"
         run: |
           export SDKROOT="$(xcrun --sdk ${{ matrix.sdk }} --show-sdk-path)"
           T="$(echo '${{ matrix.triple }}' | tr '-' '_')"

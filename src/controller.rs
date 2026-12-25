@@ -48,6 +48,8 @@ pub use controller_update::{UpdateDone, UpdateLive};
 mod controller_dl;
 #[path = "controller_mal.rs"]
 mod controller_mal;
+#[path = "controller_age.rs"]
+pub mod controller_age;
 #[path = "controller_karaoke.rs"]
 mod controller_karaoke;
 #[path = "controller_pages.rs"]
@@ -369,6 +371,8 @@ pub enum Msg {
     /// One source's answer to "search every source": (text mode, generation, source id, titles)
     SearchAll(bool, u64, String, Result<Vec<crate::manga::Series>, String>),
     NovelView(u64, Result<(crate::manga::Series, Vec<crate::manga::Chapter>), String>),
+    /// The page of a novel on its own site, as the plugin's resolveUrl gives it: (series id, address)
+    NovelWeb(String, String),
     NovelText(u64, Result<String, String>),
     NovelCounts(Vec<(String, u32)>),
     NovelImported(Result<crate::manga::Series, String>),
@@ -614,6 +618,8 @@ pub struct Core {
     manga_gen: u64,
     pub novels: crate::manga::State,
     pub novel_installed: Vec<crate::novels::Plugin>,
+    /// The page of each opened novel on its site, when the plugin says it itself (resolveUrl); see `novel_web_url`.
+    novel_web: HashMap<String, String>,
     pub novel_catalog: Vec<crate::novels::Plugin>,
     pub novel_catalog_status: String,
     novel_catalog_loading: bool,
@@ -719,6 +725,8 @@ pub struct Core {
     checking_new: bool,
     card_gen: u64,
     mal_cache: Arc<Mutex<HashMap<u64, MalBundle>>>,
+    /// Age ratings learned per title (videos, manga, novels), for the 18 badge on covers and the "block 18+" setting.
+    pub ages: crate::agerating::Store,
     mal_cancel: Arc<AtomicBool>,
     /// The login in progress: PKCE verifier and state.
     mal_pending: Option<(String, String)>,
@@ -1750,6 +1758,7 @@ impl Core {
             manga_gen: 0,
             novels: novels_loaded.0,
             novel_installed: novels_loaded.1,
+            novel_web: HashMap::new(),
             novel_catalog: vec![],
             novel_catalog_status: String::new(),
             novel_catalog_loading: false,
@@ -1825,6 +1834,7 @@ impl Core {
             checking_new: false,
             card_gen: 0,
             mal_cache: Arc::new(Mutex::new(HashMap::new())),
+            ages: crate::agerating::Store::load(data_dir2.join("age-ratings.json")),
             mal_cancel: Arc::new(AtomicBool::new(false)),
             mal_pending: None,
             translating: None,
@@ -2254,7 +2264,7 @@ impl Core {
                 }
             });
         }
-        if is_movie {
+        if is_movie && !self.detail_blocked() {
             self.request_streams(&kind, &id, "", false);
         }
         self.events.push(Event::Detail);
@@ -2316,6 +2326,16 @@ impl Core {
     pub fn request_streams(&mut self, kind: &str, id: &str, label: &str, autoplay: bool) {
         self.stream_gen += 1;
         let gen = self.stream_gen;
+        // a title rated 18 does not load while the setting blocks it
+        let genres = self.detail.as_ref().filter(|d| id.starts_with(&d.meta.id) || d.meta.id.starts_with(id)).map(|d| d.meta.genres.clone()).unwrap_or_default();
+        if self.is_blocked(id, &genres) {
+            if let Some(d) = self.detail.as_mut() {
+                d.streams = None;
+            }
+            self.toast(controller_age::BLOCKED);
+            self.events.push(Event::Streams);
+            return;
+        }
         if let Some(d) = self.detail.as_mut() {
             d.autoplay = autoplay;
             d.streams = Some(StreamsState { kind: kind.to_string(), key: id.to_string(), label: label.to_string(), loading: true, list: vec![], errors: vec![] });
@@ -2767,6 +2787,10 @@ impl Core {
             Msg::NovelList(g, o, r) => self.on_novel_list(g, o, r),
             Msg::SearchAll(novel, g, src, r) => self.on_search_all(novel, g, src, r),
             Msg::NovelView(g, r) => self.on_novel_view(g, r),
+            Msg::NovelWeb(id, url) => {
+                self.novel_web.insert(id, url);
+                self.events.push(Event::NovelView);
+            }
             Msg::NovelText(g, r) => self.on_novel_text(g, r),
             Msg::NovelCounts(c) => self.on_novel_counts(c),
             Msg::NovelImported(r) => self.on_novel_imported(r),
@@ -2851,8 +2875,11 @@ impl Core {
         self.events.push(Event::Detail);
         self.refresh_external_watched();
         self.start_mal_lookup();
+        self.learn_detail_age();
         if let Some((kind, id)) = request {
-            self.request_streams(&kind, &id, "", false);
+            if !self.detail_blocked() {
+                self.request_streams(&kind, &id, "", false);
+            }
         }
     }
 
