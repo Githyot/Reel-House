@@ -58,6 +58,14 @@ pub const I18N: &[(&str, &str, &str)] = &[
         "Pide en el chat que traduzca las solicitudes pendientes, o traduce ahora con un traductor automático.",
     ),
     ("Translate now", "Traduzir agora", "Traducir ahora"),
+    // the status of a chapter's translation (iPhone text reader, Qt novel reader)
+    ("Translation is off.", "Tradução desligada.", "Traducción apagada."),
+    ("Translation failed", "A tradução falhou", "La traducción falló"),
+    ("Translated", "Traduzido", "Traducido"),
+    ("Translating", "Traduzindo", "Traduciendo"),
+    ("Not started yet.", "Ainda não começou.", "Aún no empezó."),
+    ("%1 min", "%1 min", "%1 min"),
+    ("the translator gave back the original text", "o tradutor devolveu o texto original", "el traductor devolvió el texto original"),
     (
         "Subtitles, novels and the text read on manga pages go to this Supabase project; ask Claude in the chat to translate the pending requests and they appear here.",
         "Legendas, novels e o texto lido nas páginas de mangá vão para este projeto do Supabase; peça ao Claude no chat para traduzir os pedidos pendentes e eles aparecem aqui.",
