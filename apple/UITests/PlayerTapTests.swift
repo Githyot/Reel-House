@@ -40,6 +40,14 @@ final class PlayerTapTests: XCTestCase {
         _ = pp.waitForExistence(timeout: 3)
     }
 
+    /// The whole element is on the screen (HP 2026-12-24: "janelas do player quando abre ficam fora do eixo").
+    private func onScreen(_ e: XCUIElement, _ what: String) {
+        let win = app.windows.firstMatch.frame
+        let f = e.frame
+        print("PLAYER TAP: \(what) at \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))×\(Int(f.height)) in \(Int(win.width))×\(Int(win.height))")
+        XCTAssertTrue(e.exists && !f.isEmpty && win.insetBy(dx: -1, dy: -1).contains(f), "\(what) is off the screen: \(f) in \(win)")
+    }
+
     private func wait(_ what: String, timeout: Double = 4, _ ok: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(timeout)
         while Date() < end {
@@ -102,6 +110,16 @@ final class PlayerTapTests: XCTestCase {
         let scene = app.buttons.matching(NSPredicate(format: "label IN %@", ["In this scene", "Nesta cena", "En esta escena"])).firstMatch
         XCTAssertTrue(scene.waitForExistence(timeout: 4), "the X-Ray did not open")
         sleep(1)
+        onScreen(scene, "X-Ray tabs")
+        let xbar = app.otherElements["xray-header"]
+        onScreen(xbar, "X-Ray title bar")
+        onScreen(app.buttons["xray-close"], "X-Ray close button")
+        // the drawer's buttons are not cut by its rounded edge, and the player's controls are not left under it
+        // (HP 2026-12-25 prints: the reload button cut on the left, the edge tab over the pause button)
+        XCTAssertTrue(app.buttons["xray-close"].frame.maxX <= xbar.frame.maxX - 4, "the X-Ray Close button is cut")
+        XCTAssertFalse(app.buttons["player-playpause"].exists && app.buttons["player-playpause"].isHittable, "the controls stay under the open X-Ray")
+        // not glued to the edge, under the Dynamic Island and the round corner of the lying phone
+        XCTAssertTrue(xbar.frame.minX >= 40, "the X-Ray drawer sits at the screen's edge (\(xbar.frame))")
         tapAt(app.buttons["player-xray"])
         XCTAssertTrue(wait("the X-Ray did not close") { !scene.exists }, "X-Ray closes")
 
@@ -130,6 +148,25 @@ final class PlayerTapTests: XCTestCase {
             if app.buttons["1×"].waitForExistence(timeout: 4) { app.buttons["1×"].tap(); sleep(1) }
         }
 
+        // Statistics (More menu): its window opens whole on the lying screen, and its Close closes it
+        showControls()
+        tapAt(app.buttons["player-more"])
+        let statsItem = app.buttons.matching(NSPredicate(format: "label IN %@", ["Statistics", "Estatísticas", "Estadísticas"])).firstMatch
+        XCTAssertTrue(statsItem.waitForExistence(timeout: 4), "the More menu did not open")
+        if statsItem.exists {
+            statsItem.tap()
+            // the sheet's own bar, by its title (the player's screen has a hidden bar of its own)
+            let bar = app.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["Statistics", "Estatísticas", "Estadísticas"])).firstMatch
+            XCTAssertTrue(bar.waitForExistence(timeout: 4), "Statistics did not open")
+            sleep(1)
+            onScreen(bar, "Statistics title bar")
+            let x = bar.buttons.firstMatch
+            onScreen(x, "Statistics close button")
+            if x.exists { tapAt(x) }
+            XCTAssertTrue(wait("Statistics did not close") { !bar.exists }, "Statistics closes")
+            sleep(1)
+        }
+
         // the screen: the player is lying down, and the scale button changes how the picture fills it
         let win = app.windows.firstMatch.frame
         print("PLAYER TAP: window \(Int(win.width))×\(Int(win.height))")
@@ -156,9 +193,14 @@ final class PlayerTapTests: XCTestCase {
         if one.waitForExistence(timeout: 4) {
             sleep(1)
             let at = one.frame
-            sleep(3)
-            XCTAssertTrue(one.exists && !at.isEmpty && one.frame == at, "the menu changed while the video played (\(at) → \(one.frame))")
-            print("PLAYER TAP: menu unchanged after 3 s: \(one.exists && one.frame == at)")
+            // watched 15 times over 3 s: a list rebuilt by the clock loses its item for a moment or moves it
+            var seen: [String] = []
+            for _ in 0..<15 {
+                usleep(200_000)
+                seen.append(one.exists ? (one.frame == at ? "=" : "moved \(one.frame)") : "gone")
+            }
+            print("PLAYER TAP: menu over 3 s: \(seen.joined(separator: " "))")
+            XCTAssertTrue(!at.isEmpty && seen.allSatisfy { $0 == "=" }, "the menu changed while the video played: \(seen)")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             sleep(1)
         } else {
