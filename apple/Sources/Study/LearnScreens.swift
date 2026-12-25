@@ -77,9 +77,10 @@ struct LessonScreen: View {
 
     private var prompt: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if ch["new_word"].bool { Label(T("New word"), systemImage: "sparkles").font(.caption.weight(.bold)).foregroundStyle(.purple) }
+            if ch["new_word"].bool { Label(kind.hasPrefix("kana") ? T("New character") : T("New word"), systemImage: "sparkles").font(.caption.weight(.bold)).foregroundStyle(.purple) }
             if let help = ch["help"].text { Text(T(help)).font(.headline) }
-            HStack(alignment: .top, spacing: 12) {
+            // centred on the sound buttons, so a single character lines up with them
+            HStack(alignment: .center, spacing: 12) {
                 if !ch["audio"].str.isEmpty {
                     Button { play(false) } label: { Image(systemName: "speaker.wave.2.fill").frame(width: Grid.touch, height: Grid.touch) }
                         .buttonStyle(.borderedProminent).buttonBorderShape(.circle)
@@ -90,7 +91,7 @@ struct LessonScreen: View {
                 }
                 if kind != "listen" && kind != "kana_listen" && kind != "kana_trace" {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(ch["prompt"].str).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text(ch["prompt"].str).font(kind.hasPrefix("kana") ? .system(size: 40, weight: .semibold) : .title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                         if let r = ch["reading"].text { Text(r).font(.subheadline).foregroundStyle(.secondary) }
                     }
                 }
@@ -106,7 +107,9 @@ struct LessonScreen: View {
             TextField(T("Type what you hear"), text: $typed, axis: .vertical)
                 .textFieldStyle(.roundedBorder).disabled(answered)
         } else if kind == "kana_trace" {
-            TracePad(glyph: ch["prompt"].str, strokes: $strokes).disabled(answered)
+            // the real stroke check of the writing practice (copy level), so the lesson and Learn > Characters agree;
+            // a character without stroke data keeps the free tracing
+            LessonTrace(glyph: ch["prompt"].str, strokes: $strokes).disabled(answered)
         }
     }
 
@@ -302,7 +305,63 @@ struct WrapLayout: Layout {
     }
 }
 
-/// Tracing a kana: the character drawn faintly, the finger's strokes over it.
+/// Tracing in a lesson: the grey character with numbered strokes (StrokePad at the Copy level), each stroke checked
+/// by the core (write_check); `strokes` gets a mark once every stroke fits, so the lesson's answer is "ok".
+private struct LessonTrace: View {
+    let glyph: String
+    @Binding var strokes: [[CGPoint]]
+    @State private var model: [[CGPoint]] = []
+    @State private var loaded = false
+    @State private var raw: [[CGPoint]] = []
+    @State private var fitted: [[CGPoint]] = []
+    @State private var wrong: [CGPoint] = []
+    @State private var anim: StrokeAnim?
+    @State private var misses = 0
+    var body: some View {
+        Group {
+            if loaded && model.isEmpty {
+                TracePad(glyph: glyph, strokes: $strokes)
+            } else {
+                VStack(spacing: Grid.unit) {
+                    StrokePad(model: model, level: "copy", fitted: fitted, showStart: false, wrong: wrong, anim: $anim,
+                              locked: !strokes.isEmpty, onStroke: stroke)
+                    HStack {
+                        Text(T("Trace each stroke in order")).font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { raw = []; fitted = []; strokes = [] } label: { Image(systemName: "arrow.counterclockwise").frame(width: Grid.touch, height: Grid.touch) }
+                            .accessibilityLabel(T("Clear"))
+                    }
+                }
+            }
+        }
+        .task(id: glyph) {
+            raw = []; fitted = []; model = []; loaded = false
+            Writing.start("chars:" + glyph) { items in
+                // only a single character is checked stroke by stroke
+                if items.count == 1, glyph.count == 1 { model = items[0]["strokes"].arr.map { WritingDrawScreen.points($0) } }
+                loaded = true
+            }
+        }
+    }
+    private func stroke(_ pts: [CGPoint]) {
+        let all = (raw + [pts]).map { WritingDrawScreen.flat($0) }
+        Core.shared.cmd(["cmd": "write_check", "c": glyph, "strokes": all, "level": "copy"]) { r in
+            let d = r["data"]
+            guard r["ok"].bool else { return }
+            if d["ok"].bool {
+                raw.append(pts); fitted.append(WritingDrawScreen.points(d["fit"])); misses = 0
+                if d["done"].bool { strokes = [[.zero]]; anim = StrokeAnim(from: 0, to: model.count, only: false) }
+            } else {
+                wrong = pts
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { wrong = [] }
+                misses += 1
+                if misses >= 3 { let i = d["index"].int; anim = StrokeAnim(from: i, to: i + 1, only: true) }
+            }
+        }
+    }
+}
+
+/// Tracing a kana: the character drawn faintly, the finger's strokes over it (characters without stroke data).
 private struct TracePad: View {
     let glyph: String
     @Binding var strokes: [[CGPoint]]

@@ -961,7 +961,32 @@ impl Core {
     fn kana_json(&self, p: &Progress, now: i64) -> Json {
         let empty = HashSet::new();
         let sounds: &HashSet<String> = self.learn.kana_sounds.as_deref().unwrap_or(&empty);
-        let strength = |c: &str| self.knowledge.char_row("jpn", c).map(|r| (r.strength(now), r.seen > 0)).unwrap_or((0.0, false));
+        // One chart for both ways of learning a character (HP 2026-12-25): the Learn lessons (reading, listening) and
+        // the writing practice (its cards in Escrita::*). The stronger of the two colours the cell; a character
+        // written from memory counts as learned; `due` marks a character whose writing review is due today.
+        let wcards = crate::writing::cards_by_char(&self.study);
+        let wcol = &self.study;
+        let written = |c: &str| -> (f64, bool, bool) {
+            let mut st = 1.0f64;
+            let (mut seen, mut due, mut any) = (true, false, false);
+            for ch in c.chars() {
+                let card = wcards.get(&ch).map(|i| &wcol.cards[*i]);
+                st = st.min(crate::writing::strength(card));
+                seen &= card.map(|x| x.reps > 0).unwrap_or(false);
+                due |= card.map(|x| crate::writing::is_due(x, now)).unwrap_or(false);
+                any = true;
+            }
+            if !any || !seen {
+                st = 0.0;
+                seen = false;
+            }
+            (st, seen, due)
+        };
+        let strength = |c: &str| {
+            let (ls, lseen) = self.knowledge.char_row("jpn", c).map(|r| (r.strength(now), r.seen > 0)).unwrap_or((0.0, false));
+            let (ws, wseen, _) = written(c);
+            (ls.max(ws), lseen || wseen)
+        };
         let lessons = |script: char| -> Json {
             let done = p.done_in(&kana::done_key(script));
             let current = (0..kana::group_count()).map(|g| kana::lesson_id(script, g)).find(|id| !done.contains(id));
@@ -976,10 +1001,42 @@ impl Core {
                     .collect(),
             )
         };
-        let learned = |script: char| kana::all().iter().filter(|k| self.knowledge.char_row("jpn", &k.in_script(script)).map(|r| r.right > 0).unwrap_or(false)).count();
+        let learned = |script: char| {
+            kana::all()
+                .iter()
+                .filter(|k| {
+                    let c = k.in_script(script);
+                    self.knowledge.char_row("jpn", &c).map(|r| r.right > 0).unwrap_or(false) || written(&c).1
+                })
+                .count()
+        };
+        // each cell also says whether its writing review is due
+        let mark_due = |mut chart: Json| -> Json {
+            if let Json::Arr(secs) = &mut chart {
+                for sec in secs.iter_mut() {
+                    let mut rows = sec.get("rows").clone();
+                    if let Json::Arr(rs) = &mut rows {
+                        for row in rs.iter_mut() {
+                            if let Json::Arr(cells) = row {
+                                for cell in cells.iter_mut() {
+                                    if matches!(cell, Json::Obj(_)) {
+                                        let d = written(&cell.get("c").str()).2;
+                                        cell.set("due", d.into());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    sec.set("rows", rows);
+                }
+            }
+            chart
+        };
         Json::obj(vec![
-            ("hira", kana::chart_json('h', &strength, sounds)),
-            ("kata", kana::chart_json('k', &strength, sounds)),
+            ("hira", mark_due(kana::chart_json('h', &strength, sounds))),
+            ("kata", mark_due(kana::chart_json('k', &strength, sounds))),
+            // the writing practice inside the same view: due today, look-alikes, the kanji of the user's decks
+            ("writing", self.writing_json()),
             ("lessons_h", lessons('h')),
             ("lessons_k", lessons('k')),
             ("learned_h", n(learned('h') as f64)),
@@ -1127,6 +1184,20 @@ mod tests {
         assert!(j.get("kana").get("lessons_h").at(0).get("state").str() == "done");
         assert_eq!(j.get("kana").get("hira").at(0).get("rows").at(0).at(0).get("c").str(), "あ");
         dump.push(("path", j));
+        // one chart with the writing practice: a character written from memory counts as learned, its writing review
+        // marks the cell, and the writing part (look-alikes, small characters) comes along
+        let before = c.learn_json().get("kana").get("learned_k").as_f64().unwrap_or(0.0);
+        let now = crate::util::now_unix() as i64;
+        crate::writing::answer(&mut c.study, 'カ', 1, 3, now - 3600);
+        let j = c.learn_json();
+        let k = j.get("kana");
+        assert_eq!(k.get("learned_k").as_f64().unwrap_or(0.0), before + 1.0);
+        let ka = k.get("kata").at(0).get("rows").at(1).at(0);
+        assert_eq!(ka.get("c").str(), "カ");
+        assert!(ka.get("seen").as_bool().unwrap_or(false) && ka.get("due").as_bool().unwrap_or(false), "{:?}", ka);
+        assert!(k.get("writing").get("due").at(0).str() == "カ");
+        assert_eq!(k.get("writing").get("small_h").get("rows").at(0).at(0).get("c").str(), "ぁ");
+        assert!(matches!(k.get("writing").get("similar"), Json::Arr(v) if !v.is_empty()));
         // the legendary round of a finished unit is refused until the unit is done
         let unit = pack.units[0].id;
         c.learn_start(&format!("legendary-{}", unit));

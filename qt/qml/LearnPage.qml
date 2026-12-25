@@ -459,6 +459,15 @@ Item {
         kana: lp.hasKana ? lp.ln.kana : null
         rad: lp.rad
         onCommand: function(o) { lp.cmd(o) }
+        onWrite: function(set) { writer.start(set) }
+    }
+    // the writing practice opened from the chart: it covers the characters view until it ends
+    WritingPage {
+        id: writer
+        visible: inSession
+        x: lp.x0; y: lp.contentTop
+        width: lp.pathW; height: lp.height - y
+        onClosed: lp.refresh()
     }
 
     // ---------- the popup of a lesson ----------

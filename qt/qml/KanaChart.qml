@@ -12,7 +12,25 @@ Item {
     signal command(var o)
     function tr(s) { return Core.tr(Core.uiLang, s) }
     property string script: "h"
-    readonly property var chart: kana ? (script === "h" ? kana.hira : kana.kata) || [] : []
+    // the lessons' sections, then the small characters (っ, ゃ…) of the writing practice
+    readonly property var writing: kana && kana.writing ? kana.writing : ({})
+    readonly property var chart: {
+        const base = kana ? (script === "h" ? kana.hira : kana.kata) || [] : []
+        const small = script === "h" ? writing.small_h : writing.small_k
+        return small && small.rows ? base.concat([{id: "small", cols: 5, rows: small.rows}]) : base
+    }
+    // the writing practice (WritingPage) over the page: a row from the tapped character on, the review, a group…
+    signal write(string set)
+    function rowSet(row, c) {
+        const chars = (row || []).filter(function(x) { return x !== null && x !== undefined }).map(function(x) { return x.c })
+        const i = chars.indexOf(c.c)
+        return "chars:" + (i < 0 ? c.c : chars.slice(i).concat(chars.slice(0, i)).join(""))
+    }
+    function cellColor(s) {
+        if (!(s > 0)) return Theme.c.fill
+        const a = Theme.c.accent
+        return Qt.rgba(a.r, a.g, a.b, 0.18 + 0.72 * Math.min(1, s))
+    }
     readonly property var lessons: kana ? (script === "h" ? kana.lessons_h : kana.lessons_k) || [] : []
     readonly property int learned: kana ? (script === "h" ? kana.learned_h : kana.learned_k) || 0 : 0
     readonly property var current: {
@@ -30,7 +48,7 @@ Item {
     }
     Timer { id: litTimer; interval: 700; onTriggered: kc.lit = "" }
     function sectionTitle(id) {
-        return ({gojuon: tr("Gojūon"), dakuten: tr("Dakuten and handakuten"), yoon: tr("Yōon (combined sounds)")})[id] || id
+        return ({gojuon: tr("Gojūon"), dakuten: tr("Dakuten and handakuten"), yoon: tr("Yōon (combined sounds)"), small: tr("Small characters")})[id] || id
     }
 
     Flickable {
@@ -119,7 +137,31 @@ Item {
                 }
             }
 
-            // the charts
+            // the writing review of the day (characters written from memory that are due)
+            Rectangle {
+                visible: (kc.writing.due || []).length > 0
+                width: parent.width
+                height: visible ? revRow.implicitHeight + 28 : 0
+                radius: kc.rad
+                color: Theme.c.card
+                border.width: kc.playful ? 2 : 1
+                border.color: Theme.c.warning
+                Row {
+                    id: revRow
+                    x: 16; y: 14
+                    width: parent.width - 32
+                    spacing: 12
+                    Column {
+                        width: parent.width - revBtn.width - 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        Lbl { text: kc.tr("Review today"); bold: true }
+                        Lbl { width: parent.width; elide: Text.ElideRight; dim: true; text: (kc.writing.due || []).join(" ") }
+                    }
+                    LearnButton { id: revBtn; text: kc.tr("Write") + " (" + (kc.writing.due || []).length + ")"; anchors.verticalCenter: parent.verticalCenter; onClicked: kc.write("due") }
+                }
+            }
+
+            // the charts: a tap writes that row (WritingPage), from the character tapped
             Repeater {
                 model: kc.chart.length
                 delegate: Column {
@@ -148,8 +190,9 @@ Item {
                                     anchors.fill: parent
                                     radius: kc.playful ? 14 : Math.max(6, Theme.shape.control)
                                     color: kc.lit === (cellItem.c ? cellItem.c.c : "-") ? Qt.tint(Theme.c.card, Qt.rgba(kc.cGood.r, kc.cGood.g, kc.cGood.b, 0.25)) : (cArea.containsMouse ? Theme.c.cardHover : Theme.c.card)
-                                    border.width: kc.playful ? 2 : 1
-                                    border.color: cellItem.c && cellItem.c.s >= 0.8 ? kc.cGood : Theme.c.border
+                                    // orange: its writing review is due today
+                                    border.color: cellItem.c && cellItem.c.due ? Theme.c.warning : cellItem.c && cellItem.c.s >= 0.8 ? kc.cGood : Theme.c.border
+                                    border.width: cellItem.c && cellItem.c.due ? 3 : (kc.playful ? 2 : 1)
                                     Column {
                                         anchors.centerIn: parent
                                         anchors.verticalCenterOffset: -4
@@ -184,9 +227,9 @@ Item {
                                             color: kc.cGood
                                         }
                                     }
-                                    MouseArea { id: cArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: kc.play(cellItem.c) }
+                                    MouseArea { id: cArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: kc.write(kc.rowSet((sec.s.rows || [])[Math.floor(cellItem.index / sec.cols)], cellItem.c)) }
                                     ToolTip.visible: cArea.containsMouse; ToolTip.delay: 600
-                                    ToolTip.text: cellItem.c ? (cellItem.c.seen ? kc.tr("Known: %1%").arg(Math.round(cellItem.c.s * 100)) : kc.tr("Not learned yet")) : ""
+                                    ToolTip.text: cellItem.c ? (cellItem.c.seen ? kc.tr("Known: %1%").arg(Math.round(cellItem.c.s * 100)) : kc.tr("Not learned yet")) + " · " + kc.tr("Write this row") : ""
                                 }
                             }
                         }
@@ -230,6 +273,60 @@ Item {
                         }
                     }
                 }
+            }
+
+            // the writing practice: characters that are easily confused, and the kanji of the user's decks
+            Column {
+                width: parent.width
+                spacing: 10
+                Lbl { text: kc.tr("Look-alikes"); bold: true; size: 17 }
+                Flow {
+                    width: parent.width
+                    spacing: 8
+                    Repeater {
+                        model: kc.writing.similar || []
+                        delegate: LearnButton {
+                            required property var modelData
+                            required property int index
+                            outline: true; tone: Theme.c.card; fg: Theme.c.text
+                            text: modelData.chars.join(" "); fontSize: 18
+                            onClicked: kc.write("group:" + index)
+                        }
+                    }
+                }
+            }
+            Column {
+                width: parent.width
+                spacing: 10
+                Lbl { text: kc.tr("My decks"); bold: true; size: 17 }
+                Lbl {
+                    width: parent.width; wrapMode: Text.Wrap; dim: true
+                    text: (kc.writing.kanji || []).length === 0 ? kc.tr("The kanji of your Study cards show up here.")
+                        : kc.tr("%1 new kanji a day (Preferences > Study), apart from the daily goal.").replace("%1", kc.writing.newPerDay !== undefined ? kc.writing.newPerDay : 5)
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 6
+                    Repeater {
+                        model: kc.writing.kanji || []
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: 48; height: 48
+                            radius: kc.playful ? 12 : 8
+                            color: kc.cellColor(modelData.s)
+                            border.color: modelData.due ? Theme.c.warning : "transparent"
+                            border.width: 2
+                            Text { anchors.centerIn: parent; text: parent.modelData.c; font.pixelSize: 24; font.family: Theme.type.family; color: parent.modelData.s > 0.5 ? Theme.c.accentFg : Theme.c.text }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: kc.write("chars:" + parent.modelData.c) }
+                        }
+                    }
+                }
+                LearnButton {
+                    visible: (kc.writing.kanjiNext || 0) > 0
+                    text: kc.tr("Practise %1 kanji").replace("%1", kc.writing.kanjiNext || 0)
+                    onClicked: kc.write("kanji")
+                }
+                Lbl { width: parent.width; wrapMode: Text.Wrap; dim: true; size: 12; text: kc.tr("Stroke data: KanjiVG by Ulrich Apel, CC BY-SA 3.0") }
             }
         }
     }

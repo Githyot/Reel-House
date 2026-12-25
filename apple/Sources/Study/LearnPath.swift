@@ -485,12 +485,43 @@ private struct AchievementsCard: View {
 
 // MARK: - characters tab
 
-/// Hiragana and katakana charts, each character coloured by how well it is known; a tap plays its sound.
+/// Hiragana and katakana: one chart for the Learn lessons and the writing practice (HP 2026-12-25), split in
+/// sections (basic, dakuten, combinations, small characters) and rows, each character coloured by the stronger of
+/// what the lessons and the writing cards know, an orange ring when its writing review is due. A tap opens the
+/// drawing screen on that character's row (its sound plays there). Under it: Review today, the look-alikes and the
+/// kanji of the user's decks (WritingExtras).
 private struct KanaCharts: View {
     let k: JSON
     let start: (String) -> Void
     @State private var script = "h"
+    @State private var session: WritingSession?
     private var core: Core { Core.shared }
+
+    private func write(_ set: String) {
+        Writing.start(set) { items in if !items.isEmpty { session = WritingSession(items: items) } }
+    }
+    /// the row from the tapped character on, then the ones before it
+    private func rowSet(_ row: [JSON], from c: JSON) -> String {
+        let chars = row.filter { !$0.isNull }.map { $0["c"].str }
+        guard let i = chars.firstIndex(of: c["c"].str) else { return "chars:" + c["c"].str }
+        return "chars:" + (chars[i...] + chars[..<i]).joined()
+    }
+    /// the lessons' sections, then the small characters of the writing practice
+    private func sections() -> [JSON] {
+        var secs = (script == "h" ? k["hira"] : k["kata"]).arr
+        let small = script == "h" ? k["writing"]["small_h"] : k["writing"]["small_k"]
+        if !small.isNull { secs.append(JSON(any: ["id": "small", "cols": 5, "rows": small["rows"].any])) }
+        return secs
+    }
+    private func sectionName(_ id: String) -> String {
+        switch id {
+        case "gojuon": return T("Basic")
+        case "dakuten": return T("Dakuten and handakuten")
+        case "yoon": return T("Combinations")
+        default: return T("Small characters")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Picker("", selection: $script) {
@@ -508,24 +539,42 @@ private struct KanaCharts: View {
                     Button(T("Learn the characters")) { start(next["id"].str) }.buttonStyle(.borderedProminent)
                 }
             }
-            ForEach((script == "h" ? k["hira"] : k["kata"]).arr, id: \.self) { sec in
+            let w = k["writing"]
+            // the review of the day first: it is what Arara kept for today
+            if !w["due"].arr.isEmpty {
+                WritingExtras(w: w, part: .review, start: write)
+            }
+            ForEach(Array(sections().enumerated()), id: \.offset) { _, sec in
                 let cols = max(1, sec["cols"].int)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: cols), spacing: 6) {
-                    ForEach(Array(sec["rows"].arr.flatMap(\.arr).enumerated()), id: \.offset) { _, c in
-                        if c.isNull { Color.clear.frame(height: 56) } else {
-                            Button { if let u = c["snd"].text { core.cmd(["cmd": "learn_play", "url": u]) } } label: {
-                                VStack(spacing: 0) {
-                                    Text(c["c"].str).font(.title3.weight(.semibold))
-                                    Text(c["r"].str).font(.caption2).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(sectionName(sec["id"].str)).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    ForEach(Array(sec["rows"].arr.enumerated()), id: \.offset) { _, row in
+                        // every row has the section's columns, so every cell is the same size and the grid is aligned
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: cols), spacing: 6) {
+                            ForEach(0..<cols, id: \.self) { i in
+                                let c = i < row.arr.count ? row.arr[i] : JSON.null
+                                if c.isNull { Color.clear.frame(height: 56) } else {
+                                    Button { write(rowSet(row.arr, from: c)) } label: {
+                                        VStack(spacing: 0) {
+                                            Text(c["c"].str).font(.title3.weight(.semibold))
+                                            Text(c["r"].str.replacingOccurrences(of: "small ", with: "")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
+                                        .background(strength(c), in: RoundedRectangle(cornerRadius: 10))
+                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(c["due"].bool ? Color.orange : .clear, lineWidth: 2))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(c["c"].str + " " + c["r"].str)
                                 }
-                                .frame(maxWidth: .infinity, minHeight: 56)
-                                .background(strength(c), in: RoundedRectangle(cornerRadius: 10))
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                 }
             }
+            WritingExtras(w: w, part: .rest, start: write)
+        }
+        .fullScreenCover(item: $session, onDismiss: { core.refresh(["learn"]) }) { s in
+            WritingDrawScreen(items: s.items)
         }
     }
 
