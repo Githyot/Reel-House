@@ -1,0 +1,39 @@
+# Merges the finished, green PRs into main by itself and starts one iPhone build for the batch (HP, 2026-12-25).
+# The rules live in .github/scripts/automerge.sh. Put the label "segurar" on a PR to keep it out.
+name: Auto-merge PRs
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_run:
+    workflows: ["Build iOS (Swift)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only print what it would do (1) or merge for real (0)"
+        required: false
+        default: "0"
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+  checks: read
+  statuses: read
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Merge the ready PRs and start the iPhone build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run || '0' }}
+        run: bash .github/scripts/automerge.sh
