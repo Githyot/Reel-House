@@ -207,6 +207,18 @@ struct BubbleSheetView: View {
                         Text(tr.joined(separator: "\n")).textSelection(.enabled)
                     } else if let err {
                         Text(T(err)).foregroundStyle(.secondary)
+                    } else if core.manga["pagetools"]["chat"]["bubbles"].bool {
+                        // Claude in the chat (core src/translators/chat.rs) answers only when asked in the chat
+                        HStack(spacing: 8) { ProgressView(); Text(T("Waiting for Claude in the chat…")).foregroundStyle(.secondary) }
+                        Text(T("Ask in the chat to translate the pending requests, or translate now with an automatic translator."))
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button {
+                            let target = PageText.targetLang()
+                            core.cmd(["cmd": "translate_texts", "kind": "manga", "use": "now:bubbles", "id": sheet.id, "texts": [sheet.text],
+                                      "target": target.isEmpty ? core.uiLang : target])
+                        } label: { Label(T("Translate now"), systemImage: "bolt") }
+                        .frame(minHeight: Grid.touch)
+                        .accessibilityIdentifier("bubble-translate-now")
                     } else {
                         HStack(spacing: 8) { ProgressView(); Text(T("Translating…")).foregroundStyle(.secondary) }
                     }

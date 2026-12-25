@@ -547,7 +547,7 @@ Rectangle {
             ProgressRow {
                 width: parent.width
                 visible: rp.trTarget !== ""
-                label: rp.trBusy ? rp.tr("Translating the chapter") : rp.tr("Translation")
+                label: rp.trBusy ? (rp.pt.chat && rp.pt.chat.text ? rp.tr("Waiting for Claude in the chat…") : rp.tr("Translating the chapter")) : rp.tr("Translation")
                 readonly property var pg: rp.pt.trProgress && rp.trId > 0 ? rp.pt.trProgress[String(rp.trId)] : null
                 total: rp.trBusy ? (pg ? pg[1] : 0) : 1
                 done: rp.trBusy ? (pg ? pg[0] : 0) : (rp.trError !== "" ? 0 : 1)

@@ -737,6 +737,8 @@ fn state_pagetools(c: &Core) -> Json {
     );
     let progress = Json::Obj(c.reader_tr_progress.iter().map(|(id, (d, t))| (id.to_string(), Json::Arr(vec![n(*d as f64), n(*t as f64)]))).collect());
     Json::obj(vec![
+        // the places that wait for Claude in the chat (the readers say so and offer "Translate now")
+        ("chat", chat_places(c)),
         ("trProgress", progress),
         ("engine", Json::Bool(c.upscale_engine().is_some())),
         ("models", Json::Arr(c.upscale_models().0.iter().map(|m| s(m)).collect())),
@@ -1622,9 +1624,16 @@ fn state_player(b: &Bridge, c: &Core) -> Json {
     Json::obj(o)
 }
 
+/// Which reader places translate through Claude in the chat: {images, bubbles, text, subtitles}.
+fn chat_places(c: &Core) -> Json {
+    let u = |id: &str| Json::Bool(reelhouse::translate::uses_chat(id, &c.settings));
+    Json::obj(vec![("images", u("readers_images")), ("bubbles", u("bubbles")), ("text", u("readers_text")), ("subtitles", u("subtitles"))])
+}
+
 fn state_settings(c: &Core) -> Json {
     let g = &c.settings.general;
     Json::obj(vec![
+        ("chatTranslate", chat_places(c)),
         ("language", s(&g.language)),
         // the language the interface is shown in, resolved ("pt"): what CoreBridge::uiLang gives QML
         ("uiLang", s(&c.ui_lang())),

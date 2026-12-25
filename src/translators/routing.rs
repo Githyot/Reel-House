@@ -100,10 +100,15 @@ pub fn build<'a>(id: &str, s: &Settings, http: &'a dyn Http) -> Result<Box<dyn T
 /// service of Preferences > Subtitles, the readers and the rest that service too, or the free chain without
 /// Google when it is LibreTranslate. The automatic subtitles stay off while "Find and translate subtitles" is off.
 pub fn for_use<'a>(use_id: &str, s: &Settings, http: &'a dyn Http) -> Result<Box<dyn Translator + 'a>, String> {
+    let (use_id, now) = instant(use_id);
     if use_id == "subtitles" && !s.subtitles.enabled {
         return Err("Subtitle translation is turned off.".to_string());
     }
     let mut choice = s.translate.choice(use_id);
+    // "now:<place>": the person did not want to wait for Claude in the chat, so the usual automatic choice answers
+    if now && choice == "chat" {
+        choice = "auto".to_string();
+    }
     // the local AI is desktop only: on Android and iOS a place set to it takes the automatic choice
     if choice == "ollama" && !crate::platform::DESKTOP_AI {
         choice = "auto".to_string();
@@ -135,12 +140,23 @@ pub fn local_model(s: &Settings) -> String {
 /// Whether the place `use_id` translates through Claude in the chat (its requests wait for a person to ask Claude,
 /// so the readers send them all at once instead of one after the other).
 pub fn uses_chat(use_id: &str, s: &Settings) -> bool {
-    s.translate.choice(use_id) == "chat"
+    let (use_id, now) = instant(use_id);
+    !now && s.translate.choice(use_id) == "chat"
+}
+
+/// A place asked as "now:<place>" (translate at once instead of waiting for Claude in the chat): the place and
+/// whether it was asked so.
+pub fn instant(use_id: &str) -> (&str, bool) {
+    match use_id.strip_prefix("now:") {
+        Some(u) => (u, true),
+        None => (use_id, false),
+    }
 }
 
 /// Whether the place `use_id` translates with the local AI (chosen for it, or "auto" with the local AI in
 /// Preferences > Subtitles): the controller then gets it ready and waits for it before translating.
 pub fn uses_local_ai(use_id: &str, s: &Settings) -> bool {
+    let (use_id, _) = instant(use_id);
     if !crate::platform::DESKTOP_AI || (use_id == "subtitles" && !s.subtitles.enabled) {
         return false;
     }
@@ -154,7 +170,9 @@ pub fn uses_local_ai(use_id: &str, s: &Settings) -> bool {
 /// The name of the folder of saved translations of the readers: on "auto" the one used before (the service of
 /// Preferences > Subtitles), so what was translated earlier is still found; otherwise the translator's own.
 pub fn cache_key(use_id: &str, s: &Settings) -> String {
+    let (use_id, now) = instant(use_id);
     match s.translate.choice(use_id).as_str() {
+        "chat" if now => s.subtitles.provider.clone(),
         "auto" => s.subtitles.provider.clone(),
         other => other.to_string(),
     }
@@ -231,6 +249,18 @@ mod tests {
         assert!(for_use("study_cards", &s, &f).unwrap().name().starts_with("LibreTranslate"));
         assert!(for_use("readers_text", &s, &f).unwrap().name().starts_with("LibreTranslate"));
         assert!(build("nope", &s, &f).is_err());
+    }
+
+    /// "now:<place>" skips Claude in the chat (the person did not want to wait) and keeps every other choice.
+    #[test]
+    fn now_skips_the_chat_only() {
+        let s = with(&[("bubbles", "chat"), ("readers_text", "gemini")]);
+        assert!(uses_chat("bubbles", &s) && !uses_chat("now:bubbles", &s));
+        assert_eq!(cache_key("bubbles", &s), "chat");
+        assert_eq!(cache_key("now:bubbles", &s), s.subtitles.provider);
+        let f = Fake::new();
+        assert!(for_use("now:bubbles", &s, &f).is_ok(), "the automatic choice answers");
+        assert_eq!(cache_key("now:readers_text", &s), "gemini");
     }
 
     #[test]

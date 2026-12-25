@@ -14,6 +14,8 @@ Rectangle {
     readonly property var r: Core.manga.reader || ({})
     readonly property var pages: r.pages || []
     readonly property var pt: Core.manga.pagetools || ({})
+    // the Images reader translates through Claude in the chat: the wait says so and offers "Translate now"
+    readonly property bool chatWaits: !!(pt.chat && pt.chat.images)
     // A phone reads in portrait: the long strip (webtoon) unless another way was chosen on this device (kept on the
     // device, QSettings, so the desktop's choice of pages right to left stays what it is).
     Settings { id: mobStore; category: "mobileReader"; property string mangaMode: "" }
@@ -885,7 +887,18 @@ Rectangle {
                     Row {
                         spacing: 8; visible: rp.sheetOn && !rp.sheetRes
                         BusyIndicator { running: parent.visible; width: 24; height: 24 }
-                        Lbl { text: rp.tr("Translating…"); dim: true }
+                        // Claude in the chat (src/translators/chat.rs) answers only when asked in the chat
+                        Lbl { text: rp.chatWaits ? rp.tr("Waiting for Claude in the chat…") : rp.tr("Translating…"); dim: true; anchors.verticalCenter: parent.verticalCenter }
+                    }
+                    Lbl {
+                        visible: rp.sheetOn && !rp.sheetRes && rp.chatWaits
+                        width: parent.width; wrapMode: Text.Wrap; dim: true; size: 12
+                        text: rp.tr("Ask in the chat to translate the pending requests, or translate now with an automatic translator.")
+                    }
+                    FlatButton {
+                        visible: rp.sheetOn && !rp.sheetRes && rp.chatWaits
+                        implicitHeight: 32; text: rp.tr("Translate now")
+                        onClicked: Core.cmd({cmd: "translate_texts", kind: "manga", use: "now:readers_images", id: rp.sheetId, texts: rp.sheetText.split("\n"), target: rp.targetLang() || Core.uiLang})
                     }
                     ScrollView { visible: !!rp.sheetRes; width: parent.width; height: Math.min(180, Math.max(48, tro.implicitHeight)); TextArea { id: tro; readOnly: true; selectByMouse: true; wrapMode: TextArea.Wrap; selectionColor: Theme.c.accent; selectedTextColor: Theme.c.accentFg; text: rp.sheetRes ? (rp.sheetRes.error ? rp.sheetRes.error : (rp.sheetRes.texts || []).join("\n")) : ""; color: rp.sheetRes && rp.sheetRes.error ? Theme.c.errorText : Theme.c.text; font.pixelSize: 15; font.family: Theme.type.family; background: null } }
                 }
