@@ -207,7 +207,7 @@ struct NovelReaderScreen: View {
                     }
                 if trId > 0 && trTexts == nil {
                     if trError.isEmpty {
-                        HStack(spacing: 8) { ProgressView(); Text(T("Translating the chapter…")).font(.footnote) }
+                        HStack(spacing: 8) { ProgressView(); Text(core.settings["chatTranslate"]["text"].bool ? T("Waiting for Claude in the chat…") : T("Translating the chapter…")).font(.footnote) }
                     } else {
                         Text(trError).font(.footnote).foregroundStyle(.red)
                     }

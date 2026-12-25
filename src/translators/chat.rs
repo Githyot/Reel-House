@@ -51,6 +51,13 @@ pub const I18N: &[(&str, &str, &str)] = &[
     ),
     ("Claude could not translate this.", "O Claude não conseguiu traduzir isto.", "Claude no pudo traducir esto."),
     ("Translate with Claude in the chat", "Traduzir com o Claude no chat", "Traducir con Claude en el chat"),
+    ("Waiting for Claude in the chat…", "Esperando o Claude no chat…", "Esperando a Claude en el chat…"),
+    (
+        "Ask in the chat to translate the pending requests, or translate now with an automatic translator.",
+        "Peça no chat para traduzir os pedidos pendentes, ou traduza agora com um tradutor automático.",
+        "Pide en el chat que traduzca las solicitudes pendientes, o traduce ahora con un traductor automático.",
+    ),
+    ("Translate now", "Traduzir agora", "Traducir ahora"),
     (
         "Subtitles, novels and the text read on manga pages go to this Supabase project; ask Claude in the chat to translate the pending requests and they appear here.",
         "Legendas, novels e o texto lido nas páginas de mangá vão para este projeto do Supabase; peça ao Claude no chat para traduzir os pedidos pendentes e eles aparecem aqui.",
@@ -335,6 +342,9 @@ impl super::Translator for Chat<'_> {
         if texts.is_empty() {
             return Ok(vec![]);
         }
+        // the reader says the language it reads pages in (Japanese by default); an English page would go as Japanese
+        let source = fix_source(source, texts);
+        let source = source.as_str();
         let kind = match hint {
             "manga" | "novel" | "subtitle" => hint,
             "" => "subtitle",
@@ -359,6 +369,21 @@ impl super::Translator for Chat<'_> {
 
     fn one_call(&self) -> bool {
         true
+    }
+}
+
+/// The source language as Claude should see it: a CJK language with no CJK letter in the texts (an English scan
+/// read with the Japanese setting) becomes "auto", so the request does not claim the wrong language.
+pub fn fix_source(source: &str, texts: &[String]) -> String {
+    let base = source.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    if !matches!(base.as_str(), "ja" | "zh" | "ko") {
+        return source.to_string();
+    }
+    let cjk = |c: char| matches!(c as u32, 0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af | 0xff66..=0xff9f);
+    if texts.iter().any(|t| t.chars().any(cjk)) {
+        source.to_string()
+    } else {
+        "auto".to_string()
     }
 }
 
@@ -442,6 +467,14 @@ mod tests {
         assert_eq!(f.requests().len(), 1);
         assert_eq!(cred().unwrap().refresh, "r2");
         set_cred(None);
+    }
+
+    #[test]
+    fn an_english_page_read_as_japanese_goes_as_auto() {
+        assert_eq!(fix_source("ja", &["WITH THIS YOU ARE MINE NOW.".to_string()]), "auto");
+        assert_eq!(fix_source("ja", &["これで".to_string()]), "ja");
+        assert_eq!(fix_source("en", &["hello".to_string()]), "en");
+        assert_eq!(fix_source("ko", &["안녕".to_string()]), "ko");
     }
 
     #[test]

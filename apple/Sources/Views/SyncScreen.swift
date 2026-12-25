@@ -18,7 +18,7 @@ struct SyncScreen: View {
     private func run(_ c: [String: Any]) {
         Core.shared.cmd(c) { r in
             error = r["ok"].bool || r["error"].str.isEmpty ? "" : T(r["error"].str)
-            Core.shared.refresh(["sync"])
+            Core.shared.refresh(["sync", "settings", "manga"])
         }
     }
 
