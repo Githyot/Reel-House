@@ -111,8 +111,13 @@ final class PlayerTapTests: XCTestCase {
         XCTAssertTrue(scene.waitForExistence(timeout: 4), "the X-Ray did not open")
         sleep(1)
         onScreen(scene, "X-Ray tabs")
-        let xbar = app.navigationBars.matching(NSPredicate(format: "identifier == %@", "X-Ray")).firstMatch
+        let xbar = app.otherElements["xray-header"]
         onScreen(xbar, "X-Ray title bar")
+        onScreen(app.buttons["xray-close"], "X-Ray close button")
+        // the drawer's buttons are not cut by its rounded edge, and the player's controls are not left under it
+        // (HP 2026-12-25 prints: the reload button cut on the left, the edge tab over the pause button)
+        XCTAssertTrue(app.buttons["xray-close"].frame.maxX <= xbar.frame.maxX - 4, "the X-Ray Close button is cut")
+        XCTAssertFalse(app.buttons["player-playpause"].exists && app.buttons["player-playpause"].isHittable, "the controls stay under the open X-Ray")
         // not glued to the edge, under the Dynamic Island and the round corner of the lying phone
         XCTAssertTrue(xbar.frame.minX >= 40, "the X-Ray drawer sits at the screen's edge (\(xbar.frame))")
         tapAt(app.buttons["player-xray"])

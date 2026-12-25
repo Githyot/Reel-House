@@ -308,7 +308,7 @@ struct PlayerScreen: View {
             if p["stage"].str == "playing" && p["studyQuiz"].isNull { PlayerExtras(raised: shown) }
             // the controls only over a playing video: while it loads, asks for the P2P consent or failed, the
             // panel in the middle owns the screen (HP, 2026-12-06: the controls stole its taps)
-            if shown && p["stage"].str == "playing" && p["studyQuiz"].isNull { controls.transition(.opacity) }
+            if shown && !xray && !episodes && p["stage"].str == "playing" && p["studyQuiz"].isNull { controls.transition(.opacity) }
             // Qt's edge tabs and drawers: X-Ray on the left edge, the episodes on the right edge, both in the middle
             // of the height (HP 2026-12-18)
             if p["stage"].str == "playing" && p["studyQuiz"].isNull { drawers }
@@ -335,7 +335,7 @@ struct PlayerScreen: View {
         // the X-Ray opens by itself on a pause when it has something for this moment, and closes when it plays again
         .onChange(of: p["paused"].bool) { _, paused in
             if paused, !xray, !episodes, core.xray["status"].str == "ready" {
-                withAnimation(.easeOut(duration: 0.25)) { xray = true; xrayAuto = true }
+                withAnimation(.easeOut(duration: 0.25)) { xray = true; xrayAuto = true; shown = false }
             } else if !paused, xray, xrayAuto {
                 withAnimation(.easeOut(duration: 0.25)) { xray = false; xrayAuto = false }
             }
@@ -386,7 +386,15 @@ struct PlayerScreen: View {
                 .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { v in
                     let w = UIScreen.main.bounds.width
                     core.cmd(["cmd": "seek_relative", "secs": v.location.x < w / 2 ? -10 : 10])
-                }.exclusively(before: TapGesture().onEnded { withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide() }))
+                }.exclusively(before: TapGesture().onEnded {
+                    // with a drawer open, a tap on the picture closes it (the controls stay away while a drawer is
+                    // open: its edge tab sat on the pause button, HP 2026-12-25)
+                    if xray || episodes {
+                        withAnimation(.easeOut(duration: 0.25)) { xray = false; xrayAuto = false; episodes = false }
+                    } else {
+                        withAnimation(.easeOut(duration: 0.2)) { shown.toggle() }; armHide()
+                    }
+                }))
                 // a pinch out fills the screen (cropping), a pinch in fits the whole picture again
                 .simultaneousGesture(MagnifyGesture().onEnded { v in
                     let mode = v.magnification > 1.08 ? "crop" : v.magnification < 0.92 ? "fit" : ""
@@ -765,14 +773,14 @@ struct PlayerScreen: View {
                 if shown || xray || episodes {
                     HStack(spacing: 0) {
                         edgeTab(icon: "person.crop.rectangle.stack", label: "X-Ray", open: xray, left: true, id: "player-xray") {
-                            withAnimation(.easeOut(duration: 0.25)) { xray.toggle(); xrayAuto = false; if xray { episodes = false } }
+                            withAnimation(.easeOut(duration: 0.25)) { xray.toggle(); xrayAuto = false; if xray { episodes = false; shown = false } }
                             if xray, core.xray["status"].str == "waiting" { core.cmd(["cmd": "xray_fetch", "source": core.xray["source"].text ?? "auto"]) }
                         }
                         .padding(.leading, xray ? lead + w + 6 : lead)
                         Spacer(minLength: 0)
                         if hasEpisodes {
                             edgeTab(icon: "list.bullet.rectangle", label: T("Episodes"), open: episodes, left: false, id: "player-episodes") {
-                                withAnimation(.easeOut(duration: 0.25)) { episodes.toggle(); if episodes { xray = false; xrayAuto = false } }
+                                withAnimation(.easeOut(duration: 0.25)) { episodes.toggle(); if episodes { xray = false; xrayAuto = false; shown = false } }
                             }
                             .padding(.trailing, episodes ? trail + w + 6 : trail)
                         }
