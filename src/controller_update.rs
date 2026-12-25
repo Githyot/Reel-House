@@ -44,6 +44,13 @@ pub struct UpdateLive {
 }
 
 pub const NEW_VERSION: &str = "A new version of Reelhouse is available: Preferences > General > Updates.";
+/// The iPhone app is updated from FlareStore (or the ios-latest page), not from the app's preferences.
+pub const NEW_VERSION_IPHONE: &str = "A new version of Reelhouse for iPhone is available: update it in FlareStore.";
+
+/// The toast of a new version for this platform.
+fn new_version_toast() -> String {
+    if Platform::this() == Platform::Ios { NEW_VERSION_IPHONE } else { NEW_VERSION }.into()
+}
 pub const READY_ON_CLOSE: &str = "A new version of Reelhouse was downloaded: it is installed when you close the app.";
 pub const INSTALLED_RESTART: &str = "The new version is installed. Close and open Reelhouse to use it.";
 
@@ -129,7 +136,7 @@ impl Core {
                                 return;
                             }
                             // a fixed text, so the window can translate it
-                            self.events.push(Event::Toast(NEW_VERSION.into()));
+                            self.events.push(Event::Toast(new_version_toast()));
                         }
                     }
                     Err(e) => {
@@ -278,7 +285,7 @@ impl Core {
         if !p.downloads() || asset.is_none() {
             // iOS (and a release without the file of this platform): the release page
             if auto {
-                self.events.push(Event::Toast(NEW_VERSION.into()));
+                self.events.push(Event::Toast(new_version_toast()));
                 return;
             }
             let page = if rel.page.is_empty() { updater::RELEASES_PAGE.to_string() } else { rel.page.clone() };

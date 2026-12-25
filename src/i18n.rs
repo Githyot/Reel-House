@@ -2921,6 +2921,7 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("New key", "Nova chave", "Nueva clave"),
     ("Makes a new key; clients that used the old one must be added again.", "Cria uma chave nova; os clientes que usavam a antiga precisam ser adicionados de novo.", "Crea una clave nueva; los clientes que usaban la anterior deben añadirse de nuevo."),
     ("Once, in the background; a notice shows when there is a new version", "Uma vez, em segundo plano; um aviso aparece quando há uma nova versão", "Una vez, en segundo plano; aparece un aviso cuando hay una nueva versión"),
+    ("A new version of Reelhouse for iPhone is available: update it in FlareStore.", "Uma nova versão do Reelhouse para iPhone está disponível: atualize pela FlareStore.", "Hay una nueva versión de Reelhouse para iPhone: actualízala en FlareStore."),
     ("A new version of Reelhouse is available: Preferences > General > Updates.", "Uma nova versão do Reelhouse está disponível: Preferências > Geral > Atualizações.", "Hay una nueva versión de Reelhouse: Preferencias > General > Actualizaciones."),
     ("GitHub limits how often it can be asked without a token. Try again in an hour, or connect a GitHub token.", "O GitHub limita quantas vezes pode ser consultado sem token. Tente de novo em uma hora ou conecte um token do GitHub.", "GitHub limita cuántas veces se le puede preguntar sin token. Inténtalo de nuevo en una hora o conecta un token de GitHub."),
     ("The download was cancelled.", "O download foi cancelado.", "La descarga se canceló."),

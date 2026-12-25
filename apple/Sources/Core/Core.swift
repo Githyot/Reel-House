@@ -370,7 +370,7 @@ final class Core {
 
     private func handle(_ e: JSON) {
         switch e["e"].str {
-        case "toast": toast = e["text"].text
+        case "toast": toast = e["text"].text.map { tr($0) }
         case "banner": banner = e
         case "open_detail": detailOpened += 1; refresh(["detail"])
         case "open_url": if let u = e["url"].url { UIApplication.shared.open(u) }
