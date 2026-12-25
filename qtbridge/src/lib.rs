@@ -710,6 +710,8 @@ fn state_pagetools(c: &Core) -> Json {
     Json::obj(vec![
         // the places that wait for Claude in the chat (the readers say so and offer "Translate now")
         ("chat", chat_places(c)),
+        // the translator each reader uses, by name (the readers say it with the progress)
+        ("trNames", Json::obj(vec![("text", s(&translator_name(c, "readers_text"))), ("images", s(&translator_name(c, "readers_images")))])),
         ("trProgress", progress),
         ("engine", Json::Bool(c.upscale_engine().is_some())),
         ("models", Json::Arr(c.upscale_models().0.iter().map(|m| s(m)).collect())),
@@ -1593,6 +1595,14 @@ fn state_player(b: &Bridge, c: &Core) -> Json {
         o.push(("subs", tracks_json(&m, "sub")));
     }
     Json::obj(o)
+}
+
+/// The name of the translator a place uses: the chosen one, or what "automatic" means there.
+fn translator_name(c: &Core, use_id: &str) -> String {
+    match c.settings.translate.choice(use_id).as_str() {
+        "auto" => reelhouse::translate::auto_name(use_id, &c.settings),
+        id => reelhouse::translate::name_of(id),
+    }
 }
 
 /// Which reader places translate through Claude in the chat: {images, bubbles, text, subtitles}.
