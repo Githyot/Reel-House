@@ -3689,6 +3689,8 @@ fn state_study(c: &Core) -> Json {
             let card = sess.card.and_then(|i| col.cards.get(i)).map(|cd| {
                 let r = col.render_full(cd, &c.study_media_dir());
                 let (q, a) = (r.q, r.a);
+                let note_fields = col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.fields.clone()).unwrap_or_default();
+                let (read_w, read_k) = reelhouse::study::card_readings(&note_fields, &format!("{} {}", q, a));
                 // Jlab mode (jlab.rs): the sentence as words; a listening card plays its audio on the front,
                 // a reading card only with the answer
                 let jl = sess.card.and_then(|i| c.jlab_card_json(i, sess.answer_shown));
@@ -3720,14 +3722,12 @@ fn state_study(c: &Core) -> Json {
                     ("mid", n(col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.mid).unwrap_or(0) as f64)),
                     ("fields", Json::Arr(col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.fields.iter().map(|f| s(f)).collect()).unwrap_or_default())),
                     // the hiragana / katakana box of the review (KanaHover.js): [word, reading] and [kanji, meaning; on; kun]
-                    ("readings", {
-                        let fields = col.notes.iter().find(|x| x.id == cd.nid).map(|x| x.fields.clone()).unwrap_or_default();
-                        let (w, k) = reelhouse::study::card_readings(&fields, &format!("{} {}", q, a));
-                        Json::obj(vec![
-                            ("words", Json::Arr(w.iter().map(|(x, y)| Json::Arr(vec![s(x), s(y)])).collect())),
-                            ("kanji", Json::Arr(k.iter().map(|(x, y)| Json::Arr(vec![s(&x.to_string()), s(y)])).collect())),
-                        ])
-                    }),
+                    ("readings", Json::obj(vec![
+                        ("words", Json::Arr(read_w.iter().map(|(x, y)| Json::Arr(vec![s(x), s(y)])).collect())),
+                        ("kanji", Json::Arr(read_k.iter().map(|(x, y)| Json::Arr(vec![s(&x.to_string()), s(y)])).collect())),
+                    ])),
+                    // how the front is said (the reading strip under the card): [{w, hira, kata, roma, kind}]
+                    ("say", reelhouse::study::pronunciation_json(&q, &read_w)),
                 ])
             });
             Json::obj(vec![

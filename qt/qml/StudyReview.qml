@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import QtCore
 import Reelhouse 1.0
 import "KanaHover.js" as Kana
 
@@ -26,6 +27,9 @@ Item {
     readonly property bool shown: session !== null && session.showAnswer === true
     readonly property real cardId: card ? card.id : 0
     readonly property bool narrow: width < 620
+    // the reading strip under the front (HP 2026-12-25): each Japanese word with its hiragana, katakana and romaji
+    Settings { id: readStore; category: "studyReview"; property bool showReading: true }
+    readonly property var sayList: card && card.say && !isJlab ? card.say : []
     readonly property real cw: Math.min(900, width - Theme.spacing.page * 2)
     readonly property real cardW: Math.min(760, width - (narrow ? 24 : Theme.spacing.page * 2))
     readonly property bool busyPopup: editPop.opened || moreMenu.opened
@@ -505,6 +509,44 @@ Item {
                         lineHeight: 1.15
                         NumberAnimation on opacity { id: frontIn; from: 0.0; to: 1.0; duration: Theme.motion.normal; running: false }
                     }
+                    // "How to say it": hiragana, katakana and romaji of the Japanese on the front (core: study::pronunciation)
+                    Rectangle {
+                        id: readingStrip
+                        visible: readStore.showReading && rv.sayList.length > 0
+                        width: parent.width
+                        height: visible ? readCol.implicitHeight + 20 : 0
+                        radius: Theme.shape.control
+                        color: Theme.c.fill3
+                        Column {
+                            id: readCol
+                            x: 12; y: 10
+                            width: parent.width - 24
+                            spacing: 6
+                            Text {
+                                text: rv.tr("How to say it")
+                                color: Theme.c.textDim
+                                font.pixelSize: 12; font.weight: Font.Bold; font.family: Theme.type.family
+                                font.capitalization: Font.AllUppercase
+                            }
+                            Repeater {
+                                model: rv.sayList
+                                delegate: Flow {
+                                    required property var modelData
+                                    width: readCol.width
+                                    spacing: 14
+                                    Text { text: modelData.w; color: Theme.c.text; font.pixelSize: rv.narrow ? 18 : 20; font.weight: Font.DemiBold; font.family: Theme.type.family }
+                                    Text { text: modelData.hira; color: Theme.c.text; font.pixelSize: rv.narrow ? 18 : 20; font.family: Theme.type.family }
+                                    Text { text: modelData.kata; color: Theme.c.textDim; font.pixelSize: rv.narrow ? 15 : 17; font.family: Theme.type.family }
+                                    Text { text: modelData.roma; color: Theme.c.textDim; font.pixelSize: rv.narrow ? 15 : 17; font.italic: true; font.family: Theme.type.family }
+                                    Text {
+                                        visible: modelData.kind === "kun" || modelData.kind === "on"
+                                        text: modelData.kind === "kun" ? "訓" : "音"
+                                        color: Theme.c.textDim; font.pixelSize: 12; font.weight: Font.Bold; font.family: Theme.type.family
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Item {
                         id: answerPart
                         visible: rv.shown && rv.backHtml !== "" && !rv.isJlab
@@ -675,6 +717,7 @@ Item {
         {t: "Play all audio", key: "R", k: "replay", on: hasSound},
         {t: "Undo", key: "Ctrl+Z", k: "undo", on: session !== null && session.canUndo === true},
         {t: "Edit this card", key: "E", k: "edit", on: card !== null},
+        {t: readStore.showReading ? "Hide the reading" : "Show the reading", key: "K", k: "reading", on: sayList.length > 0},
         {t: "Suspend card", key: "@  !", k: "suspend", on: card !== null},
         {t: "Bury card", key: "-", k: "bury", on: card !== null},
         {t: "Mark note", key: "*", k: "mark", on: card !== null},
@@ -688,6 +731,7 @@ Item {
         else if (k === "replay") playSide(true)
         else if (k === "undo") Core.cmd({cmd: "study_undo"})
         else if (k === "edit") editPop.open()
+        else if (k === "reading") readStore.showReading = !readStore.showReading
         else if (k === "more") moreMenu.openBelow(sideKeys.visible ? sideKeys : keyStrip, true)
         else if (k === "trash") rv.openTrash()
         else if (k === "back") Core.cmd({cmd: "study_close"})
@@ -1027,6 +1071,7 @@ Item {
     Shortcut { sequence: "Ctrl+Z"; enabled: rv.keysOn; onActivated: Core.cmd({cmd: "study_undo"}) }
     Shortcut { sequences: ["R", "F5"]; enabled: rv.keysOn && rv.card !== null; onActivated: rv.playSide(true) }
     Shortcut { sequence: "E"; enabled: rv.keysOn && rv.card !== null; onActivated: editPop.open() }
+    Shortcut { sequence: "K"; enabled: rv.keysOn && rv.card !== null; onActivated: readStore.showReading = !readStore.showReading }
     Shortcut { sequences: ["@", "!"]; enabled: rv.keysOn && rv.card !== null; onActivated: Core.cmd({cmd: "study_card", what: "suspend"}) }
     // Anki's key for deleting the note; it goes to the trash, so no question first
     Shortcut { sequence: "Ctrl+Delete"; enabled: rv.keysOn && rv.card !== null; onActivated: Core.cmd({cmd: "study_card", what: "delete"}) }
